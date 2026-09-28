@@ -112,7 +112,7 @@ Header row: five tab icons (Now Playing, Calendar, Agents, Tray, Clipboard) on t
 1. Island window, shapes, motion, hover, press, click, swipes, click-through, display choice, follow screen changes.
 2. Now Playing via MediaRemote (perl-loaded bridge): artwork, title, artist, progress, controls, pseudo waveform tinted from artwork, peek on track change.
 3. Calendar via EventKit: next events, meeting countdown, Join links.
-4. Claude Code: session list from `~/.claude/sessions`, waiting and done alerts from hooks (`Island --hook`), jump to owning app, today's tokens from transcripts.
+4. Claude Code: session list from `~/.claude/sessions`, waiting and done alerts from hooks (`Island --hook`), jump to owning app, 5 hour and weekly plan limits from the status line (`Island --statusline`), today's tokens from transcripts.
 5. Codex: sessions and state from rollout files, 5 hour and weekly limits from `rate_limits`.
 6. Tray: drag-in from anywhere, drag-out, AirDrop, reveal, remove; screenshots land in the tray (referenced, not moved).
 7. Downloads: progress ring, bytes and speed for Safari, Chromium browsers (Chrome, Dia, Arc) and Firefox, done peek.
@@ -158,7 +158,7 @@ No Accessibility, no Screen Recording, no network. Clipboard and tray data stay 
 
 ## 9. Out of scope for v1, and open decisions
 
-- **Claude plan limits (5 hour and weekly).** No local file holds them. Options: (a) capture Claude Code's status line input, which only runs for terminal sessions, not the desktop app; (b) call Anthropic's usage endpoint with the OAuth token Claude Code stores in the Keychain. (b) means Island reads a credential, so it needs Isaac's explicit go-ahead. v1 shows today's Claude token count instead.
+- **Claude plan limits (5 hour and weekly): decided 2026-09-28, use the Claude Code status line.** Claude Code passes `rate_limits.five_hour` and `rate_limits.seven_day` (`used_percentage`, `resets_at`) to status line commands. Island installs `Island --statusline` alongside its hooks (never replacing a custom status line), records the numbers, and prints "model · 5h N% · week N%". Terminal sessions refresh the numbers; the Claude desktop app may not run status lines. When no numbers exist, the footer shows today's token count. No credentials are read.
 - **"Which app is draining the battery."** Needs energy sampling; low value in clamshell on AC. Deferred.
 - **Live audio waveform.** Needs audio capture permission. v1 uses a playback-driven animated waveform.
 - **Lock screen widgets, weather, focus modes, hourly chime.** Alcove extras outside NotchView's feature set. Deferred.
