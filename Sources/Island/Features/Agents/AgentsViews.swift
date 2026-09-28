@@ -1,0 +1,144 @@
+import SwiftUI
+import IslandCore
+
+struct AgentsPage: View {
+    @ObservedObject var agents: AgentsFeature
+
+    var body: some View {
+        VStack(spacing: 8) {
+            if agents.sessions.isEmpty {
+                EmptyPanelState(
+                    symbol: "sparkles", title: "No agents running",
+                    detail: agents.hookInstalled ? "Start Claude Code or Codex and sessions show up here."
+                                                 : "Connect Claude Code to hear the moment a session needs you.",
+                    action: agents.hookInstalled ? nil : ("Connect Claude Code", { agents.connectClaude() }))
+            } else {
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(spacing: 4) {
+                        ForEach(agents.sessions) { session in
+                            AgentRow(session: session) { agents.focus(session) }
+                        }
+                    }
+                }
+                if !agents.hookInstalled {
+                    Button("Connect Claude Code for approval alerts") { agents.connectClaude() }
+                        .buttonStyle(IslandButtonStyle())
+                }
+            }
+            if let error = agents.lastError {
+                Text(error).font(.system(size: 10)).foregroundStyle(.orange)
+            }
+            UsageFooter(claudeToday: agents.claudeToday, codex: agents.codexLimits)
+        }
+    }
+}
+
+struct AgentRow: View {
+    let session: AgentSession
+    let onTap: () -> Void
+
+    var body: some View {
+        Button(action: onTap) {
+            HStack(spacing: 10) {
+                StateDot(state: session.state)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(session.title)
+                        .font(.system(size: 13, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
+                    Text(detail)
+                        .font(.system(size: 11)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                Text(session.source == .claude ? "Claude" : "Codex")
+                    .font(.system(size: 10, weight: .semibold)).foregroundStyle(.white.opacity(0.55))
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(Capsule().fill(.white.opacity(0.08)))
+                Text(session.updatedAt, style: .relative)
+                    .font(.system(size: 10).monospacedDigit()).foregroundStyle(.white.opacity(0.4))
+                    .frame(width: 52, alignment: .trailing)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(.white.opacity(session.state.isWaiting ? 0.1 : 0.05)))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(Color.islandPink.opacity(session.state.isWaiting ? 0.6 : 0), lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScaleStyle())
+    }
+
+    private var detail: String {
+        switch session.state {
+        case .working: return "Working"
+        case .waiting(let message): return message
+        case .idle: return "Idle"
+        case .finished: return "Done"
+        }
+    }
+}
+
+struct StateDot: View {
+    let state: AgentSession.State
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 20, paused: state != .working)) { context in
+            let pulse = state == .working ? 0.55 + 0.45 * sin(context.date.timeIntervalSinceReferenceDate * 3) : 1
+            Circle().fill(color).frame(width: 7, height: 7).opacity(pulse)
+        }
+    }
+
+    private var color: Color {
+        switch state {
+        case .waiting: return .islandPink
+        case .working: return .islandGreen
+        case .idle, .finished: return .white.opacity(0.35)
+        }
+    }
+}
+
+struct UsageFooter: View {
+    let claudeToday: TokenTally
+    let codex: CodexRateLimits?
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Label("Claude \(TokenText.short(claudeToday.billable)) today", systemImage: "sparkle")
+            if let window = codex?.primary { LimitMeter(label: "Codex 5h", window: window, resetStyle: .time) }
+            if let window = codex?.secondary { LimitMeter(label: "Week", window: window, resetStyle: .weekday) }
+            Spacer(minLength: 0)
+        }
+        .font(.system(size: 10, weight: .medium))
+        .foregroundStyle(.white.opacity(0.6))
+        .lineLimit(1)
+    }
+}
+
+struct LimitMeter: View {
+    enum ResetStyle { case time, weekday }
+    let label: String
+    let window: CodexRateLimits.Window
+    let resetStyle: ResetStyle
+
+    var body: some View {
+        let reset = window.resetsAt < Date()
+        let used = reset ? 0 : window.usedPercent
+        HStack(spacing: 5) {
+            Text(label)
+            ZStack(alignment: .leading) {
+                Capsule().fill(.white.opacity(0.15))
+                Capsule().fill(color(used)).frame(width: 36 * min(1, used / 100))
+            }
+            .frame(width: 36, height: 4)
+            Text("\(Int(used.rounded()))%").monospacedDigit()
+            if !reset {
+                Text(resetStyle == .time ? window.resetsAt.formatted(date: .omitted, time: .shortened)
+                                         : window.resetsAt.formatted(.dateTime.weekday(.abbreviated)))
+                    .foregroundStyle(.white.opacity(0.4))
+            }
+        }
+    }
+
+    private func color(_ used: Double) -> Color {
+        used >= 90 ? .red : used >= 70 ? .orange : .islandGreen
+    }
+}

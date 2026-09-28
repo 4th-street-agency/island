@@ -17,6 +17,7 @@ final class AppModel: ObservableObject {
     let hub: ActivityHub
     let media: MediaFeature
     let calendar: CalendarFeature
+    let agents: AgentsFeature
     private var arbiter = ActivityArbiter()
     private var features: [IslandFeature] = []
     private var ticker: Timer?
@@ -31,10 +32,16 @@ final class AppModel: ObservableObject {
         // Features: construct
         self.media = MediaFeature(hub: hub)
         self.calendar = CalendarFeature(hub: hub)
+        self.agents = AgentsFeature(hub: hub)
         hub.onUpdate = { [weak self] update in self?.apply(update) }
         // Features: register
         register(media)
         register(calendar)
+        register(agents)
+        agents.onWorkingChange = { [weak self] working in
+            guard let self, self.agentsWorking != working else { return }
+            self.agentsWorking = working
+        }
     }
 
     var usesGlass: Bool { shapeKind == .expanded && Prefs.bool(.glassPanel) }
@@ -83,6 +90,11 @@ final class AppModel: ObservableObject {
     }
 
     func send(_ input: IslandInput) {
+        // One click on a waiting agent jumps straight to its app instead of opening the panel.
+        if input == .click, !machine.isExpanded, let current = primary, current.kind == .agentWaiting,
+           agents.focus(activityID: current.id) {
+            return
+        }
         send([input])
     }
 

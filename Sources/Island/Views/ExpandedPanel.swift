@@ -90,7 +90,7 @@ struct PanelPage: View {
         case .calendar:
             CalendarPage(calendar: model.calendar)
         case .agents:
-            EmptyPanelState(symbol: "sparkles", title: "No agents running", detail: "Claude Code and Codex sessions show up here.")
+            AgentsPage(agents: model.agents)
         case .tray:
             EmptyPanelState(symbol: "tray", title: "The tray is empty", detail: "Drag files, images or links onto the island to keep them here.")
         case .clipboard:
