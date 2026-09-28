@@ -27,6 +27,8 @@ final class AgentsFeature: ObservableObject, IslandFeature {
     /// disabled and possibly re-enabled before a stale scan or fetch that started earlier could land).
     private var codexGeneration = 0
     private var previous: [String: AgentSession.State] = [:]
+    /// True from start until the first publish: states restored from the replayed inbox never peek.
+    private var restoring = false
 
     init(hub: ActivityHub) {
         self.hub = hub
@@ -41,7 +43,8 @@ final class AgentsFeature: ObservableObject, IslandFeature {
             AgentInboxReader.trim(url: inboxURL)
             inbox = AgentInboxReader(url: inboxURL)
             refreshHookState()
-            scan(now: Date(), includeCodex: true)
+            restoring = true
+            scan(now: Date(), includeCodex: true, replayingInbox: true)
             refreshUsage(Date())
             let generation = codexGeneration
             DispatchQueue.global(qos: .utility).async { [weak self] in
@@ -162,7 +165,8 @@ final class AgentsFeature: ObservableObject, IslandFeature {
         if next != claudeLimits { claudeLimits = next }
     }
 
-    private func scan(now: Date, includeCodex: Bool) {
+    /// `replayingInbox` is the first read of a new inbox reader, which replays every line still in the file.
+    private func scan(now: Date, includeCodex: Bool, replayingInbox: Bool = false) {
         // The inbox carries both Claude Code and Cursor lines (`--hook` and `--hook-cursor` share it),
         // so it must always be drained; only which lines get applied depends on each source's toggle.
         for line in inbox?.readNew() ?? [] {
@@ -173,8 +177,10 @@ final class AgentsFeature: ObservableObject, IslandFeature {
         if Prefs.bool(.claudeEnabled) {
             store.sync(claudeFiles: ClaudeSessionScanner.scan())
         } else {
-            store.sync(claudeFiles: [])
+            store.removeSessions(from: .claude)
         }
+        if !Prefs.bool(.cursorEnabled) { store.removeSessions(from: .cursor) }
+        if replayingInbox { store.downgradeStaleAlerts(now: now) }
         store.promotePendingCursor(now: now)
         guard includeCodex else {
             store.prune(now: now)
@@ -239,7 +245,7 @@ final class AgentsFeature: ObservableObject, IslandFeature {
             if case .waiting(let message) = session.state {
                 waitingIDs.insert(session.id)
                 let wasWaiting = previous[session.id]?.isWaiting ?? false
-                if !wasWaiting {
+                if !wasWaiting, !restoring {
                     hub.send(.upsert(LiveActivity(
                         id: "agentPeek.\(session.id)", kind: .agentWaiting, presentation: .peek,
                         startedAt: now, expiresAt: now.addingTimeInterval(4),
@@ -264,6 +270,7 @@ final class AgentsFeature: ObservableObject, IslandFeature {
             hub.send(.remove(id: "agentPeek.\(id)"))
         }
         previous = Dictionary(uniqueKeysWithValues: sorted.map { ($0.id, $0.state) })
+        restoring = false
     }
 
     private func sourceLabel(_ source: AgentSession.Source) -> String {

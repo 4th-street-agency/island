@@ -10,8 +10,12 @@ public struct AgentHookLine: Codable, Equatable, Sendable {
     /// Bundle id of the app the session runs in (Terminal, iTerm, Cursor...), when known.
     public var app: String?
     public var time: Date
+    /// Claude Code's `notification_type` on a `Notification` hook (`permission_prompt`, `idle_prompt`,
+    /// `auth_success`, `elicitation_dialog`). Absent on older lines and on older Claude Code versions.
+    public var notificationType: String?
 
-    public init(event: String, session: String, cwd: String, message: String?, tool: String?, app: String?, time: Date) {
+    public init(event: String, session: String, cwd: String, message: String?, tool: String?, app: String?, time: Date,
+                notificationType: String? = nil) {
         self.event = event
         self.session = session
         self.cwd = cwd
@@ -19,6 +23,7 @@ public struct AgentHookLine: Codable, Equatable, Sendable {
         self.tool = tool
         self.app = app
         self.time = time
+        self.notificationType = notificationType
     }
 
     public func encoded() -> String? {
@@ -50,7 +55,7 @@ public enum AgentHookCompactor {
         let app = environment["__CFBundleIdentifier"] ?? environment["TERM_PROGRAM"].flatMap { terminalApps[$0] }
         return AgentHookLine(event: event, session: session, cwd: object["cwd"] as? String ?? "",
                              message: object["message"] as? String, tool: object["tool_name"] as? String,
-                             app: app, time: now).encoded()
+                             app: app, time: now, notificationType: object["notification_type"] as? String).encoded()
     }
 }
 

@@ -18,6 +18,19 @@ import Testing
         #expect(decoded.time == now)
     }
 
+    @Test func carriesTheNotificationType() throws {
+        let input = #"{"session_id":"abc","cwd":"/tmp","hook_event_name":"Notification","notification_type":"idle_prompt","message":"Claude is waiting for your input"}"#
+        let line = try #require(AgentHookCompactor.line(fromHookInput: Data(input.utf8), environment: [:], now: now))
+        #expect(AgentHookLine.decode(Data(line.utf8))?.notificationType == "idle_prompt")
+    }
+
+    @Test func linesWrittenBeforeNotificationTypeExistedStillDecode() throws {
+        let old = #"{"cwd":"/tmp","event":"Notification","message":"Claude needs your permission to use Bash","session":"abc","time":1790000000}"#
+        let line = try #require(AgentHookLine.decode(Data(old.utf8)))
+        #expect(line.notificationType == nil)
+        #expect(line.message == "Claude needs your permission to use Bash")
+    }
+
     @Test func termProgramMapsToABundleID() throws {
         let input = #"{"session_id":"abc","cwd":"/tmp","hook_event_name":"Stop"}"#
         let line = try #require(AgentHookCompactor.line(fromHookInput: Data(input.utf8),

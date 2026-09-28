@@ -3,9 +3,10 @@ import Testing
 @testable import IslandCore
 
 @Suite struct AgentSessionStoreTests {
-    func hook(_ event: String, _ session: String = "s1", at t: TimeInterval, message: String? = nil) -> AgentHookLine {
+    func hook(_ event: String, _ session: String = "s1", at t: TimeInterval, message: String? = nil,
+              type: String? = nil) -> AgentHookLine {
         AgentHookLine(event: event, session: session, cwd: "/Users/isaac/Projects/Island", message: message,
-                      tool: nil, app: "com.apple.Terminal", time: Date(timeIntervalSince1970: t))
+                      tool: nil, app: "com.apple.Terminal", time: Date(timeIntervalSince1970: t), notificationType: type)
     }
 
     func file(_ status: String?, at t: TimeInterval, name: String? = "Notch") -> ClaudeSessionFile {
@@ -188,6 +189,77 @@ import Testing
         store.apply(hook("PreToolUse", at: 100))
         store.promotePendingCursor(now: Date(timeIntervalSince1970: 200))
         #expect(store.sessions["s1"]?.state == .working)
+    }
+
+    // MARK: Notification types (I3)
+
+    @Test func idlePromptNotificationMeansIdleNotWaiting() {
+        var store = AgentSessionStore()
+        store.apply(hook("Stop", at: 100))
+        store.apply(hook("Notification", at: 160, message: "Claude is waiting for your input", type: "idle_prompt"))
+        #expect(store.sessions["s1"]?.state == .idle)
+        #expect(store.waiting.isEmpty)
+    }
+
+    @Test func authSuccessNotificationIsIgnored() {
+        var store = AgentSessionStore()
+        store.apply(hook("UserPromptSubmit", at: 100))
+        store.apply(hook("Notification", at: 110, message: "Signed in", type: "auth_success"))
+        #expect(store.sessions["s1"]?.state == .working)
+        #expect(store.sessions["s1"]?.updatedAt == Date(timeIntervalSince1970: 100))
+    }
+
+    @Test func permissionAndElicitationNotificationsMeanWaiting() {
+        var store = AgentSessionStore()
+        store.apply(hook("Notification", "a", at: 100, message: "Claude needs your permission to use Bash", type: "permission_prompt"))
+        store.apply(hook("Notification", "b", at: 100, message: "Claude has a question", type: "elicitation_dialog"))
+        #expect(store.sessions["a"]?.state == .waiting("Claude needs your permission to use Bash"))
+        #expect(store.sessions["b"]?.state == .waiting("Claude has a question"))
+    }
+
+    @Test func untypedIdleMessageFallsBackToIdle() {
+        var store = AgentSessionStore()
+        store.apply(hook("Stop", at: 100))
+        store.apply(hook("Notification", at: 160, message: "Claude is waiting for your input"))
+        #expect(store.sessions["s1"]?.state == .idle)
+        store.apply(hook("Notification", at: 170, message: "Claude needs your permission to use Bash"))
+        #expect(store.sessions["s1"]?.state == .waiting("Claude needs your permission to use Bash"))
+    }
+
+    // MARK: Replayed inbox at launch (I4)
+
+    @Test func staleRestoredAlertsFromHookOnlySessionsDowngradeToIdle() {
+        let now = Date(timeIntervalSince1970: 10_000)
+        var store = AgentSessionStore()
+        store.apply(hook("Notification", "old", at: 10_000 - 15 * 60, message: "Claude needs your permission to use Bash"))
+        store.apply(hook("Notification", "fresh", at: 10_000 - 60, message: "Claude needs your permission to use Bash"))
+        store.apply(cursorHook("cursor.pending", "oldCursor", at: 10_000 - 15 * 60))
+        store.apply(cursorHook("cursor.pending", "freshCursor", at: 10_000 - 60))
+        store.sync(claudeFiles: [ClaudeSessionFile(pid: 7, sessionID: "live", name: "Live", cwd: "/tmp", entrypoint: nil,
+                                                   status: "waiting for approval", updatedAt: Date(timeIntervalSince1970: 10_000 - 15 * 60))])
+        store.downgradeStaleAlerts(now: now)
+        #expect(store.sessions["old"]?.state == .idle)
+        #expect(store.sessions["fresh"]?.state == .waiting("Claude needs your permission to use Bash"))
+        #expect(store.sessions["oldCursor"]?.state == .idle)
+        #expect(store.sessions["oldCursor"]?.pendingSince == nil)
+        #expect(store.sessions["freshCursor"]?.pendingSince == Date(timeIntervalSince1970: 10_000 - 60))
+        #expect(store.sessions["live"]?.state == .waiting("Needs your input"))
+        store.promotePendingCursor(now: now)
+        #expect(store.sessions["oldCursor"]?.state == .idle)
+        #expect(store.sessions["freshCursor"]?.state == .waiting("Cursor may need you"))
+    }
+
+    // MARK: Turning a source off (M5)
+
+    @Test func removingASourceDropsHookOnlySessionsToo() {
+        var store = AgentSessionStore()
+        store.apply(hook("Notification", "hookOnly", at: 100, message: "Claude needs your permission to use Bash"))
+        store.sync(claudeFiles: [file("busy", at: 100)])
+        store.apply(cursorHook("cursor.prompt", at: 100))
+        store.removeSessions(from: .claude)
+        #expect(store.sessions["hookOnly"] == nil)
+        #expect(store.sessions["s1"] == nil)
+        #expect(store.sessions["cur1"]?.source == .cursor)
     }
 
     @Test func parsesARealSessionFile() throws {

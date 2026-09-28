@@ -117,7 +117,9 @@ public struct AgentSessionStore: Sendable {
         }
         let state: AgentSession.State
         switch line.event {
-        case "Notification": state = .waiting(line.message ?? "Needs your input")
+        case "Notification":
+            guard let notificationState = Self.state(forNotification: line) else { return }
+            state = notificationState
         case "Stop": state = .finished
         case "UserPromptSubmit", "PreToolUse": state = .working
         case "SessionStart": state = .idle
@@ -136,6 +138,19 @@ public struct AgentSessionStore: Sendable {
             session.updatedAt = line.time
         }
         sessions[line.session] = session
+    }
+
+    /// Claude Code also sends `Notification` when a finished turn has sat idle for a minute (`idle_prompt`)
+    /// and after signing in (`auth_success`); neither needs Isaac. Only permission prompts and questions
+    /// (`elicitation_dialog`) wait on him. Older versions send no type, so the idle message is matched too.
+    /// Nil means the line changes nothing.
+    static func state(forNotification line: AgentHookLine) -> AgentSession.State? {
+        switch line.notificationType {
+        case "idle_prompt": return .idle
+        case "auth_success": return nil
+        case nil where line.message?.hasPrefix("Claude is waiting for your input") == true: return .idle
+        default: return .waiting(line.message ?? "Needs your input")
+        }
     }
 
     /// Cursor has no "waiting on your approval" event: `cursor.pending` just records when a
@@ -192,6 +207,26 @@ public struct AgentSessionStore: Sendable {
                   now.timeIntervalSince(pendingSince) >= seconds else { continue }
             sessions[id]?.state = .waiting("Cursor may need you")
         }
+    }
+
+    /// For the inbox replayed at launch: a hook-only session (no live session file) still waiting, or with a
+    /// Cursor command pending, from more than `age` ago is almost certainly stale (its terminal was closed
+    /// without a `SessionEnd`, or the command was rejected), so it comes back idle instead of alerting.
+    public mutating func downgradeStaleAlerts(now: Date, olderThan age: TimeInterval = 10 * 60) {
+        for (id, session) in sessions where !session.fromFile {
+            if session.state.isWaiting, now.timeIntervalSince(session.updatedAt) >= age {
+                sessions[id]?.state = .idle
+            }
+            if let pendingSince = session.pendingSince, now.timeIntervalSince(pendingSince) >= age {
+                sessions[id]?.pendingSince = nil
+                sessions[id]?.state = .idle
+            }
+        }
+    }
+
+    /// Drops every session from `source`, file-backed or not, when Isaac turns that source off.
+    public mutating func removeSessions(from source: AgentSession.Source) {
+        sessions = sessions.filter { $0.value.source != source }
     }
 
     /// `files` must already be filtered to live processes.
