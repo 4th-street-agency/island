@@ -1,0 +1,141 @@
+import SwiftUI
+import IslandCore
+
+extension PanelTab {
+    var symbol: String {
+        switch self {
+        case .media: return "music.note"
+        case .calendar: return "calendar"
+        case .agents: return "sparkles"
+        case .tray: return "tray.full"
+        case .clipboard: return "doc.on.clipboard"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .media: return "Now Playing"
+        case .calendar: return "Calendar"
+        case .agents: return "Agents"
+        case .tray: return "Tray"
+        case .clipboard: return "Clipboard"
+        }
+    }
+}
+
+struct ExpandedPanel: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        let size = model.metrics.size(for: .expanded)
+        VStack(spacing: 10) {
+            PanelHeader(model: model)
+            PanelPage(model: model, tab: model.machine.selectedTab)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .id(model.machine.selectedTab)
+                .transition(.islandContent(height: 24))
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 10)
+        .padding(.bottom, 14)
+        .frame(width: size.width, height: size.height, alignment: .top)
+    }
+}
+
+struct PanelHeader: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(PanelTab.allCases, id: \.self) { tab in
+                let selected = model.machine.selectedTab == tab
+                Button {
+                    withAnimation(IslandMotion.contentIn.animation) { model.send(.selectTab(tab)) }
+                } label: {
+                    Image(systemName: tab.symbol)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(selected ? .white : .white.opacity(0.45))
+                        .frame(width: 30, height: 22)
+                        .background(Capsule().fill(.white.opacity(selected ? 0.14 : 0)))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .help(tab.title)
+            }
+            Spacer()
+            HeaderAccessories(model: model)
+        }
+    }
+}
+
+/// Keep awake, timer and settings controls. Filled in by Tasks 15 and 16.
+struct HeaderAccessories: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        HStack(spacing: 2) {
+        }
+    }
+}
+
+/// Picks the page for a tab. Each feature task replaces its own case.
+struct PanelPage: View {
+    @ObservedObject var model: AppModel
+    let tab: PanelTab
+
+    var body: some View {
+        switch tab {
+        case .media:
+            EmptyPanelState(symbol: "music.note", title: "Nothing playing", detail: "Play something in Music, Spotify or a browser.")
+        case .calendar:
+            EmptyPanelState(symbol: "calendar", title: "No meetings", detail: "Your next meetings show up here.")
+        case .agents:
+            EmptyPanelState(symbol: "sparkles", title: "No agents running", detail: "Claude Code and Codex sessions show up here.")
+        case .tray:
+            EmptyPanelState(symbol: "tray", title: "The tray is empty", detail: "Drag files, images or links onto the island to keep them here.")
+        case .clipboard:
+            EmptyPanelState(symbol: "doc.on.clipboard", title: "Nothing copied yet", detail: "Text, links and images you copy show up here.")
+        }
+    }
+}
+
+struct EmptyPanelState: View {
+    let symbol: String
+    let title: String
+    let detail: String
+    var action: (title: String, run: () -> Void)? = nil
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Image(systemName: symbol)
+                .font(.system(size: 22, weight: .medium))
+                .foregroundStyle(.white.opacity(0.35))
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.white)
+            Text(detail)
+                .font(.system(size: 11))
+                .foregroundStyle(.white.opacity(0.5))
+                .multilineTextAlignment(.center)
+            if let action {
+                Button(action.title, action: action.run)
+                    .buttonStyle(IslandButtonStyle())
+                    .padding(.top, 4)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+struct IslandButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(Capsule().fill(.white.opacity(configuration.isPressed ? 0.24 : 0.14)))
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .animation(IslandMotion.pressRelease.animation, value: configuration.isPressed)
+    }
+}

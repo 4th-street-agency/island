@@ -1,0 +1,70 @@
+import SwiftUI
+import IslandCore
+
+/// Chooses the compact layout for an activity. Later tasks add cases above `default`.
+struct CompactActivityView: View {
+    let activity: LiveActivity
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        let height = model.metrics.capsuleHeight
+        switch activity.kind {
+        default:
+            GenericCompactView(activity: activity, height: height)
+        }
+    }
+}
+
+/// Symbol on the left, title in wide mode, subtitle or a progress ring on the right.
+struct GenericCompactView: View {
+    let activity: LiveActivity
+    let height: CGFloat
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if let symbol = activity.symbol {
+                Image(systemName: symbol)
+                    .font(.system(size: height * 0.5, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .frame(width: height - 7, height: height - 7)
+            }
+            if activity.presentation == .compactWide, let title = activity.title {
+                Text(title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            if let progress = activity.progress {
+                ProgressRing(progress: progress, tint: tint)
+                    .frame(width: height * 0.62, height: height * 0.62)
+            } else if let subtitle = activity.subtitle {
+                Text(subtitle)
+                    .font(.system(size: 12, weight: .medium).monospacedDigit())
+                    .foregroundStyle(tint)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.leading, 3.5)
+        .padding(.trailing, 9)
+        .frame(maxHeight: .infinity)
+    }
+
+    private var tint: Color { activity.tintHex.flatMap { Color(hex: $0) } ?? .white }
+}
+
+struct ProgressRing: View {
+    let progress: Double
+    let tint: Color
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(tint.opacity(0.25), lineWidth: 2.5)
+            Circle()
+                .trim(from: 0, to: max(0.02, min(1, progress)))
+                .stroke(tint, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }
+        .animation(IslandMotion.contentIn.animation, value: progress)
+    }
+}

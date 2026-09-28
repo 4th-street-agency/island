@@ -1,0 +1,153 @@
+import SwiftUI
+import IslandCore
+
+/// Owns the island's state: which activity wins, which shape to draw, and how to animate between them.
+@MainActor
+final class AppModel: ObservableObject {
+    @Published private(set) var metrics = IslandMetrics(menuBarHeight: 30)
+    @Published private(set) var shapeKind: IslandShapeKind = .idle
+    @Published private(set) var primary: LiveActivity?
+    @Published private(set) var machine = IslandStateMachine()
+    @Published private(set) var interactionScale: CGFloat = 1
+    @Published private(set) var contentKey = "idle"
+    @Published var agentsWorking = false
+    @Published var isUserHidden = false
+    @Published var isHiddenForFullScreen = false
+
+    let hub: ActivityHub
+    private var arbiter = ActivityArbiter()
+    private var features: [IslandFeature] = []
+    private var ticker: Timer?
+    private var hoverWork: DispatchWorkItem?
+    private var exitWork: DispatchWorkItem?
+    private var isPressed = false
+    private var defaultsObserver: NSObjectProtocol?
+
+    init() {
+        let hub = ActivityHub()
+        self.hub = hub
+        // Features: construct
+        hub.onUpdate = { [weak self] update in self?.apply(update) }
+        // Features: register
+    }
+
+    var usesGlass: Bool { shapeKind == .expanded && Prefs.bool(.glassPanel) }
+    var showsOutline: Bool { Prefs.bool(.contrastOutline) }
+    /// Pink glow while an agent is waiting on Isaac.
+    var glowHex: String? { primary?.kind == .agentWaiting && shapeKind != .expanded ? "#FF5FA2" : nil }
+
+    func register(_ feature: IslandFeature) {
+        features.append(feature)
+    }
+
+    func start() {
+        reloadPrefs()
+        for feature in features { feature.syncWithPrefs() }
+        defaultsObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.reloadPrefs()
+                for feature in self.features { feature.syncWithPrefs() }
+            }
+        }
+        ticker = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let now = Date()
+                self.hub.tick(now)
+                self.refresh(now: now)
+            }
+        }
+    }
+
+    func reloadPrefs() {
+        machine.expandOnHover = Prefs.bool(.expandOnHover)
+        objectWillChange.send()
+    }
+
+    func updateMetrics(_ newMetrics: IslandMetrics) {
+        if newMetrics != metrics { metrics = newMetrics }
+    }
+
+    func apply(_ update: ActivityUpdate) {
+        arbiter.apply(update)
+        refresh()
+    }
+
+    func send(_ input: IslandInput) {
+        machine.handle(input, primary: primary)
+        refresh()
+    }
+
+    /// Recomputes the winning activity and shape; animates only when something visible changes.
+    func refresh(now: Date = Date()) {
+        arbiter.prune(now: now)
+        let newPrimary = arbiter.primary(now: now)
+        let newKind = machine.shapeKind(primary: newPrimary)
+        let newKey = Self.contentKey(kind: newKind, primary: newPrimary, dragging: machine.isDragging)
+        if newKind != shapeKind || newKey != contentKey {
+            let spring = newKind != shapeKind ? IslandMotion.spring(from: shapeKind, to: newKind) : IslandMotion.contentIn
+            withAnimation(spring.animation) {
+                shapeKind = newKind
+                primary = newPrimary
+                contentKey = newKey
+            }
+        } else if newPrimary != primary {
+            primary = newPrimary
+        }
+        updateScale()
+    }
+
+    static func contentKey(kind: IslandShapeKind, primary: LiveActivity?, dragging: Bool) -> String {
+        switch kind {
+        case .idle: return "idle"
+        case .expanded: return "expanded"
+        case .peek where dragging: return "drop"
+        default: return "\(kind.rawValue):\(primary?.id ?? "none")"
+        }
+    }
+
+    // MARK: Pointer and press
+
+    func pointerInside(_ inside: Bool) {
+        hoverWork?.cancel()
+        exitWork?.cancel()
+        let delay = inside ? Prefs.double(.hoverDelay) : (machine.isExpanded ? 0.35 : 0)
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.send(inside ? .pointerEntered : .pointerExited) }
+        }
+        if inside { hoverWork = work } else { exitWork = work }
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    func setPressed(_ pressed: Bool) {
+        isPressed = pressed
+        updateScale()
+    }
+
+    private func updateScale() {
+        let target: CGFloat
+        if machine.isExpanded { target = 1 }
+        else if isPressed { target = CGFloat(IslandMotion.pressScale) }
+        else if machine.isHovering { target = CGFloat(IslandMotion.hoverScale) }
+        else { target = 1 }
+        guard target != interactionScale else { return }
+        let spring: SpringSpec
+        if isPressed { spring = IslandMotion.pressRelease }
+        else if target > interactionScale { spring = IslandMotion.hoverIn }
+        else { spring = IslandMotion.hoverOut }
+        withAnimation(spring.animation) { interactionScale = target }
+    }
+
+    func handleSwipe(_ swipe: Swipe) {
+        switch swipe {
+        case .down: send(.swipeDown)
+        case .up: send(.swipeUp)
+        case .left, .right:
+            // Swipes: media
+            break
+        }
+    }
+}

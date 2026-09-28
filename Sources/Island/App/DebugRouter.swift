@@ -1,0 +1,52 @@
+import Foundation
+import IslandCore
+
+/// `island://debug?...` forces states so layouts can be checked without waiting for real events.
+extension AppModel {
+    static let demoIDs = ["demo.meeting", "demo.agent", "demo.download", "demo.hud", "demo.peek", "demo.timer"]
+
+    func handleDebugURL(_ url: URL) {
+        guard url.scheme == "island", url.host == "debug",
+              let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return }
+        let query = Dictionary(items.map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { $1 })
+        if let demo = query["demo"] { runDemo(demo) }
+        if let tab = query["tab"].flatMap(PanelTab.init(rawValue:)) { send(.selectTab(tab)) }
+        if query["shape"] == "expanded", !machine.isExpanded { send(.click) }
+        if query["shape"] == "collapsed", machine.isExpanded { send(.escape) }
+    }
+
+    private func runDemo(_ name: String) {
+        let now = Date()
+        let until = now.addingTimeInterval(20)
+        let activity: LiveActivity?
+        switch name {
+        case "meeting":
+            activity = LiveActivity(id: "demo.meeting", kind: .meeting, presentation: .compactWide, startedAt: now,
+                                    expiresAt: until, title: "Design review", subtitle: "in 4 min",
+                                    symbol: "video.fill", tintHex: "#FF9F0A")
+        case "agent":
+            activity = LiveActivity(id: "demo.agent", kind: .agentWaiting, presentation: .compactWide, startedAt: now,
+                                    expiresAt: until, title: "Island", subtitle: "Needs you",
+                                    symbol: "hand.raised.fill", tintHex: "#FF5FA2")
+        case "download":
+            activity = LiveActivity(id: "demo.download", kind: .download, presentation: .compact, startedAt: now,
+                                    expiresAt: until, symbol: "arrow.down", tintHex: "#64D2FF", progress: 0.42)
+        case "hud":
+            activity = LiveActivity(id: "demo.hud", kind: .hud, presentation: .compactWide, startedAt: now,
+                                    expiresAt: until, title: "Volume", symbol: "speaker.wave.2.fill", progress: 0.6)
+        case "peek":
+            activity = LiveActivity(id: "demo.peek", kind: .charging, presentation: .peek, startedAt: now,
+                                    expiresAt: until, title: "Charging", subtitle: "82%",
+                                    symbol: "bolt.fill", tintHex: "#34C759")
+        case "timer":
+            activity = LiveActivity(id: "demo.timer", kind: .timer, presentation: .compact, startedAt: now,
+                                    expiresAt: until, subtitle: "4:59", symbol: "timer", tintHex: "#FF9F0A")
+        case "clear":
+            for id in Self.demoIDs { hub.send(.remove(id: id)) }
+            activity = nil
+        default:
+            activity = nil
+        }
+        if let activity { hub.send(.upsert(activity)) }
+    }
+}
