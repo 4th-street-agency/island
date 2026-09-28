@@ -81,7 +81,7 @@ final class AgentsFeature: ObservableObject, IslandFeature {
     func connectClaude() {
         let executable = Bundle.main.executableURL?.path ?? "/Applications/Island.app/Contents/MacOS/Island"
         changeSettings { settings in
-            let withHooks = ClaudeHookInstaller.installing(into: settings,
+            let withHooks = try ClaudeHookInstaller.installing(into: settings,
                                                            command: ClaudeHookInstaller.command(executable: executable))
             return ClaudeStatusLineInstaller.installing(into: withHooks,
                                                         command: ClaudeStatusLineInstaller.command(executable: executable))
@@ -92,7 +92,7 @@ final class AgentsFeature: ObservableObject, IslandFeature {
         changeSettings { ClaudeStatusLineInstaller.removing(from: ClaudeHookInstaller.removing(from: $0)) }
     }
 
-    private func changeSettings(_ transform: ([String: Any]) -> [String: Any]) {
+    private func changeSettings(_ transform: ([String: Any]) throws -> [String: Any]) {
         let stamp = String(Int(Date().timeIntervalSince1970))
         do {
             try ClaudeHookInstaller.update(settingsAt: Self.settingsURL, backupSuffix: stamp, transform)
@@ -107,14 +107,14 @@ final class AgentsFeature: ObservableObject, IslandFeature {
 
     func connectCursor() {
         let executable = Bundle.main.executableURL?.path ?? "/Applications/Island.app/Contents/MacOS/Island"
-        changeCursorHooks { CursorHooksInstaller.installing(into: $0, command: CursorHooksInstaller.command(executable: executable)) }
+        changeCursorHooks { try CursorHooksInstaller.installing(into: $0, command: CursorHooksInstaller.command(executable: executable)) }
     }
 
     func disconnectCursor() {
         changeCursorHooks { CursorHooksInstaller.removing(from: $0) }
     }
 
-    private func changeCursorHooks(_ transform: ([String: Any]) -> [String: Any]) {
+    private func changeCursorHooks(_ transform: ([String: Any]) throws -> [String: Any]) {
         let stamp = String(Int(Date().timeIntervalSince1970))
         do {
             try CursorHooksInstaller.update(fileAt: Self.cursorHooksURL, backupSuffix: stamp, transform)

@@ -74,7 +74,7 @@ public enum ClaudeStatusLineInstaller {
     public static let marker = "# island-statusline"
 
     public static func command(executable: String) -> String {
-        "[ -x '\(executable)' ] && '\(executable)' --statusline || true \(marker)"
+        HookFile.command(executable: executable, argument: "--statusline", marker: marker)
     }
 
     public static func state(of settings: [String: Any]) -> State {

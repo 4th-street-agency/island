@@ -81,8 +81,8 @@ import Testing
         #expect(command == "[ -x '/Applications/Island.app/Contents/MacOS/Island' ] && '/Applications/Island.app/Contents/MacOS/Island' --hook-cursor || true # island-cursor-inbox")
     }
 
-    @Test func installAddsOneEntryPerEventAndKeepsAnUnrelatedExistingHook() {
-        let result = CursorHooksInstaller.installing(into: existing, command: command)
+    @Test func installAddsOneEntryPerEventAndKeepsAnUnrelatedExistingHook() throws {
+        let result = try CursorHooksInstaller.installing(into: existing, command: command)
         for event in CursorHooksInstaller.events {
             let commands = entries(result, event).compactMap { $0["command"] as? String }
             #expect(commands.contains(command))
@@ -93,24 +93,24 @@ import Testing
         #expect(!CursorHooksInstaller.isInstalled(existing))
     }
 
-    @Test func installAddsVersionOneWhenMissing() {
-        let result = CursorHooksInstaller.installing(into: [:], command: command)
+    @Test func installAddsVersionOneWhenMissing() throws {
+        let result = try CursorHooksInstaller.installing(into: [:], command: command)
         #expect(result["version"] as? Int == 1)
     }
 
-    @Test func installNeverChangesAnExistingVersion() {
-        let result = CursorHooksInstaller.installing(into: ["version": 3], command: command)
+    @Test func installNeverChangesAnExistingVersion() throws {
+        let result = try CursorHooksInstaller.installing(into: ["version": 3], command: command)
         #expect(result["version"] as? Int == 3)
     }
 
-    @Test func installingTwiceDoesNotDuplicate() {
-        let twice = CursorHooksInstaller.installing(into: CursorHooksInstaller.installing(into: existing, command: command), command: command)
+    @Test func installingTwiceDoesNotDuplicate() throws {
+        let twice = try CursorHooksInstaller.installing(into: CursorHooksInstaller.installing(into: existing, command: command), command: command)
         #expect(entries(twice, "sessionStart").count == 1)
         #expect(entries(twice, "stop").count == 2)
     }
 
-    @Test func removingRestoresTheOriginalExactly() {
-        let restored = CursorHooksInstaller.removing(from: CursorHooksInstaller.installing(into: existing, command: command))
+    @Test func removingRestoresTheOriginalExactly() throws {
+        let restored = try CursorHooksInstaller.removing(from: CursorHooksInstaller.installing(into: existing, command: command))
         #expect(NSDictionary(dictionary: restored).isEqual(to: existing))
     }
 
@@ -128,7 +128,7 @@ import Testing
         try original.write(to: url)
 
         try CursorHooksInstaller.update(fileAt: url, backupSuffix: "test") {
-            CursorHooksInstaller.installing(into: $0, command: command)
+            try CursorHooksInstaller.installing(into: $0, command: command)
         }
 
         let backup = url.appendingPathExtension("island-backup-test")
@@ -149,12 +149,35 @@ import Testing
         #expect(try String(contentsOf: url, encoding: .utf8) == "not json {")
     }
 
+    @Test func installRefusesHookValuesItCannotReadAndChangesNothing() throws {
+        let oddEvent: [String: Any] = ["version": 1, "hooks": ["stop": [["command": "echo hi # some-other-tool"], 42]]]
+        #expect(throws: CursorHooksInstaller.InstallerError.unreadableSettings) {
+            _ = try CursorHooksInstaller.installing(into: oddEvent, command: command)
+        }
+        #expect(throws: CursorHooksInstaller.InstallerError.unreadableSettings) {
+            _ = try CursorHooksInstaller.installing(into: ["version": 1, "hooks": ["stop", "sessionEnd"]], command: command)
+        }
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("cursor-hooks-\(UUID())")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("hooks.json")
+        let original = try JSONSerialization.data(withJSONObject: oddEvent)
+        try original.write(to: url)
+        #expect(throws: CursorHooksInstaller.InstallerError.unreadableSettings) {
+            try CursorHooksInstaller.update(fileAt: url, backupSuffix: "test") {
+                try CursorHooksInstaller.installing(into: $0, command: command)
+            }
+        }
+        #expect(try Data(contentsOf: url) == original)
+    }
+
     @Test func updateCreatesAMissingFile() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("cursor-hooks-\(UUID())")
         defer { try? FileManager.default.removeItem(at: dir) }
         let url = dir.appendingPathComponent("sub/hooks.json")
         try CursorHooksInstaller.update(fileAt: url, backupSuffix: "test") {
-            CursorHooksInstaller.installing(into: $0, command: command)
+            try CursorHooksInstaller.installing(into: $0, command: command)
         }
         #expect(FileManager.default.fileExists(atPath: url.path))
     }

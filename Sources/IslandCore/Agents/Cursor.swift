@@ -39,9 +39,7 @@ public enum CursorHookCompactor {
 /// Only ever touches entries tagged with `marker`; everything else, including the `version` Cursor set,
 /// is preserved.
 public enum CursorHooksInstaller {
-    public enum InstallerError: Error, Equatable {
-        case unreadableSettings
-    }
+    public typealias InstallerError = HookFile.Error
 
     public static let marker = "# island-cursor-inbox"
     public static let events = [
@@ -50,10 +48,9 @@ public enum CursorHooksInstaller {
         "stop", "sessionEnd",
     ]
 
-    /// Silent and harmless if Island is ever deleted: the guard fails and `|| true` keeps the exit code 0.
     /// Cursor's own approval behavior is unchanged either way, since Island's hook only ever prints `{}`.
     public static func command(executable: String) -> String {
-        "[ -x '\(executable)' ] && '\(executable)' --hook-cursor || true \(marker)"
+        HookFile.command(executable: executable, argument: "--hook-cursor", marker: marker)
     }
 
     public static func isInstalled(_ settings: [String: Any]) -> Bool {
@@ -63,12 +60,14 @@ public enum CursorHooksInstaller {
         }
     }
 
-    public static func installing(into settings: [String: Any], command: String) -> [String: Any] {
+    /// Throws `unreadableSettings` rather than replace a `hooks` value, or one of Island's events, that it
+    /// cannot read.
+    public static func installing(into settings: [String: Any], command: String) throws -> [String: Any] {
         var result = removing(from: settings)
+        var hooks = try HookFile.hooks(in: result)
         if result["version"] == nil { result["version"] = 1 }
-        var hooks = result["hooks"] as? [String: Any] ?? [:]
         for event in events {
-            var entries = hooks[event] as? [[String: Any]] ?? []
+            var entries = try HookFile.entries(in: hooks, event: event)
             entries.append(["command": command])
             hooks[event] = entries
         }
@@ -91,21 +90,7 @@ public enum CursorHooksInstaller {
     /// Reads, backs up (`hooks.json.island-backup-<suffix>`), transforms and atomically rewrites.
     /// Refuses to touch a file it cannot parse.
     public static func update(fileAt url: URL, backupSuffix: String,
-                              _ transform: ([String: Any]) -> [String: Any]) throws {
-        let fileManager = FileManager.default
-        var current: [String: Any] = [:]
-        if fileManager.fileExists(atPath: url.path) {
-            let data = try Data(contentsOf: url)
-            guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                throw InstallerError.unreadableSettings
-            }
-            current = object
-            try data.write(to: url.appendingPathExtension("island-backup-\(backupSuffix)"))
-        } else {
-            try fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        }
-        let output = try JSONSerialization.data(withJSONObject: transform(current),
-                                                options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
-        try output.write(to: url, options: .atomic)
+                              _ transform: ([String: Any]) throws -> [String: Any]) throws {
+        try HookFile.update(at: url, backupSuffix: backupSuffix, transform)
     }
 }

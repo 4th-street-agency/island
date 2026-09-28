@@ -3,16 +3,13 @@ import Foundation
 /// Edits `~/.claude/settings.json` so Claude Code tells Island about sessions.
 /// Only ever touches hook entries tagged with `marker`; everything else is preserved byte-for-value.
 public enum ClaudeHookInstaller {
-    public enum InstallerError: Error, Equatable {
-        case unreadableSettings
-    }
+    public typealias InstallerError = HookFile.Error
 
     public static let marker = "# island-agent-inbox"
     public static let events = ["SessionStart", "UserPromptSubmit", "PreToolUse", "Notification", "Stop", "SessionEnd"]
 
-    /// Silent and harmless if Island is ever deleted: the guard fails and `|| true` keeps the exit code 0.
     public static func command(executable: String) -> String {
-        "[ -x '\(executable)' ] && '\(executable)' --hook || true \(marker)"
+        HookFile.command(executable: executable, argument: "--hook", marker: marker)
     }
 
     public static func isInstalled(_ settings: [String: Any]) -> Bool {
@@ -24,11 +21,13 @@ public enum ClaudeHookInstaller {
         }
     }
 
-    public static func installing(into settings: [String: Any], command: String) -> [String: Any] {
+    /// Throws `unreadableSettings` rather than replace a `hooks` value, or one of Island's events, that it
+    /// cannot read.
+    public static func installing(into settings: [String: Any], command: String) throws -> [String: Any] {
         var result = removing(from: settings)
-        var hooks = result["hooks"] as? [String: Any] ?? [:]
+        var hooks = try HookFile.hooks(in: result)
         for event in events {
-            var groups = hooks[event] as? [[String: Any]] ?? []
+            var groups = try HookFile.entries(in: hooks, event: event)
             groups.append(["hooks": [["type": "command", "command": command, "timeout": 5]]])
             hooks[event] = groups
         }
@@ -58,21 +57,7 @@ public enum ClaudeHookInstaller {
     /// Reads, backs up (`settings.json.island-backup-<suffix>`), transforms and atomically rewrites.
     /// Refuses to touch a file it cannot parse.
     public static func update(settingsAt url: URL, backupSuffix: String,
-                              _ transform: ([String: Any]) -> [String: Any]) throws {
-        let fileManager = FileManager.default
-        var current: [String: Any] = [:]
-        if fileManager.fileExists(atPath: url.path) {
-            let data = try Data(contentsOf: url)
-            guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                throw InstallerError.unreadableSettings
-            }
-            current = object
-            try data.write(to: url.appendingPathExtension("island-backup-\(backupSuffix)"))
-        } else {
-            try fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        }
-        let output = try JSONSerialization.data(withJSONObject: transform(current),
-                                                options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
-        try output.write(to: url, options: .atomic)
+                              _ transform: ([String: Any]) throws -> [String: Any]) throws {
+        try HookFile.update(at: url, backupSuffix: backupSuffix, transform)
     }
 }
