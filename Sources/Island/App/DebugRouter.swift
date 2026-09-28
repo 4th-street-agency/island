@@ -10,9 +10,11 @@ extension AppModel {
               let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return }
         let query = Dictionary(items.map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { $1 })
         if let demo = query["demo"] { runDemo(demo) }
-        if let tab = query["tab"].flatMap(PanelTab.init(rawValue:)) { send(.selectTab(tab)) }
-        if query["shape"] == "expanded", !machine.isExpanded { send(.click) }
+        // Open or close first: opening reselects the primary activity's tab, so the requested tab must come after.
+        // `.swipeDown` opens without the click-only shortcuts (for example jumping to a waiting agent's app).
+        if query["shape"] == "expanded", !machine.isExpanded { send(.swipeDown) }
         if query["shape"] == "collapsed", machine.isExpanded { send(.escape) }
+        if let tab = query["tab"].flatMap(PanelTab.init(rawValue:)) { send(.selectTab(tab)) }
     }
 
     private func runDemo(_ name: String) {
