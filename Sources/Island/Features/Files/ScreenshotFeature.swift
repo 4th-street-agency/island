@@ -8,6 +8,9 @@ final class ScreenshotFeature: IslandFeature {
     private var watcher: DirectoryWatcher?
     private var directory: URL?
     private var seen = Set<String>()
+    /// True while the folder is being opened off main (possibly behind a permission prompt), so repeated
+    /// `syncWithPrefs` calls do not start another attempt.
+    private var opening = false
 
     init(hub: ActivityHub, tray: TrayFeature) {
         self.hub = hub
@@ -16,14 +19,23 @@ final class ScreenshotFeature: IslandFeature {
 
     func syncWithPrefs() {
         let enabled = Prefs.bool(.screenshotsToTray)
-        if enabled, watcher == nil {
+        if enabled, watcher == nil, !opening {
             let value = UserDefaults(suiteName: "com.apple.screencapture")?.string(forKey: "location")
             let folder = ScreenshotFiles.directory(fromDefaultsValue: value, home: FileManager.default.homeDirectoryForCurrentUser)
-            directory = folder
-            seen = Set((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [])
-            watcher = DirectoryWatcher(url: folder) { [weak self] in
+            opening = true
+            DirectoryWatcher.open(url: folder, onChange: { [weak self] in
                 MainActor.assumeIsolated { self?.scan() }
-            }
+            }, completion: { [weak self] watcher, names in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.opening = false
+                    // Turned off while the folder was opening: let the watcher go.
+                    guard Prefs.bool(.screenshotsToTray) else { return }
+                    self.directory = folder
+                    self.seen = Set(names)
+                    self.watcher = watcher
+                }
+            })
         } else if !enabled {
             watcher = nil
         }

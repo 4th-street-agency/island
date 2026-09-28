@@ -10,6 +10,8 @@ final class DownloadsFeature: ObservableObject, IslandFeature {
     private var watcher: DirectoryWatcher?
     private var tracker = DownloadProgressTracker()
     private var startedAt = Date()
+    /// True while the folder is being opened off main (possibly behind a permission prompt).
+    private var opening = false
 
     init(hub: ActivityHub) {
         self.hub = hub
@@ -21,11 +23,20 @@ final class DownloadsFeature: ObservableObject, IslandFeature {
 
     func syncWithPrefs() {
         let enabled = Prefs.bool(.downloadsEnabled)
-        if enabled, watcher == nil {
-            watcher = DirectoryWatcher(url: directory) { [weak self] in
+        if enabled, watcher == nil, !opening {
+            opening = true
+            DirectoryWatcher.open(url: directory, onChange: { [weak self] in
                 MainActor.assumeIsolated { self?.poll(Date()) }
-            }
-            poll(Date())
+            }, completion: { [weak self] watcher, _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.opening = false
+                    // Turned off while the folder was opening: let the watcher go.
+                    guard Prefs.bool(.downloadsEnabled), let watcher else { return }
+                    self.watcher = watcher
+                    self.poll(Date())
+                }
+            })
         } else if !enabled, watcher != nil {
             watcher = nil
             active = []
