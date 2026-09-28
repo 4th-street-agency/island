@@ -92,7 +92,7 @@ struct PanelPage: View {
         case .agents:
             AgentsPage(agents: model.agents)
         case .tray:
-            EmptyPanelState(symbol: "tray", title: "The tray is empty", detail: "Drag files, images or links onto the island to keep them here.")
+            TrayPage(tray: model.tray)
         case .clipboard:
             EmptyPanelState(symbol: "doc.on.clipboard", title: "Nothing copied yet", detail: "Text, links and images you copy show up here.")
         }

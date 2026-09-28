@@ -8,6 +8,7 @@ final class IslandWindowController {
     private let model: AppModel
     private(set) var tracker: MouseTracker?
     private var scroll: ScrollGestureMonitor?
+    private var dragWatcher: DragWatcher?
     private var observers: [NSObjectProtocol] = []
 
     init(model: AppModel) {
@@ -35,6 +36,14 @@ final class IslandWindowController {
             forName: UserDefaults.didChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.applyPrefs() } })
         applyPrefs()
+        dragWatcher = DragWatcher(
+            onChange: { [weak self] dragging in
+                guard let self else { return }
+                self.model.send(dragging ? .dragStarted : .dragEnded)
+                // The pointer may have left while dragging; close if it did.
+                if !dragging, self.tracker?.isInside != true { self.model.send(.pointerExited) }
+            },
+            onTick: { [weak self] in self?.tracker?.update() })
     }
 
     func reposition() {

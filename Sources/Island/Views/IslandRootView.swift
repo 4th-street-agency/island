@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import IslandCore
 
 struct IslandRootView: View {
@@ -25,6 +26,9 @@ struct IslandRootView: View {
             }
             .frame(width: size.width, height: size.height)
             .contentShape(shape)
+            .onDrop(of: [.fileURL, .url, .image, .utf8PlainText], isTargeted: nil) { providers in
+                model.tray.accept(providers)
+            }
             .gesture(pressGesture, including: model.shapeKind == .expanded ? .subviews : .all)
             .scaleEffect(model.interactionScale, anchor: .top)
             .padding(.top, model.metrics.topInset)
