@@ -15,6 +15,7 @@ final class AppModel: ObservableObject {
     @Published var isHiddenForFullScreen = false
 
     let hub: ActivityHub
+    let media: MediaFeature
     private var arbiter = ActivityArbiter()
     private var features: [IslandFeature] = []
     private var ticker: Timer?
@@ -27,8 +28,10 @@ final class AppModel: ObservableObject {
         let hub = ActivityHub()
         self.hub = hub
         // Features: construct
+        self.media = MediaFeature(hub: hub)
         hub.onUpdate = { [weak self] update in self?.apply(update) }
         // Features: register
+        register(media)
     }
 
     var usesGlass: Bool { shapeKind == .expanded && Prefs.bool(.glassPanel) }
@@ -147,7 +150,7 @@ final class AppModel: ObservableObject {
         case .up: send(.swipeUp)
         case .left, .right:
             // Swipes: media
-            break
+            media.send(swipe == .left ? .next : .previous)
         }
     }
 }

@@ -86,7 +86,7 @@ struct PanelPage: View {
     var body: some View {
         switch tab {
         case .media:
-            EmptyPanelState(symbol: "music.note", title: "Nothing playing", detail: "Play something in Music, Spotify or a browser.")
+            MediaPage(media: model.media)
         case .calendar:
             EmptyPanelState(symbol: "calendar", title: "No meetings", detail: "Your next meetings show up here.")
         case .agents:

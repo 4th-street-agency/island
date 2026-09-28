@@ -9,6 +9,8 @@ struct CompactActivityView: View {
     var body: some View {
         let height = model.metrics.capsuleHeight
         switch activity.kind {
+        case .nowPlaying:
+            MediaCompactView(media: model.media, height: height)
         default:
             GenericCompactView(activity: activity, height: height)
         }
