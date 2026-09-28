@@ -61,8 +61,11 @@ Measured this session, not guessed.
 | compactWide | 220 x 24.5 | 12.25 / 12.25 | meeting countdown, agent waiting, volume, brightness |
 | peek | 240 x 44 | 12 / 18 | transient two-line messages (track change, charging, AirPods, screenshot saved, agent done, welcome) |
 | expanded | 420 x 224 | 22 / 32 | the panel with tabs |
+| dropZone | 360 x 88 | 16 / 24 | while dragging something toward the island: two drop halves, AirDrop and Keep in tray (added 2026-09-28 at Isaac's request) |
 
-Top inset 2.5 pt. Capsule height = menu bar height minus 5.5. On a notched display the capsule takes the notch's height, sits flush at the top (inset 0, top corners 4) and grows sideways around the notch. All numbers live in one `IslandMetrics` type so tuning is a one-line change.
+Top inset 2.5 pt. Capsule height = menu bar height minus 5.5. All numbers live in one `IslandMetrics` type so tuning is a one-line change.
+
+**Notch style (added 2026-09-28 at Isaac's request).** On a screen with a physical notch (the MacBook's built-in display), the island always takes the notch's form instead of the floating capsule; there is no setting, because a floating capsule there would sit hidden behind the camera housing. Notch style: flush with the top edge (top inset 0); the two top corners become small concave "shoulders" (radius 6) that flare outward into the screen edge, the way a real notch meets the bezel; bottom corners keep each shape's bottom radius; idle is exactly the physical notch's size, so the island is invisible until something happens; every other shape grows down and sideways out of the notch (widths from the table, but never narrower than the notch plus the shape's content margins). External displays keep the floating island. A debug switch (`island://debug?forceNotch=on|off`) simulates a 185 x 32 pt notch on any display so notch style can be checked with the lid closed.
 
 Fill is pure black. Expanded panel casts a soft shadow (black 40%, radius 20, y 10). Options: 1 pt white hairline (contrast outline) and glass mode (expanded panel only, `.ultraThinMaterial` in dark appearance).
 
@@ -78,7 +81,7 @@ Alcove's demo springs are used as-is through `Animation.interpolatingSpring(mass
 - Pointer leaves the open panel: closes after 0.35 s grace. Click anywhere outside, Escape, or a swipe up also closes.
 - Swipe down on the island opens it; horizontal swipe on it skips tracks (respects natural scrolling).
 - Expand on hover: off by default, available in Settings.
-- Dragging a file, image, link or text anywhere on screen turns the island into a "Drop to keep" peek; dropping on it saves to the Tray.
+- Dragging a file, image, link or text anywhere on screen turns the island into a drop zone split into two halves: AirDrop on the left (dropping opens the AirDrop picker with those items) and Keep in tray on the right (dropping saves to the Tray). If the panel is already open, it stays open and the Tray tab's halves are the targets.
 - Outside the island's shape, clicks pass through to whatever is underneath.
 
 ### 4.4 What the island shows (priority, highest wins)
@@ -86,7 +89,7 @@ Alcove's demo springs are used as-is through `Animation.interpolatingSpring(mass
 | Kind | Priority | Presentation | Lifetime |
 |---|---|---|---|
 | Volume / brightness | 100 | compactWide with level bar | 1.5 s after last change |
-| Drop target while dragging | 95 | peek | while dragging |
+| Drop target while dragging | 95 | dropZone (AirDrop half, Tray half) | while dragging |
 | Agent waiting on you | 90 | compactWide, pink glow | until the session moves on |
 | Meeting countdown | 80 | compactWide | from lead time (default 5 min) until 5 min after start |
 | Charging, AirPods, screenshot, agent done, welcome, track change | 70 | peek | 2.5 to 4 s |
@@ -103,9 +106,23 @@ Header row: five tab icons (Now Playing, Calendar, Agents, Tray, Clipboard) on t
 
 - **Now Playing:** 64 pt artwork, title, artist, waveform tinted from the artwork, progress bar with elapsed and remaining time, previous / play-pause / next, button to bring the source app forward. Empty state when nothing plays.
 - **Calendar:** the next three events in 24 h with calendar color, time, title and a Join button for Zoom, Meet, Teams, Webex and FaceTime links. Access prompt when not allowed.
-- **Agents:** live Claude Code and Codex sessions, newest first, each with name, source, state (working, waiting, idle, done) and time. Waiting rows show the message; clicking one brings the owning app (Terminal, iTerm, Cursor, VS Code, Claude desktop) forward. Footer: Codex 5 hour and weekly limits with reset times, and today's Claude token count. "Connect Claude Code" button when the hook is not installed.
-- **Tray:** dropped files, images, links and text plus new screenshots, as draggable cards. Context menu: Open, Reveal in Finder, AirDrop, Copy, Remove. In-progress downloads show first with a ring and speed.
+- **Agents:** live Claude Code, Codex and Cursor sessions, newest first, each with name, source, state (working, waiting, idle, done) and time. Waiting rows show the message; clicking one brings the owning app (Terminal, iTerm, Cursor, VS Code, Claude desktop) forward. Footer: Codex 5 hour and weekly limits with reset times, and today's Claude token count. "Connect Claude Code" and "Connect Cursor" buttons when their hooks are not installed.
+- **Tray:** split into two halves. Left: an AirDrop drop target (drop files, images or links, or drag a tray card onto it, to open the AirDrop picker). Right: dropped files, images, links and text plus new screenshots, as draggable cards, with in-progress downloads first (ring and speed). Card context menu: Open, Reveal in Finder, AirDrop, Copy, Remove.
 - **Clipboard:** recent copies (text, links, images, files), click to copy again, drag out, pin, delete, clear. Password managers and Keychain Access always ignored, plus a user list. Stored encrypted on disk.
+
+### 4.6 Settings window (approved 2026-09-28, option A)
+
+A standard macOS window titled "Island Settings" (580 x 480 pt, grouped Form style), opened from the gear in the panel header and from **Settings...** (Command-comma) in the Island menu bar icon. Opening it collapses the island. Every control writes its preference immediately; there is no Save button. Defaults are shown in brackets.
+
+| Tab | Controls |
+|---|---|
+| General | Open Island at login [off]; Show the island on: Main display / Built-in display / each connected display by name [Main display]; Hide in full screen apps [on]; Hide from screenshots and screen sharing [off]; Say hello at login and unlock [on] |
+| Island | Open the panel on hover, not only on click [off]; Hover delay slider 0 to 500 ms [100 ms]; Thin outline around the island [off]; Glass panel instead of black [off] |
+| Activities | Now Playing: Show what is playing [on], Peek when the track changes [on]. Calendar: Count down to meetings [on], Start N minutes before, stepper 1 to 30 [5]. Coding agents: Claude Code sessions [on], Codex sessions and limits [on], Cursor sessions [on]; "Approval alerts and plan limits" with Connect or Disconnect Claude Code; "Cursor alerts" with Connect or Disconnect Cursor; a caption under each explaining exactly which file it edits, that a backup is kept, and that Disconnect removes only Island's entries; a note when Isaac already has his own Claude status line (left alone, limits fall back to today's tokens) |
+| Files | Tray: Offer the tray while dragging [on], New screenshots land in the tray [on], Show download progress [on]. Clipboard history: Keep what I copy [on], Keep history for 1 day / 1 week / 30 days / 90 days / 1 year [30 days], Never keep copies from (list with Remove, and Add app... which opens an app picker); caption "Password managers and Keychain Access are always skipped." |
+| System | Volume and brightness: Show them in the island [off], Hide the macOS overlay [off, only enabled when the first is on] with a caption that it also hides the Caps Lock and keyboard backlight overlays and returns when Island quits. Power and accessories: Plugging in, unplugging and low battery [on], Low battery at N%, stepper 5 to 50 by 5 [20%], Headphones and accessories when they connect [on] |
+
+The menu bar icon (SF Symbol `capsule.fill`) menu: Open Island, Hide Island / Show Island, Settings..., Quit Island.
 
 ## 5. Feature list (v1 is all of it)
 
@@ -114,6 +131,7 @@ Header row: five tab icons (Now Playing, Calendar, Agents, Tray, Clipboard) on t
 3. Calendar via EventKit: next events, meeting countdown, Join links.
 4. Claude Code: session list from `~/.claude/sessions`, waiting and done alerts from hooks (`Island --hook`), jump to owning app, 5 hour and weekly plan limits from the status line (`Island --statusline`), today's tokens from transcripts.
 5. Codex: sessions and state from rollout files, 5 hour and weekly limits from `rate_limits`.
+5a. Cursor (added 2026-09-28): agent sessions and notifications from Cursor hooks (`~/.cursor/hooks.json`, `version: 1`), installed only when Isaac clicks Connect Cursor, merge-safe with a backup, tagged `# island-cursor-inbox`, removed by Disconnect. Events used: `sessionStart`, `beforeSubmitPrompt` (working), `beforeShellExecution` and `beforeMCPExecution` (a command is about to run), `afterShellExecution` and `afterMCPExecution` and `postToolUse` (it ran), `stop` (`status` completed, aborted or error: done or failed peek), `sessionEnd` (remove). Cursor has no event for "waiting on your approval", so approval alerts are inferred: when a `before...Execution` event has no matching `after...` within 4 s, the session shows "Cursor may need you" with the pink alert; the matching `after...` event clears it. Island's hook only observes: it prints `{}` and never returns a `permission`, so Cursor's own approval behavior is unchanged. Clicking a Cursor alert brings Cursor forward (bundle id `com.todesktop.230313mzl4w4u92`). Cursor sessions are keyed by `conversation_id`; the project name comes from `cwd` or the first `workspace_roots` entry.
 6. Tray: drag-in from anywhere, drag-out, AirDrop, reveal, remove; screenshots land in the tray (referenced, not moved).
 7. Downloads: progress ring, bytes and speed for Safari, Chromium browsers (Chrome, Dia, Arc) and Firefox, done peek.
 8. Clipboard history: text, links, images, files; encrypted; retention 1 day to 1 year (default 30 days); pins; ignored apps.
@@ -122,7 +140,8 @@ Header row: five tab icons (Now Playing, Calendar, Agents, Tray, Clipboard) on t
 11. Accessories: AirPods and other Bluetooth audio battery per bud and case on connect.
 12. Keep awake (15 min, 1 h, 2 h, until stopped) and a countdown timer (5, 15, 25 min).
 13. Welcome peek on launch and unlock.
-14. Settings window, menu bar item, launch at login, hide in full screen, hide from screen capture, glass mode, contrast outline.
+14. Settings window (section 4.6), menu bar item, launch at login, hide in full screen, hide from screen capture, glass mode, contrast outline.
+15. Notch style on screens with a physical notch (section 4.1).
 
 ## 6. Architecture
 
