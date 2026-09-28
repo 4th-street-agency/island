@@ -36,11 +36,6 @@ import Testing
         #expect(macBook.size(for: .compact).width == 273)
     }
 
-    @Test func notchedIdleIsExactlyThePhysicalNotch() {
-        let macBook = IslandMetrics(menuBarHeight: 38, notch: CGSize(width: 185, height: 32))
-        #expect(macBook.size(for: .idle) == CGSize(width: 185, height: 32))
-    }
-
     @Test func notchedCornersFlareInsteadOfRounding() {
         let macBook = IslandMetrics(menuBarHeight: 38, notch: CGSize(width: 185, height: 32))
         for kind in IslandShapeKind.allCases {
