@@ -1,0 +1,84 @@
+import Foundation
+import IOKit.ps
+import IslandCore
+
+@MainActor
+final class PowerFeature: IslandFeature {
+    private let hub: ActivityHub
+    private var source: CFRunLoopSource?
+    private var lowPowerObserver: NSObjectProtocol?
+    private var last: PowerSnapshot?
+
+    init(hub: ActivityHub) {
+        self.hub = hub
+    }
+
+    func syncWithPrefs() {
+        let enabled = Prefs.bool(.powerAlerts)
+        if enabled, source == nil { start() } else if !enabled, source != nil { stop() }
+    }
+
+    private func start() {
+        last = Self.snapshot()
+        let context = Unmanaged.passUnretained(self).toOpaque()
+        guard let loopSource = IOPSNotificationCreateRunLoopSource({ context in
+            guard let context else { return }
+            let feature = Unmanaged<PowerFeature>.fromOpaque(context).takeUnretainedValue()
+            MainActor.assumeIsolated { feature.check() }
+        }, context)?.takeRetainedValue() else { return }
+        CFRunLoopAddSource(CFRunLoopGetMain(), loopSource, .defaultMode)
+        source = loopSource
+        lowPowerObserver = NotificationCenter.default.addObserver(
+            forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.check() } }
+    }
+
+    private func stop() {
+        if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .defaultMode) }
+        source = nil
+        if let lowPowerObserver { NotificationCenter.default.removeObserver(lowPowerObserver) }
+        lowPowerObserver = nil
+    }
+
+    private func check() {
+        let current = Self.snapshot()
+        for event in PowerEventDetector.events(from: last, to: current, lowThreshold: Prefs.int(.lowBatteryThreshold)) {
+            announce(event)
+        }
+        last = current
+    }
+
+    private func announce(_ event: PowerEvent) {
+        let content: (title: String, subtitle: String?, symbol: String, tint: String) = switch event {
+        case .pluggedIn(let percent): ("Charging", percent.map { "\($0)%" }, "bolt.fill", "#34C759")
+        case .unplugged(let percent): ("On battery", percent.map { "\($0)%" }, "battery.75percent", "#FFFFFF")
+        case .lowBattery(let percent): ("Low battery", "\(percent)%", "battery.25percent", "#FF453A")
+        case .fullyCharged: ("Fully charged", "100%", "battery.100percent.bolt", "#34C759")
+        case .lowPowerModeOn: ("Low Power Mode is on", nil, "leaf.fill", "#FFD60A")
+        }
+        let now = Date()
+        hub.send(.upsert(LiveActivity(id: "power", kind: .charging, presentation: .peek, startedAt: now,
+                                      expiresAt: now.addingTimeInterval(3), title: content.title,
+                                      subtitle: content.subtitle, symbol: content.symbol, tintHex: content.tint)))
+    }
+
+    static func snapshot() -> PowerSnapshot {
+        let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+        guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue() else {
+            return PowerSnapshot(hasBattery: false, onAC: true, charging: false, percent: nil, lowPowerMode: lowPower)
+        }
+        let providing = IOPSGetProvidingPowerSourceType(info)?.takeUnretainedValue() as String?
+        let onAC = providing == kIOPSACPowerValue
+        let sources = (IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef]) ?? []
+        for source in sources {
+            guard let description = IOPSGetPowerSourceDescription(info, source)?.takeUnretainedValue() as? [String: Any],
+                  description[kIOPSTypeKey] as? String == kIOPSInternalBatteryType else { continue }
+            let current = description[kIOPSCurrentCapacityKey] as? Int ?? 0
+            let maximum = description[kIOPSMaxCapacityKey] as? Int ?? 100
+            let charging = description[kIOPSIsChargingKey] as? Bool ?? false
+            let percent = maximum > 0 ? Int((Double(current) / Double(maximum) * 100).rounded()) : nil
+            return PowerSnapshot(hasBattery: true, onAC: onAC, charging: charging, percent: percent, lowPowerMode: lowPower)
+        }
+        return PowerSnapshot(hasBattery: false, onAC: onAC, charging: false, percent: nil, lowPowerMode: lowPower)
+    }
+}

@@ -23,6 +23,9 @@ final class AppModel: ObservableObject {
     let downloads: DownloadsFeature
     let clipboard: ClipboardFeature
     let hud: HUDFeature
+    let power: PowerFeature
+    let accessories: AccessoryFeature
+    let welcome: WelcomeFeature
     private var arbiter = ActivityArbiter()
     private var features: [IslandFeature] = []
     private var ticker: Timer?
@@ -44,6 +47,9 @@ final class AppModel: ObservableObject {
         self.downloads = DownloadsFeature(hub: hub)
         self.clipboard = ClipboardFeature(hub: hub)
         self.hud = HUDFeature(hub: hub)
+        self.power = PowerFeature(hub: hub)
+        self.accessories = AccessoryFeature(hub: hub)
+        self.welcome = WelcomeFeature(hub: hub)
         hub.onUpdate = { [weak self] update in self?.apply(update) }
         // Features: register
         register(media)
@@ -54,6 +60,9 @@ final class AppModel: ObservableObject {
         register(downloads)
         register(clipboard)
         register(hud)
+        register(power)
+        register(accessories)
+        register(welcome)
         tray.collapseIsland = { [weak self] in
             guard let self, self.machine.isExpanded else { return }
             self.send(.escape)
