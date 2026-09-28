@@ -21,6 +21,7 @@ final class AppModel: ObservableObject {
     let tray: TrayFeature
     let screenshots: ScreenshotFeature
     let downloads: DownloadsFeature
+    let clipboard: ClipboardFeature
     private var arbiter = ActivityArbiter()
     private var features: [IslandFeature] = []
     private var ticker: Timer?
@@ -40,6 +41,7 @@ final class AppModel: ObservableObject {
         self.tray = tray
         self.screenshots = ScreenshotFeature(hub: hub, tray: tray)
         self.downloads = DownloadsFeature(hub: hub)
+        self.clipboard = ClipboardFeature(hub: hub)
         hub.onUpdate = { [weak self] update in self?.apply(update) }
         // Features: register
         register(media)
@@ -48,6 +50,7 @@ final class AppModel: ObservableObject {
         register(tray)
         register(screenshots)
         register(downloads)
+        register(clipboard)
         agents.onWorkingChange = { [weak self] working in
             guard let self, self.agentsWorking != working else { return }
             self.agentsWorking = working

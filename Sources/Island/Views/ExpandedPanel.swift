@@ -94,7 +94,7 @@ struct PanelPage: View {
         case .tray:
             TrayPage(tray: model.tray, downloads: model.downloads)
         case .clipboard:
-            EmptyPanelState(symbol: "doc.on.clipboard", title: "Nothing copied yet", detail: "Text, links and images you copy show up here.")
+            ClipboardPage(clipboard: model.clipboard)
         }
     }
 }
