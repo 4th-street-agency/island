@@ -43,6 +43,7 @@ final class IslandWindowController {
             forName: .islandForceNotchChanged, object: nil, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.reposition() } })
         applyPrefs()
+        model.onHiddenChange = { [weak self] in self?.tracker?.update() }
         dragWatcher = DragWatcher(
             onChange: { [weak self] dragging in
                 guard let self else { return }
@@ -86,7 +87,9 @@ final class IslandWindowController {
     /// The island's target shape in screen coordinates (bottom-left origin), with a small slack.
     /// In notch style the top corners flare outward beyond the shape's own frame, so the horizontal
     /// slack grows to at least the flare, keeping the hit area over the whole visible shape.
+    /// Empty while the island is hidden, so the panel lets every click and hover through.
     func islandScreenRect() -> NSRect {
+        guard !model.isHidden else { return .zero }
         let r = model.metrics.frameInCanvas(for: model.shapeKind)
         let horizontalSlack = max(4, model.metrics.corners(for: model.shapeKind).topFlare)
         let p = panel.frame

@@ -11,8 +11,16 @@ final class AppModel: ObservableObject {
     @Published private(set) var interactionScale: CGFloat = 1
     @Published private(set) var contentKey = "idle"
     @Published var agentsWorking = false
-    @Published var isUserHidden = false
-    @Published var isHiddenForFullScreen = false
+    @Published var isUserHidden = false {
+        didSet { if isUserHidden != oldValue { hiddenChanged() } }
+    }
+    @Published var isHiddenForFullScreen = false {
+        didSet { if isHiddenForFullScreen != oldValue { hiddenChanged() } }
+    }
+    /// True while the island is faded out; it then takes no hover or clicks, so nothing invisible eats them.
+    var isHidden: Bool { isUserHidden || isHiddenForFullScreen }
+    /// Set by the window controller so the hit area updates the moment the island hides or shows.
+    var onHiddenChange: (() -> Void)?
     /// Debug-only, in-memory simulation of a physical notch (`island://debug?forceNotch=on|off`), so
     /// notch style can be checked on a Mac with no notch. Never persisted; the window controller mixes
     /// this into whatever `ScreenLocator` reports for the real screen.
@@ -86,6 +94,12 @@ final class AppModel: ObservableObject {
     var showsOutline: Bool { Prefs.bool(.contrastOutline) }
     /// Pink glow while an agent is waiting on Isaac.
     var glowHex: String? { primary?.kind == .agentWaiting && shapeKind != .expanded ? "#FF5FA2" : nil }
+
+    /// Hiding closes an open panel and resets hover, so nothing is left open under an invisible island.
+    private func hiddenChanged() {
+        if isHidden { send([.escape, .pointerExited]) }
+        onHiddenChange?()
+    }
 
     func register(_ feature: IslandFeature) {
         features.append(feature)

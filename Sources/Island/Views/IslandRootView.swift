@@ -53,7 +53,7 @@ struct IslandRootView: View {
             Spacer(minLength: 0)
         }
         .frame(width: IslandMetrics.canvas.width, height: IslandMetrics.canvas.height, alignment: .top)
-        .opacity(model.isUserHidden || model.isHiddenForFullScreen ? 0 : 1)
+        .opacity(model.isHidden ? 0 : 1)
         .environment(\.colorScheme, .dark)
     }
 
