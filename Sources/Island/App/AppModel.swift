@@ -16,6 +16,7 @@ final class AppModel: ObservableObject {
 
     let hub: ActivityHub
     let media: MediaFeature
+    let calendar: CalendarFeature
     private var arbiter = ActivityArbiter()
     private var features: [IslandFeature] = []
     private var ticker: Timer?
@@ -29,9 +30,11 @@ final class AppModel: ObservableObject {
         self.hub = hub
         // Features: construct
         self.media = MediaFeature(hub: hub)
+        self.calendar = CalendarFeature(hub: hub)
         hub.onUpdate = { [weak self] update in self?.apply(update) }
         // Features: register
         register(media)
+        register(calendar)
     }
 
     var usesGlass: Bool { shapeKind == .expanded && Prefs.bool(.glassPanel) }

@@ -88,7 +88,7 @@ struct PanelPage: View {
         case .media:
             MediaPage(media: model.media)
         case .calendar:
-            EmptyPanelState(symbol: "calendar", title: "No meetings", detail: "Your next meetings show up here.")
+            CalendarPage(calendar: model.calendar)
         case .agents:
             EmptyPanelState(symbol: "sparkles", title: "No agents running", detail: "Claude Code and Codex sessions show up here.")
         case .tray:

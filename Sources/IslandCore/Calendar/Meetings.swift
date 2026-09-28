@@ -1,0 +1,103 @@
+import Foundation
+
+public struct MeetingLink: Equatable, Sendable {
+    public enum Provider: String, Sendable {
+        case zoom, meet, teams, webex, facetime
+    }
+
+    public var url: URL
+    public var provider: Provider
+
+    public init(url: URL, provider: Provider) {
+        self.url = url
+        self.provider = provider
+    }
+
+    public var name: String {
+        switch provider {
+        case .zoom: return "Zoom"
+        case .meet: return "Meet"
+        case .teams: return "Teams"
+        case .webex: return "Webex"
+        case .facetime: return "FaceTime"
+        }
+    }
+
+    public var joinLabel: String { "Join \(name)" }
+}
+
+public enum MeetingLinkExtractor {
+    private static let tail = #"[^\s<>"')\]]+"#
+    private static let patterns: [(MeetingLink.Provider, String)] = [
+        (.zoom, #"https://[\w.-]*zoom(gov)?\.us/(j|my|w|s)/"# + tail),
+        (.meet, #"https://meet\.google\.com/[a-z]{3,4}-[a-z]{4}-[a-z]{3,4}"#),
+        (.teams, #"https://teams\.(microsoft|live)\.com/(l/meetup-join|meet)/"# + tail),
+        (.webex, #"https://[\w.-]+\.webex\.com/"# + tail),
+        (.facetime, #"https://facetime\.apple\.com/join"# + tail),
+    ]
+
+    /// Searches the event URL, location and notes in that order.
+    public static func firstLink(in texts: [String?]) -> MeetingLink? {
+        for text in texts.compactMap({ $0 }) {
+            for (provider, pattern) in patterns {
+                if let range = text.range(of: pattern, options: [.regularExpression, .caseInsensitive]),
+                   let url = URL(string: String(text[range])) {
+                    return MeetingLink(url: url, provider: provider)
+                }
+            }
+        }
+        return nil
+    }
+}
+
+public struct CalendarItem: Identifiable, Equatable, Sendable {
+    public var id: String
+    public var title: String
+    public var start: Date
+    public var end: Date
+    public var isAllDay: Bool
+    public var colorHex: String?
+    public var meetingLink: MeetingLink?
+    public var location: String?
+
+    public init(id: String, title: String, start: Date, end: Date, isAllDay: Bool,
+                colorHex: String?, meetingLink: MeetingLink?, location: String?) {
+        self.id = id
+        self.title = title
+        self.start = start
+        self.end = end
+        self.isAllDay = isAllDay
+        self.colorHex = colorHex
+        self.meetingLink = meetingLink
+        self.location = location
+    }
+}
+
+public enum EventPicker {
+    /// Timed events that have not ended and start within the horizon, soonest first.
+    public static func upcoming(_ items: [CalendarItem], now: Date, horizon: TimeInterval = 24 * 3600) -> [CalendarItem] {
+        items
+            .filter { !$0.isAllDay && $0.end > now && $0.start < now.addingTimeInterval(horizon) }
+            .sorted { $0.start < $1.start }
+    }
+
+    /// The event to count down to: starts within `lead`, and stays until five minutes after it began.
+    public static func countdownTarget(_ items: [CalendarItem], now: Date, lead: TimeInterval) -> CalendarItem? {
+        upcoming(items, now: now).first { item in
+            item.start.timeIntervalSince(now) <= lead && now.timeIntervalSince(item.start) < 5 * 60
+        }
+    }
+}
+
+public enum CountdownText {
+    public static func until(_ start: Date, now: Date) -> String {
+        let seconds = start.timeIntervalSince(now)
+        if seconds <= 0 { return "now" }
+        if seconds < 60 { return "in \(Int(seconds.rounded(.up)))s" }
+        let minutes = Int((seconds / 60).rounded(.up))
+        if minutes < 60 { return "in \(minutes) min" }
+        let hours = minutes / 60
+        let rest = minutes % 60
+        return rest == 0 ? "in \(hours) hr" : "in \(hours) hr \(rest) min"
+    }
+}

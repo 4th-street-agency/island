@@ -1,0 +1,119 @@
+import AppKit
+import EventKit
+import IslandCore
+
+@MainActor
+final class CalendarFeature: ObservableObject, IslandFeature {
+    enum Access { case unknown, granted, denied }
+
+    @Published private(set) var events: [CalendarItem] = []
+    @Published private(set) var access: Access = .unknown
+
+    private let hub: ActivityHub
+    private let store = EKEventStore()
+    private var running = false
+    private var changeObserver: NSObjectProtocol?
+    private var lastFetch = Date.distantPast
+
+    init(hub: ActivityHub) {
+        self.hub = hub
+        hub.everySecond { [weak self] now in self?.tick(now) }
+    }
+
+    var upcoming: [CalendarItem] { EventPicker.upcoming(events, now: Date()) }
+
+    func syncWithPrefs() {
+        let enabled = Prefs.bool(.calendarEnabled)
+        if enabled, !running {
+            running = true
+            requestAccess()
+        } else if !enabled, running {
+            running = false
+            events = []
+            if let changeObserver { NotificationCenter.default.removeObserver(changeObserver) }
+            changeObserver = nil
+            hub.send(.remove(id: "meeting"))
+        }
+    }
+
+    func requestAccess() {
+        switch EKEventStore.authorizationStatus(for: .event) {
+        case .fullAccess:
+            granted()
+        case .notDetermined:
+            store.requestFullAccessToEvents { [weak self] ok, _ in
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        if ok { self?.granted() } else { self?.access = .denied }
+                    }
+                }
+            }
+        default:
+            access = .denied
+        }
+    }
+
+    func join(_ item: CalendarItem) {
+        if let url = item.meetingLink?.url { NSWorkspace.shared.open(url) }
+    }
+
+    func openCalendarApp() {
+        NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Calendar.app"))
+    }
+
+    private func granted() {
+        access = .granted
+        if changeObserver == nil {
+            changeObserver = NotificationCenter.default.addObserver(
+                forName: .EKEventStoreChanged, object: store, queue: .main
+            ) { [weak self] _ in MainActor.assumeIsolated { self?.reload() } }
+        }
+        reload()
+    }
+
+    private func reload() {
+        guard running, access == .granted else { return }
+        let now = Date()
+        let predicate = store.predicateForEvents(withStart: now.addingTimeInterval(-3600),
+                                                 end: now.addingTimeInterval(36 * 3600), calendars: nil)
+        events = store.events(matching: predicate).map(Self.item(from:))
+        lastFetch = now
+        tick(now)
+    }
+
+    private func tick(_ now: Date) {
+        guard running, access == .granted else { return }
+        if now.timeIntervalSince(lastFetch) > 300 { reload(); return }
+        let lead = TimeInterval(Prefs.int(.calendarLeadMinutes) * 60)
+        if let target = EventPicker.countdownTarget(events, now: now, lead: lead) {
+            hub.send(.upsert(LiveActivity(
+                id: "meeting", kind: .meeting, presentation: .compactWide,
+                startedAt: target.start.addingTimeInterval(-lead), title: target.title,
+                subtitle: CountdownText.until(target.start, now: now),
+                symbol: target.meetingLink == nil ? "calendar" : "video.fill",
+                tintHex: target.colorHex ?? "#FF9F0A")))
+        } else {
+            hub.send(.remove(id: "meeting"))
+        }
+    }
+
+    static func item(from event: EKEvent) -> CalendarItem {
+        CalendarItem(
+            id: event.eventIdentifier ?? UUID().uuidString,
+            title: event.title ?? "Untitled",
+            start: event.startDate, end: event.endDate, isAllDay: event.isAllDay,
+            colorHex: event.calendar.flatMap { legibleHex(for: $0.color) },
+            meetingLink: MeetingLinkExtractor.firstLink(in: [event.url?.absoluteString, event.location, event.notes]),
+            location: event.location)
+    }
+
+    /// Calendar colors can be too dark to read on black; keep the hue, lift the brightness.
+    static func legibleHex(for color: NSColor) -> String? {
+        guard let rgb = color.usingColorSpace(.sRGB) else { return nil }
+        let tint = TintMath.legibleTint(red: Double(rgb.redComponent), green: Double(rgb.greenComponent), blue: Double(rgb.blueComponent))
+        guard let out = NSColor(hue: tint.hue, saturation: tint.saturation, brightness: tint.brightness, alpha: 1)
+            .usingColorSpace(.sRGB) else { return nil }
+        return String(format: "#%02X%02X%02X", Int((out.redComponent * 255).rounded()),
+                      Int((out.greenComponent * 255).rounded()), Int((out.blueComponent * 255).rounded()))
+    }
+}
