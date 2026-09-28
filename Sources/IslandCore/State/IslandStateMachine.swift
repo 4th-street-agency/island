@@ -1,0 +1,54 @@
+import Foundation
+
+public enum IslandInput: Equatable, Sendable {
+    case click, pointerEntered, pointerExited, swipeDown, swipeUp, escape
+    case selectTab(PanelTab)
+    case dragStarted, dragEnded
+}
+
+/// Open, hover and drag state. Pure: the app feeds it inputs and asks it which shape to draw.
+public struct IslandStateMachine: Equatable, Sendable {
+    public private(set) var isExpanded = false
+    public private(set) var isHovering = false
+    public private(set) var isDragging = false
+    public private(set) var selectedTab: PanelTab = .media
+    public var expandOnHover: Bool
+
+    public init(expandOnHover: Bool = false) {
+        self.expandOnHover = expandOnHover
+    }
+
+    public mutating func handle(_ input: IslandInput, primary: LiveActivity?) {
+        switch input {
+        case .click:
+            if isExpanded { isExpanded = false } else { open(for: primary) }
+        case .pointerEntered:
+            isHovering = true
+            if expandOnHover && !isExpanded { open(for: primary) }
+        case .pointerExited:
+            isHovering = false
+            if isExpanded && !isDragging { isExpanded = false }
+        case .swipeDown:
+            if !isExpanded { open(for: primary) }
+        case .swipeUp, .escape:
+            isExpanded = false
+        case .selectTab(let tab):
+            selectedTab = tab
+        case .dragStarted:
+            isDragging = true
+        case .dragEnded:
+            isDragging = false
+        }
+    }
+
+    public func shapeKind(primary: LiveActivity?) -> IslandShapeKind {
+        if isExpanded { return .expanded }
+        if isDragging { return .peek }
+        return primary?.shapeKind ?? .idle
+    }
+
+    private mutating func open(for primary: LiveActivity?) {
+        if let tab = primary?.kind.tab { selectedTab = tab }
+        isExpanded = true
+    }
+}

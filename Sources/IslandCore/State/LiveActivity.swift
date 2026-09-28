@@ -1,0 +1,90 @@
+import Foundation
+
+public enum PanelTab: String, CaseIterable, Sendable, Codable {
+    case media, calendar, agents, tray, clipboard
+}
+
+public enum ActivityKind: String, CaseIterable, Sendable, Codable {
+    case hud, trayDrop, agentWaiting, meeting, notice, charging, accessory, screenshot, agentDone
+    case timer, download, nowPlaying, keepAwake
+
+    /// Higher wins. Transient peeks outrank what they interrupt, then expire and give the island back.
+    public var defaultPriority: Int {
+        switch self {
+        case .hud: return 100
+        case .trayDrop: return 95
+        case .agentWaiting: return 90
+        case .meeting: return 80
+        case .notice, .charging, .accessory, .screenshot, .agentDone: return 70
+        case .timer: return 60
+        case .download: return 50
+        case .nowPlaying: return 40
+        case .keepAwake: return 30
+        }
+    }
+
+    /// The panel tab to open when the island is clicked while showing this activity.
+    public var tab: PanelTab? {
+        switch self {
+        case .nowPlaying: return .media
+        case .meeting: return .calendar
+        case .agentWaiting, .agentDone: return .agents
+        case .download, .screenshot, .trayDrop: return .tray
+        default: return nil
+        }
+    }
+}
+
+public struct LiveActivity: Identifiable, Equatable, Sendable {
+    public enum Presentation: String, Sendable {
+        case compact, compactWide, peek
+    }
+
+    public var id: String
+    public var kind: ActivityKind
+    public var presentation: Presentation
+    public var priority: Int
+    public var startedAt: Date
+    public var expiresAt: Date?
+    public var title: String?
+    public var subtitle: String?
+    public var symbol: String?
+    public var tintHex: String?
+    /// 0...1 draws a ring or level bar; nil means none.
+    public var progress: Double?
+
+    public init(id: String, kind: ActivityKind, presentation: Presentation, startedAt: Date,
+                expiresAt: Date? = nil, title: String? = nil, subtitle: String? = nil,
+                symbol: String? = nil, tintHex: String? = nil, progress: Double? = nil,
+                priority: Int? = nil) {
+        self.id = id
+        self.kind = kind
+        self.presentation = presentation
+        self.priority = priority ?? kind.defaultPriority
+        self.startedAt = startedAt
+        self.expiresAt = expiresAt
+        self.title = title
+        self.subtitle = subtitle
+        self.symbol = symbol
+        self.tintHex = tintHex
+        self.progress = progress
+    }
+
+    public var shapeKind: IslandShapeKind {
+        switch presentation {
+        case .compact: return .compact
+        case .compactWide: return .compactWide
+        case .peek: return .peek
+        }
+    }
+
+    public func isExpired(at now: Date) -> Bool {
+        guard let expiresAt else { return false }
+        return expiresAt <= now
+    }
+}
+
+public enum ActivityUpdate: Equatable, Sendable {
+    case upsert(LiveActivity)
+    case remove(id: String)
+}
