@@ -1,0 +1,121 @@
+Accessing Environment's value outside of being installed on a View. This will always read the default value and will not update.
+AirDrop what is selected
+Allow Calendar access
+Anything you copy shows up here
+Approval alerts are off
+Artwork and a waveform beside the cutout while something plays.
+Asked on first use
+Big Sur Coastline
+Big Sur Mountains
+Big Sur Road
+Big Sur Shore Rocks
+Big Sur Waters Edge
+Bluetooth Device
+Calendar access couldn
+Calendar access is off. Allow it in System Settings to see countdowns.
+Calendar access was turned down.
+Catalina Coast
+Catalina Rock
+Catalina Sunset
+Check for Updates
+Check for updates automatically
+Claude Code and Codex sessions, and when one is waiting on you.
+Claude Code and Codex sessions, and your plan usage, in the Agents tab.
+Claude Code approvals
+Claude Code isn
+Click anything to copy it again
+Clipboard history
+Clipboard history is off
+Coding Agents
+Connect Calendar
+Contradictory frame constraints specified.
+Copy everything selected, one per line
+Counts down on the notch for the two minutes before a meeting starts.
+Current Capacity
+Download progress
+Downloads folder
+Drag files, images or links onto the notch
+Drop files, even images from the web
+Drop on the notch to keep it
+End focus session
+Every app (in-process)
+Every app (via helper)
+Files & Clipboard
+Finished the settings previews
+Glass instead of black once the panel drops below the notch.
+Headphones & accessories
+Hide the macOS HUD
+How the notch starts, opens, and responds.
+Is ChargE1
+Keep awake until stopped
+Keep history for
+Keep this Mac awake
+Knows when Claude Code needs you
+Let Claude Code tell the notch when it needs your approval
+MMM d 'at' ha
+Meeting reminders
+Music in the notch
+New screenshots also land in the tray, ready to drag somewhere.
+No agents running
+No coding agents found
+No players this panel can read are installed
+Notch & Panel
+NotchView Settings
+NotchView timed keep awake
+Nothing copied while one of these apps is in front is kept. Password managers and Keychain Access are always ignored.
+Nothing copied yet
+Nothing in the next 24 hours
+Offer the tray while dragging
+Once a day. You choose when an update is installed.
+Only the built app can update itself.
+Onto the clipboard
+Open Login Items
+Open Privacy settings
+Open Settings
+Open in Calendar
+Open meeting link
+Open the panel when the pointer rests on the notch, not only on click.
+Pin to the front
+Pinned items stay until you unpin them.
+Plugging in, unplugging, and low battery.
+Power Source State
+Remove from Tray
+Reveal in Finder
+Safari is using the most energy
+Saving 1 item
+Say so on the notch when a session is waiting for you.
+Screenshots to tray
+Select All
+Send to a device
+Send with AirDrop
+Session complete
+Show Latest Crash Report
+So new screenshots land in the tray. Nothing is moved.
+So one key press shows one HUD. The same system process draws the Caps Lock and keyboard backlight HUDs, so they are hidden too.
+Start one and it shows up here
+Start one, or play anything in a browser
+Stay awake until you stop it
+Switched off in Login Items.
+Tap to choose how long
+The notch counts down before your next meeting. It reads your calendar and never changes it.
+The notch is ready as soon as you log in.
+The notch is ready the moment you log in.
+The notch shows you around again, in the notch.
+The notch widens when you drag a file, as a place to drop it.
+The tray you drop things on, and a history of what you copy.
+Time to Full Charge
+Timers stay in sight
+To count down to your next meeting. Nothing is changed.
+To show how far a download has got.
+Translucent panel
+Turn it back on from the NotchView menu
+Turn on Coding agents first.
+Until you stop it
+Volume & Brightness
+Volume and brightness in the notch instead of the middle of the screen, and what else it announces.
+Volume and brightness, right here
+Wants to edit TourViews.swift
+Wednesday 24 September
+What NotchView can read. Each feature asks the first time it is turned on.
+What the closed notch shows, and how the panel under it looks.
+Your music lives here

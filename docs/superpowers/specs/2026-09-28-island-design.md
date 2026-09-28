@@ -1,0 +1,165 @@
+# Island: design spec
+
+Date: 2026-09-28
+Owner: Isaac Winters (single user, internal tool)
+Status: draft for review
+
+## 1. What we are building
+
+Island is a native macOS menu bar app that draws a black, Dynamic Island style capsule at the top center of the active display and turns it into a live surface for the things Isaac glances at all day: what is playing, the next meeting, Claude Code and Codex sessions that need him, files in flight, the clipboard, and system moments (volume, brightness, charging, AirPods).
+
+Feature scope follows NotchView (0.6, September 2026). Shape and motion follow Alcove (1.7.9). Both are references only. No code, assets, sounds, videos or palette are copied from either app.
+
+It must feel like part of macOS: SF Pro, SF Symbols, continuous (squircle) corners, spring physics, no chrome, nothing that looks like a web view.
+
+## 2. Hard constraints
+
+| Constraint | Value |
+|---|---|
+| Machine | MacBook Air M4, macOS 27.0, usually in clamshell on a Studio Display (2560 x 1440 pt, 30 pt menu bar, no notch) |
+| Toolchain | Xcode 27 beta, Swift 6.4, SwiftPM, Swift Testing (`import Testing`, verified working) |
+| Minimum OS | macOS 15.0 |
+| Signing | No Apple certificates. Ad-hoc by default; optional self-made "Island Local Signing" identity keeps permissions across rebuilds |
+| Distribution | Built from source on this Mac, installed to `/Applications/Island.app`. No updater, no licensing, no telemetry, no network calls |
+| Bundle id | `com.4thstreet.island` |
+| Copy rule | No em dashes or en dashes in any user-facing string |
+
+## 3. Reference measurements (what "match Alcove" means)
+
+Measured this session, not guessed.
+
+**From the running Alcove app on the Studio Display** (window list + pixel capture):
+- Alcove draws into one fixed, transparent, top-centered panel (624 x 320 pt) at a very high window level. The shape morphs inside it; the window never resizes.
+- Compact capsule while music plays: 136 x 24.5 pt, pure black `#000000`, fully rounded continuous ends, 2.5 pt below the top screen edge, inside the 30 pt menu bar. Artwork on the left, waveform on the right.
+- Isaac's saved Alcove settings: idle activity = Now Playing, expand on hover = off (click to open), hover delay = 0.1 s.
+
+**From Alcove's public web demo** (tryalcove.com bundle, `routes` and `squircle` chunks):
+- Corners are a squircle clip path: 12 px radius with 65% corner smoothing. SwiftUI's `.continuous` corner style is the native equivalent.
+- Demo sizes: idle 112 x 40, activity 186 x 40, quick peek grows height to 72 with corners top 13 / bottom 19.
+- Springs (mass 1): grow 150/20, shrink 150/16 (live activity end 175/17.5), peek open 250/21 with content delay 0.05 s, peek close 250/25, hover in 250/14 at scale 1.075, hover out 200/20, press scale 0.94 with release 160/18, content enter 150/14 animating scale 0.8 to 1, y offset h/3, opacity, blur h/6 to 0; content exit 250/25 to opacity 0, blur 10, scaleX 0.75.
+- Measured one live shrink in the demo: 186 to 112 px, undershoot to 107.4, settled in about 600 ms. Consistent with the 150/16 spring.
+
+**From NotchView** (site, release notes, in-app copy, binary inspection):
+- Feature inventory in section 5. Its UI copy is saved at `docs/reference/notchview-ui-copy.txt`.
+- It reads Now Playing through a dylib loaded by `/usr/bin/perl`, because macOS 15.4+ only answers MediaRemote queries from Apple-signed processes. Spike on this Mac (`docs/reference/mediaremote-perl-spike.m`): direct call returns `{}`, the perl route returns full track info.
+
+**Local data sources verified on this Mac:**
+- `~/.claude/sessions/<pid>.json`: one file per live Claude Code session with `sessionId`, `name` (human title, e.g. "Notch"), `cwd`, `entrypoint` (`claude-desktop` or CLI), `status` (`busy`, `idle` seen).
+- `~/.claude/projects/*/*.jsonl`: transcripts with per-message `usage` token counts.
+- `~/.claude/settings.json` already contains one `Notification` hook owned by NotchView. Island must merge, never overwrite.
+- `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`: Codex desktop sessions (no `codex` CLI installed). `event_msg` payloads include `task_started`, `task_complete`, `token_count`, and `token_count` carries `rate_limits.primary` (300 min window) and `rate_limits.secondary` (10080 min window) with `used_percent`, `resets_at`, plus `plan_type`.
+- No local source exists for Claude plan limits (5 hour / weekly). See section 9.
+
+## 4. The island
+
+### 4.1 Shapes (points, 30 pt menu bar, no notch)
+
+| Shape | Size | Corners (top / bottom) | Used for |
+|---|---|---|---|
+| idle | 84 x 24.5 | 12.25 / 12.25 | nothing happening; tiny green dot when an agent is working |
+| compact | 136 x 24.5 | 12.25 / 12.25 | Now Playing, timer, keep awake, download |
+| compactWide | 220 x 24.5 | 12.25 / 12.25 | meeting countdown, agent waiting, volume, brightness |
+| peek | 240 x 44 | 12 / 18 | transient two-line messages (track change, charging, AirPods, screenshot saved, agent done, welcome) |
+| expanded | 420 x 224 | 22 / 32 | the panel with tabs |
+
+Top inset 2.5 pt. Capsule height = menu bar height minus 5.5. On a notched display the capsule takes the notch's height, sits flush at the top (inset 0, top corners 4) and grows sideways around the notch. All numbers live in one `IslandMetrics` type so tuning is a one-line change.
+
+Fill is pure black. Expanded panel casts a soft shadow (black 40%, radius 20, y 10). Options: 1 pt white hairline (contrast outline) and glass mode (expanded panel only, `.ultraThinMaterial` in dark appearance).
+
+### 4.2 Motion
+
+Alcove's demo springs are used as-is through `Animation.interpolatingSpring(mass:stiffness:damping:)`. The demo has no expanded panel, so expand uses 200/22 (damping ratio 0.78) and collapse 250/28 (0.89). Hover scale is 1.06 (the demo's 1.075 reads large at menu bar size). Every shape change picks its spring from one function, `IslandMotion.spring(from:to:)`. Content swaps use the enter and exit transitions above. Nothing uses linear or ease curves except the waveform.
+
+### 4.3 Interaction
+
+- Hover (after 0.1 s): capsule scales to 1.06 with the hover spring.
+- Press: scales to 0.94; release springs back.
+- Click on the collapsed island: opens the panel on the tab that matches what the island is showing.
+- Pointer leaves the open panel: closes after 0.35 s grace. Click anywhere outside, Escape, or a swipe up also closes.
+- Swipe down on the island opens it; horizontal swipe on it skips tracks (respects natural scrolling).
+- Expand on hover: off by default, available in Settings.
+- Dragging a file, image, link or text anywhere on screen turns the island into a "Drop to keep" peek; dropping on it saves to the Tray.
+- Outside the island's shape, clicks pass through to whatever is underneath.
+
+### 4.4 What the island shows (priority, highest wins)
+
+| Kind | Priority | Presentation | Lifetime |
+|---|---|---|---|
+| Volume / brightness | 100 | compactWide with level bar | 1.5 s after last change |
+| Drop target while dragging | 95 | peek | while dragging |
+| Agent waiting on you | 90 | compactWide, pink glow | until the session moves on |
+| Meeting countdown | 80 | compactWide | from lead time (default 5 min) until 5 min after start |
+| Charging, AirPods, screenshot, agent done, welcome, track change | 70 | peek | 2.5 to 4 s |
+| Timer | 60 | compact | until done |
+| Download | 50 | compact with ring | while in progress |
+| Now Playing | 40 | compact | while playing, and 30 s after pause |
+| Keep awake | 30 | compact | while on |
+
+Ties go to the most recent. Transient items expire and hand the island back.
+
+### 4.5 The panel (expanded)
+
+Header row: five tab icons (Now Playing, Calendar, Agents, Tray, Clipboard) on the left; keep awake toggle, timer menu and settings gear on the right.
+
+- **Now Playing:** 64 pt artwork, title, artist, waveform tinted from the artwork, progress bar with elapsed and remaining time, previous / play-pause / next, button to bring the source app forward. Empty state when nothing plays.
+- **Calendar:** the next three events in 24 h with calendar color, time, title and a Join button for Zoom, Meet, Teams, Webex and FaceTime links. Access prompt when not allowed.
+- **Agents:** live Claude Code and Codex sessions, newest first, each with name, source, state (working, waiting, idle, done) and time. Waiting rows show the message; clicking one brings the owning app (Terminal, iTerm, Cursor, VS Code, Claude desktop) forward. Footer: Codex 5 hour and weekly limits with reset times, and today's Claude token count. "Connect Claude Code" button when the hook is not installed.
+- **Tray:** dropped files, images, links and text plus new screenshots, as draggable cards. Context menu: Open, Reveal in Finder, AirDrop, Copy, Remove. In-progress downloads show first with a ring and speed.
+- **Clipboard:** recent copies (text, links, images, files), click to copy again, drag out, pin, delete, clear. Password managers and Keychain Access always ignored, plus a user list. Stored encrypted on disk.
+
+## 5. Feature list (v1 is all of it)
+
+1. Island window, shapes, motion, hover, press, click, swipes, click-through, display choice, follow screen changes.
+2. Now Playing via MediaRemote (perl-loaded bridge): artwork, title, artist, progress, controls, pseudo waveform tinted from artwork, peek on track change.
+3. Calendar via EventKit: next events, meeting countdown, Join links.
+4. Claude Code: session list from `~/.claude/sessions`, waiting and done alerts from hooks (`Island --hook`), jump to owning app, today's tokens from transcripts.
+5. Codex: sessions and state from rollout files, 5 hour and weekly limits from `rate_limits`.
+6. Tray: drag-in from anywhere, drag-out, AirDrop, reveal, remove; screenshots land in the tray (referenced, not moved).
+7. Downloads: progress ring, bytes and speed for Safari, Chromium browsers (Chrome, Dia, Arc) and Firefox, done peek.
+8. Clipboard history: text, links, images, files; encrypted; retention 1 day to 1 year (default 30 days); pins; ignored apps.
+9. Volume and brightness HUD in the island; optional suppression of the system HUD (off by default).
+10. Power: plugged in, unplugged, low battery, full, low power mode.
+11. Accessories: AirPods and other Bluetooth audio battery per bud and case on connect.
+12. Keep awake (15 min, 1 h, 2 h, until stopped) and a countdown timer (5, 15, 25 min).
+13. Welcome peek on launch and unlock.
+14. Settings window, menu bar item, launch at login, hide in full screen, hide from screen capture, glass mode, contrast outline.
+
+## 6. Architecture
+
+SwiftPM package with four targets:
+
+- **IslandCore** (library, pure Swift, no AppKit UI): metrics, springs, activity model and arbiter, island state machine, all parsers and stores (Now Playing wire format, meeting links, event picking, hook lines, session files, Codex rollouts, token ledger, hook installer, tray store, download and screenshot classification, clipboard filter and encrypted store, Bluetooth and power parsing, timers, swipe classification, tint math). Everything here is unit tested.
+- **IslandMediaBridge** (Objective-C dynamic library): loaded by `/usr/bin/perl`, talks to MediaRemote, streams JSON lines on stdout, takes commands on stdin, exits when stdin closes.
+- **Island** (executable): AppKit app shell (`NSApplication`, accessory policy), one borderless non-activating `NSPanel` hosting SwiftUI, feature monitors that turn system events into `ActivityUpdate`s, the panel views, Settings, menu bar item. `Island --hook` is a CLI mode used by the Claude Code hook.
+- **IslandCoreTests**: Swift Testing suites.
+
+Data flow: monitors publish `ActivityUpdate` into an `ActivityHub`. `AppModel` applies them to `ActivityArbiter`, asks `IslandStateMachine` for the shape, and changes `shapeKind` inside `withAnimation(IslandMotion.spring(from:to:).animation)`. Views read feature objects directly for panel content.
+
+The window is a fixed 640 x 360 pt transparent canvas at `mainMenu + 3` level, joined to all Spaces, stationary, allowed over full screen apps. It ignores mouse events except while the pointer is over the island's current shape, which a global and local mouse monitor decides.
+
+## 7. Permissions and privacy
+
+| Permission | Why | When asked |
+|---|---|---|
+| Calendars (full access) | read events | first launch with Calendar on |
+| Desktop folder | new screenshots | first launch with Screenshots on |
+| Downloads folder | progress | first launch with Downloads on |
+| Bluetooth | AirPods battery | first launch with Accessories on |
+
+No Accessibility, no Screen Recording, no network. Clipboard and tray data stay under `~/Library/Application Support/Island/`. Clipboard history is AES-GCM encrypted with a key file (0600) in that folder, not the Keychain, because ad-hoc builds would trigger a Keychain prompt on every rebuild. Island only edits `~/.claude/settings.json` when Isaac clicks Connect, backs it up first, touches only entries tagged `# island-agent-inbox`, and removes them on Disconnect.
+
+## 8. Verification approach
+
+- `swift test` covers IslandCore.
+- `scripts/build-app.sh` builds and signs `build/Island.app`; `scripts/install.sh` installs and relaunches.
+- Debug URLs force any state for inspection without waiting for real events: `island://debug?shape=expanded&tab=agents`, `island://debug?demo=meeting` (and `agent`, `download`, `hud`, `peek`, `timer`, `clear`).
+- `scripts/snap.sh <name>` captures the canvas region of the main display to `build/snaps/<name>.png` for visual checks.
+- Budget: under 1% CPU at idle with music paused.
+
+## 9. Out of scope for v1, and open decisions
+
+- **Claude plan limits (5 hour and weekly).** No local file holds them. Options: (a) capture Claude Code's status line input, which only runs for terminal sessions, not the desktop app; (b) call Anthropic's usage endpoint with the OAuth token Claude Code stores in the Keychain. (b) means Island reads a credential, so it needs Isaac's explicit go-ahead. v1 shows today's Claude token count instead.
+- **"Which app is draining the battery."** Needs energy sampling; low value in clamshell on AC. Deferred.
+- **Live audio waveform.** Needs audio capture permission. v1 uses a playback-driven animated waveform.
+- **Lock screen widgets, weather, focus modes, hourly chime.** Alcove extras outside NotchView's feature set. Deferred.
+- **Removing NotchView's existing hook** from `~/.claude/settings.json` is Isaac's call; Island leaves it alone.
