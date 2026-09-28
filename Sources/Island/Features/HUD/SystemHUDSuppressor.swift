@@ -14,8 +14,8 @@ final class SystemHUDSuppressor {
 
     func enable() {
         guard !isEnabled else { return }
+        guard startWatchdog() else { return }
         isEnabled = true
-        startWatchdog()
         pauseHelper()
     }
 
@@ -41,7 +41,7 @@ final class SystemHUDSuppressor {
         for pid in ProcessTree.pids(named: "OSDUIHelper") { kill(pid, SIGCONT) }
     }
 
-    private func startWatchdog() {
+    private func startWatchdog() -> Bool {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
         process.arguments = ["-c", "cat > /dev/null; /usr/bin/pkill -CONT -x OSDUIHelper"]
@@ -49,8 +49,14 @@ final class SystemHUDSuppressor {
         process.standardInput = pipe
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
-        do { try process.run() } catch { return }
+        do {
+            try process.run()
+        } catch {
+            NSLog("Island HUD watchdog failed to start: %{public}@", String(describing: error))
+            return false
+        }
         watchdog = process
         watchdogPipe = pipe
+        return process.isRunning
     }
 }
