@@ -26,6 +26,7 @@ final class AppModel: ObservableObject {
     let power: PowerFeature
     let accessories: AccessoryFeature
     let welcome: WelcomeFeature
+    let utilities: UtilitiesFeature
     private var arbiter = ActivityArbiter()
     private var features: [IslandFeature] = []
     private var ticker: Timer?
@@ -50,6 +51,7 @@ final class AppModel: ObservableObject {
         self.power = PowerFeature(hub: hub)
         self.accessories = AccessoryFeature(hub: hub)
         self.welcome = WelcomeFeature(hub: hub)
+        self.utilities = UtilitiesFeature(hub: hub)
         hub.onUpdate = { [weak self] update in self?.apply(update) }
         // Features: register
         register(media)
@@ -63,6 +65,7 @@ final class AppModel: ObservableObject {
         register(power)
         register(accessories)
         register(welcome)
+        register(utilities)
         tray.collapseIsland = { [weak self] in
             guard let self, self.machine.isExpanded else { return }
             self.send(.escape)

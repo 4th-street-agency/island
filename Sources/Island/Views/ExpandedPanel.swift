@@ -68,12 +68,13 @@ struct PanelHeader: View {
     }
 }
 
-/// Keep awake, timer and settings controls. Filled in by Tasks 15 and 16.
+/// Keep awake, timer and settings controls on the right of the panel header.
 struct HeaderAccessories: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
         HStack(spacing: 2) {
+            UtilityControls(utilities: model.utilities)
         }
     }
 }
