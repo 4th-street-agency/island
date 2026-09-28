@@ -12,9 +12,13 @@ extension AppModel {
         if let demo = query["demo"] { runDemo(demo) }
         // Open or close first: opening reselects the primary activity's tab, so the requested tab must come after.
         // `.swipeDown` opens without the click-only shortcuts (for example jumping to a waiting agent's app).
-        if query["shape"] == "expanded", !machine.isExpanded { send(.swipeDown) }
-        if query["shape"] == "collapsed", machine.isExpanded { send(.escape) }
-        if let tab = query["tab"].flatMap(PanelTab.init(rawValue:)) { send(.selectTab(tab)) }
+        // All of this is sent as one batch (see AppModel.send([IslandInput])): publishing per input lets SwiftUI's
+        // render land between them and commit the intermediate tab (the primary activity's) to screen for good.
+        var inputs: [IslandInput] = []
+        if query["shape"] == "expanded", !machine.isExpanded { inputs.append(.swipeDown) }
+        if query["shape"] == "collapsed", machine.isExpanded { inputs.append(.escape) }
+        if let tab = query["tab"].flatMap(PanelTab.init(rawValue:)) { inputs.append(.selectTab(tab)) }
+        send(inputs)
     }
 
     private func runDemo(_ name: String) {

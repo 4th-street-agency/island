@@ -83,7 +83,20 @@ final class AppModel: ObservableObject {
     }
 
     func send(_ input: IslandInput) {
-        machine.handle(input, primary: primary)
+        send([input])
+    }
+
+    /// Applies several inputs as one state update. Mutating a local copy and publishing it once, instead of
+    /// mutating `machine` per input, keeps SwiftUI from ever observing an intermediate value: for example
+    /// `.swipeDown` briefly selecting the primary activity's tab before a following `.selectTab` overrides it.
+    /// Debug URLs (open, then select a specific tab) rely on this. With a per-input publish, the render pass
+    /// that follows the Apple Event can land between the two publishes and commit that intermediate tab to
+    /// screen with nothing after it to correct it.
+    func send(_ inputs: [IslandInput]) {
+        guard !inputs.isEmpty else { return }
+        var next = machine
+        for input in inputs { next.handle(input, primary: primary) }
+        machine = next
         refresh()
     }
 
