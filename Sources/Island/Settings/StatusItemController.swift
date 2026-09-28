@@ -36,7 +36,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
     @objc private func openIsland() {
         model.isUserHidden = false
-        if !model.machine.isExpanded { model.send(.click) }
+        // A swipe down opens the panel without the click-only shortcut that jumps to a waiting agent's app.
+        if !model.machine.isExpanded { model.send(.swipeDown) }
     }
 
     @objc private func toggleHidden() {

@@ -36,6 +36,8 @@ public struct IslandStateMachine: Equatable, Sendable {
             selectedTab = tab
         case .dragStarted:
             isDragging = true
+            // An open panel stays open while dragging, and the Tray tab's halves become the drop targets.
+            if isExpanded { selectedTab = .tray }
         case .dragEnded:
             isDragging = false
         }

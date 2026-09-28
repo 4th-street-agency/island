@@ -74,6 +74,21 @@ import Testing
         #expect(machine.shapeKind(primary: nil) == .expanded)
     }
 
+    @Test func draggingWhileExpandedSwitchesToTheTrayTab() {
+        var machine = IslandStateMachine()
+        machine.handle(.click, primary: meeting)
+        #expect(machine.selectedTab == .calendar)
+        machine.handle(.dragStarted, primary: meeting)
+        #expect(machine.selectedTab == .tray)
+    }
+
+    @Test func draggingWhileCollapsedKeepsTheSelectedTab() {
+        var machine = IslandStateMachine()
+        machine.handle(.selectTab(.clipboard), primary: nil)
+        machine.handle(.dragStarted, primary: nil)
+        #expect(machine.selectedTab == .clipboard)
+    }
+
     @Test func collapsedShapeFollowsThePrimaryActivity() {
         let machine = IslandStateMachine()
         #expect(machine.shapeKind(primary: nil) == .idle)

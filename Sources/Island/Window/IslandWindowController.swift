@@ -9,6 +9,7 @@ final class IslandWindowController {
     private(set) var tracker: MouseTracker?
     private var scroll: ScrollGestureMonitor?
     private var dragWatcher: DragWatcher?
+    private var keyMonitor: Any?
     private var observers: [NSObjectProtocol] = []
 
     init(model: AppModel) {
@@ -44,6 +45,16 @@ final class IslandWindowController {
         ) { [weak self] _ in MainActor.assumeIsolated { self?.reposition() } })
         applyPrefs()
         model.onHiddenChange = { [weak self] in self?.tracker?.update() }
+        model.onExpandedChange = { [weak self] expanded, explicit in self?.expandedChanged(expanded, explicit: explicit) }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            let isEscape = event.keyCode == 53
+            let handled = MainActor.assumeIsolated { () -> Bool in
+                guard let self, isEscape, event.window === self.panel, self.model.machine.isExpanded else { return false }
+                self.model.send(.escape)
+                return true
+            }
+            return handled ? nil : event
+        }
         dragWatcher = DragWatcher(
             onChange: { [weak self] dragging in
                 guard let self else { return }
@@ -52,6 +63,18 @@ final class IslandWindowController {
                 if !dragging, self.tracker?.isInside != true { self.model.send(.pointerExited) }
             },
             onTick: { [weak self] in self?.tracker?.update() })
+    }
+
+    /// Escape (keyCode 53) can only reach the panel while it is key. A non-activating panel becomes key without
+    /// activating Island, so the app Isaac was in stays frontmost. Ordering the panel out and straight back in
+    /// is the reliable way for a non-activating panel to give keyboard focus back to that app on collapse.
+    private func expandedChanged(_ expanded: Bool, explicit: Bool) {
+        if expanded {
+            if explicit { panel.makeKey() }
+        } else if panel.isKeyWindow {
+            panel.orderOut(nil)
+            panel.orderFrontRegardless()
+        }
     }
 
     func reposition() {

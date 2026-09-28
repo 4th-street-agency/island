@@ -158,11 +158,21 @@ final class AppModel: ObservableObject {
     /// screen with nothing after it to correct it.
     func send(_ inputs: [IslandInput]) {
         guard !inputs.isEmpty else { return }
+        let wasExpanded = machine.isExpanded
         var next = machine
         for input in inputs { next.handle(input, primary: primary) }
         machine = next
         refresh()
+        if machine.isExpanded != wasExpanded {
+            // A click or a swipe down (also what the menu bar item and debug URLs send) is explicit intent;
+            // opening on hover is not, so a hover-opened panel never takes the keyboard.
+            onExpandedChange?(machine.isExpanded, inputs.contains(.click) || inputs.contains(.swipeDown))
+        }
     }
+
+    /// Set by the window controller: the panel takes the keyboard (for Escape) only when opened on purpose,
+    /// and gives it back as soon as it closes. Arguments: expanded, opened by explicit intent.
+    var onExpandedChange: ((Bool, Bool) -> Void)?
 
     /// Recomputes the winning activity and shape; animates only when something visible changes.
     func refresh(now: Date = Date()) {
