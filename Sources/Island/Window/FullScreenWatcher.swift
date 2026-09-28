@@ -6,23 +6,34 @@ import IslandCore
 @MainActor
 final class FullScreenWatcher {
     private let model: AppModel
-    private let screen: () -> NSScreen
+    private let screen: () -> NSScreen?
     private var observers: [NSObjectProtocol] = []
+    private var recheck: DispatchWorkItem?
 
-    init(model: AppModel, screen: @escaping () -> NSScreen) {
+    init(model: AppModel, screen: @escaping () -> NSScreen?) {
         self.model = model
         self.screen = screen
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification] {
             observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.check() }
+                MainActor.assumeIsolated { self?.checkNowAndAfterTheTransition() }
             })
         }
         check()
     }
 
+    /// A Space switch can land before the full screen window reaches its final size, so check again once
+    /// the transition has had time to finish.
+    private func checkNowAndAfterTheTransition() {
+        check()
+        recheck?.cancel()
+        let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.check() } }
+        recheck = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
+    }
+
     func check() {
-        let hide = Prefs.bool(.hideInFullScreen) && Self.frontmostIsFullScreen(on: screen())
+        let hide = Prefs.bool(.hideInFullScreen) && screen().map(Self.frontmostIsFullScreen(on:)) == true
         guard model.isHiddenForFullScreen != hide else { return }
         withAnimation(IslandMotion.contentOut.animation) { model.isHiddenForFullScreen = hide }
     }

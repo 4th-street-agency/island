@@ -78,7 +78,8 @@ final class IslandWindowController {
     }
 
     func reposition() {
-        let screen = ScreenLocator.screen(for: Prefs.string(.display))
+        // With no screen at all, keep the last position; the next screen change repositions.
+        guard let screen = ScreenLocator.screen(for: Prefs.string(.display)) else { return }
         var metrics = ScreenLocator.metrics(for: screen)
         // Debug simulation only (island://debug?forceNotch=on|off); real screens are never overridden.
         if let forced = model.notchOverride { metrics.notch = forced }

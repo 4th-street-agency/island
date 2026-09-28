@@ -15,6 +15,7 @@ final class ClipboardFeature: ObservableObject, IslandFeature {
     private var images: [UUID: NSImage] = [:]
     private var icons: [String: NSImage] = [:]
     private var lastPrune = Date()
+    private var retentionDays: Int?
 
     init(hub: ActivityHub) {
         self.hub = hub
@@ -28,6 +29,16 @@ final class ClipboardFeature: ObservableObject, IslandFeature {
 
     func syncWithPrefs() {
         let enabled = Prefs.bool(.clipboardEnabled)
+        // A shorter retention applies at once rather than on the next hourly prune.
+        let retention = Prefs.int(.clipboardRetentionDays)
+        if retention != retentionDays {
+            let changed = retentionDays != nil
+            retentionDays = retention
+            if changed, let store {
+                try? store.prune(retentionDays: retention, now: Date())
+                entries = store.entries
+            }
+        }
         if enabled, timer == nil {
             do {
                 let store = try ClipboardStore(root: IslandPaths.clipboard())
@@ -75,7 +86,7 @@ final class ClipboardFeature: ObservableObject, IslandFeature {
                   png.count <= 12_000_000 {
             entry = ClipEntry(kind: .image, sourceApp: source, copiedAt: now)
             imageData = png
-        } else if let text = pasteboard.string(forType: .string),
+        } else if let text = pasteboard.string(forType: .string), ClipboardFilter.keepsText(text),
                   !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             entry = ClipEntry.textEntry(text, sourceApp: source, at: now)
         }

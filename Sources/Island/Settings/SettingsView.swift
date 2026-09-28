@@ -18,7 +18,8 @@ struct SettingsView: View {
 }
 
 struct GeneralPane: View {
-    @State private var launchAtLogin = LaunchAtLogin.isEnabled
+    @State private var launchAtLogin = LaunchAtLogin.isOn
+    @State private var needsApproval = LaunchAtLogin.status == .requiresApproval
     @AppStorage(PrefKey.display.rawValue) private var display = "main"
     @AppStorage(PrefKey.hideInFullScreen.rawValue) private var hideInFullScreen = true
     @AppStorage(PrefKey.hideFromScreenCapture.rawValue) private var hideFromCapture = false
@@ -27,10 +28,20 @@ struct GeneralPane: View {
     var body: some View {
         Form {
             Toggle("Open Island at login", isOn: $launchAtLogin)
-                .onChange(of: launchAtLogin) { _, enabled in
-                    LaunchAtLogin.set(enabled)
-                    launchAtLogin = LaunchAtLogin.isEnabled
+                .onChange(of: launchAtLogin) { _, wanted in
+                    // Only a change from what macOS reports registers or unregisters, so resetting the
+                    // toggle to the actual status below (which fires onChange again) never re-enters.
+                    if wanted != LaunchAtLogin.isOn { LaunchAtLogin.set(wanted) }
+                    refreshLaunchAtLogin()
                 }
+            if needsApproval {
+                HStack {
+                    Text("Approve Island in System Settings, Login Items.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Open Login Items") { LaunchAtLogin.openLoginItems() }
+                }
+            }
             Picker("Show the island on", selection: $display) {
                 Text("Main display").tag("main")
                 Text("Built-in display").tag("builtin")
@@ -43,6 +54,12 @@ struct GeneralPane: View {
             Toggle("Say hello at login and unlock", isOn: $welcome)
         }
         .formStyle(.grouped)
+        .onAppear { refreshLaunchAtLogin() }
+    }
+
+    private func refreshLaunchAtLogin() {
+        needsApproval = LaunchAtLogin.status == .requiresApproval
+        if launchAtLogin != LaunchAtLogin.isOn { launchAtLogin = LaunchAtLogin.isOn }
     }
 }
 
@@ -92,7 +109,7 @@ struct ActivitiesPane: View {
                 Toggle("Claude Code sessions", isOn: $claude)
                 Toggle("Codex sessions and limits", isOn: $codex)
                 Toggle("Cursor sessions", isOn: $cursor)
-                LabeledContent("Approval alerts") {
+                LabeledContent("Approval alerts and plan limits") {
                     if agents.hookInstalled {
                         Button("Disconnect Claude Code") { agents.disconnectClaude() }
                     } else {

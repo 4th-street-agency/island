@@ -85,6 +85,13 @@ import Testing
         #expect(ClipboardFilter.shouldRecord(types: ["public.utf8-plain-text"], sourceApp: "com.apple.Notes", ignoredApps: []))
     }
 
+    @Test func textOverOneMegabyteIsNotKept() {
+        #expect(ClipboardFilter.keepsText("a normal copy"))
+        #expect(ClipboardFilter.keepsText(String(repeating: "x", count: ClipboardFilter.maxTextBytes)))
+        #expect(!ClipboardFilter.keepsText(String(repeating: "x", count: ClipboardFilter.maxTextBytes + 1)))
+        #expect(ClipboardFilter.maxTextBytes == 1_000_000)
+    }
+
     @Test func linkDetectionAndPreviews() {
         #expect(ClipEntry.isLink("https://tryalcove.com"))
         #expect(!ClipEntry.isLink("see https://tryalcove.com"))

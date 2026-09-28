@@ -2,7 +2,10 @@ import Foundation
 import ServiceManagement
 
 enum LaunchAtLogin {
-    static var isEnabled: Bool { SMAppService.mainApp.status == .enabled }
+    static var status: SMAppService.Status { SMAppService.mainApp.status }
+
+    /// Registered, including while macOS waits for Isaac to approve it in System Settings, Login Items.
+    static var isOn: Bool { status == .enabled || status == .requiresApproval }
 
     static func set(_ enabled: Bool) {
         do {
@@ -10,5 +13,9 @@ enum LaunchAtLogin {
         } catch {
             NSLog("Island launch at login: \(error.localizedDescription)")
         }
+    }
+
+    static func openLoginItems() {
+        SMAppService.openSystemSettingsLoginItems()
     }
 }

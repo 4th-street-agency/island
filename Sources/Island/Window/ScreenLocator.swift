@@ -3,9 +3,10 @@ import IslandCore
 
 enum ScreenLocator {
     /// "main" = the menu bar display, "builtin" = the laptop panel, otherwise a CGDirectDisplayID.
-    static func screen(for choice: String) -> NSScreen {
+    /// Nil only while there is no screen at all (briefly, when the lid is closed and a display is unplugged).
+    static func screen(for choice: String) -> NSScreen? {
         let screens = NSScreen.screens
-        let fallback = screens.first ?? NSScreen.main!
+        guard let fallback = screens.first ?? NSScreen.main else { return nil }
         switch choice {
         case "builtin":
             return screens.first(where: { $0.isBuiltIn }) ?? fallback
