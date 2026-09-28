@@ -75,6 +75,13 @@ struct HeaderAccessories: View {
     var body: some View {
         HStack(spacing: 2) {
             UtilityControls(utilities: model.utilities)
+            Button {
+                NotificationCenter.default.post(name: .islandOpenSettings, object: nil)
+            } label: {
+                HeaderIcon(symbol: "gearshape")
+            }
+            .buttonStyle(PressScaleStyle())
+            .help("Settings")
         }
     }
 }
