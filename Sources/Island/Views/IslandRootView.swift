@@ -8,7 +8,7 @@ struct IslandRootView: View {
     var body: some View {
         let size = model.metrics.size(for: model.shapeKind)
         let corners = model.metrics.corners(for: model.shapeKind)
-        let shape = IslandShape(top: corners.top, bottom: corners.bottom)
+        let shape = IslandShape(top: corners.top, bottom: corners.bottom, topFlare: corners.topFlare)
         let cutout = IslandCutout(size: size, corners: corners)
 
         // Content lives in its own canvas-wide container (the Color.clear keeps its size fixed). IslandContent's

@@ -13,6 +13,12 @@ final class AppModel: ObservableObject {
     @Published var agentsWorking = false
     @Published var isUserHidden = false
     @Published var isHiddenForFullScreen = false
+    /// Debug-only, in-memory simulation of a physical notch (`island://debug?forceNotch=on|off`), so
+    /// notch style can be checked on a Mac with no notch. Never persisted; the window controller mixes
+    /// this into whatever `ScreenLocator` reports for the real screen.
+    @Published var notchOverride: CGSize? {
+        didSet { NotificationCenter.default.post(name: .islandForceNotchChanged, object: nil) }
+    }
 
     let hub: ActivityHub
     let media: MediaFeature

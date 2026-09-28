@@ -1,14 +1,24 @@
 import Foundation
 import IslandCore
 
+/// Posted whenever `notchOverride` changes, so the window controller can recompute metrics for the
+/// current screen without waiting on a real screen-parameters or preferences change.
+extension Notification.Name {
+    static let islandForceNotchChanged = Notification.Name("IslandForceNotchChanged")
+}
+
 /// `island://debug?...` forces states so layouts can be checked without waiting for real events.
 extension AppModel {
     static let demoIDs = ["demo.meeting", "demo.agent", "demo.agentPeek", "demo.download", "demo.hud", "demo.peek", "demo.timer"]
+    static let simulatedNotch = CGSize(width: 185, height: 32)
 
     func handleDebugURL(_ url: URL) {
         guard url.scheme == "island", url.host == "debug",
               let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return }
         let query = Dictionary(items.map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { $1 })
+        if let forceNotch = query["forceNotch"] {
+            notchOverride = forceNotch == "on" ? Self.simulatedNotch : nil
+        }
         // Demos that change the drag state return that input, so it joins the batch below.
         var inputs: [IslandInput] = query["demo"].map(runDemo) ?? []
         // Open or close first: opening reselects the primary activity's tab, so the requested tab must come after.

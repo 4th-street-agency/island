@@ -31,9 +31,30 @@ import Testing
     @Test func notchedScreenWrapsTheNotch() {
         let macBook = IslandMetrics(menuBarHeight: 38, notch: CGSize(width: 185, height: 32))
         #expect(macBook.topInset == 0)
+        #expect(macBook.isNotchStyle)
         #expect(macBook.size(for: .idle) == CGSize(width: 185, height: 32))
         #expect(macBook.size(for: .compact).width == 273)
-        #expect(macBook.corners(for: .compact).top == 4)
+    }
+
+    @Test func notchedIdleIsExactlyThePhysicalNotch() {
+        let macBook = IslandMetrics(menuBarHeight: 38, notch: CGSize(width: 185, height: 32))
+        #expect(macBook.size(for: .idle) == CGSize(width: 185, height: 32))
+    }
+
+    @Test func notchedCornersFlareInsteadOfRounding() {
+        let macBook = IslandMetrics(menuBarHeight: 38, notch: CGSize(width: 185, height: 32))
+        for kind in IslandShapeKind.allCases {
+            let corners = macBook.corners(for: kind)
+            #expect(corners.top == 0)
+            #expect(corners.topFlare == 6)
+        }
+    }
+
+    @Test func floatingCornersHaveNoTopFlare() {
+        #expect(!studio.isNotchStyle)
+        for kind in IslandShapeKind.allCases {
+            #expect(studio.corners(for: kind).topFlare == 0)
+        }
     }
 
     @Test func islandIsCenteredAtTheTopOfTheCanvas() {

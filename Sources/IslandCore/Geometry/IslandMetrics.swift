@@ -8,10 +8,14 @@ public enum IslandShapeKind: String, Equatable, Sendable, CaseIterable {
 public struct IslandCorners: Equatable, Sendable {
     public var top: CGFloat
     public var bottom: CGFloat
+    /// Notch style only: how far the top corners flare outward into the screen edge, like a real notch
+    /// meeting the bezel. Zero on a floating island, where the top corners are simply rounded.
+    public var topFlare: CGFloat
 
-    public init(top: CGFloat, bottom: CGFloat) {
+    public init(top: CGFloat, bottom: CGFloat, topFlare: CGFloat = 0) {
         self.top = top
         self.bottom = bottom
+        self.topFlare = topFlare
     }
 }
 
@@ -34,6 +38,10 @@ public struct IslandMetrics: Equatable, Sendable {
 
     public var topInset: CGFloat { notch == nil ? 2.5 : 0 }
 
+    /// True on a screen with a physical notch: the island always takes the notch's flush, flared form
+    /// there instead of the floating capsule, so this is a fact about the screen, never a setting.
+    public var isNotchStyle: Bool { notch != nil }
+
     public var capsuleHeight: CGFloat {
         if let notch { return notch.height }
         return max(20, menuBarHeight - 5.5)
@@ -53,18 +61,24 @@ public struct IslandMetrics: Equatable, Sendable {
     }
 
     public func corners(for kind: IslandShapeKind) -> IslandCorners {
-        let flushTop: CGFloat = 4
         switch kind {
         case .idle, .compact, .compactWide:
             let radius = size(for: kind).height / 2
-            return IslandCorners(top: notch == nil ? radius : flushTop, bottom: radius)
+            return corners(topWhenFloating: radius, bottom: radius)
         case .peek:
-            return IslandCorners(top: notch == nil ? 12 : flushTop, bottom: 18)
+            return corners(topWhenFloating: 12, bottom: 18)
         case .expanded:
-            return IslandCorners(top: notch == nil ? 22 : flushTop, bottom: 32)
+            return corners(topWhenFloating: 22, bottom: 32)
         case .dropZone:
-            return IslandCorners(top: notch == nil ? 16 : flushTop, bottom: 24)
+            return corners(topWhenFloating: 16, bottom: 24)
         }
+    }
+
+    /// In notch style the top is always flush (0) with a 6 pt flare; on a floating island the top keeps
+    /// its normal rounded radius and there is no flare. The bottom radius is unaffected either way.
+    private func corners(topWhenFloating: CGFloat, bottom: CGFloat) -> IslandCorners {
+        isNotchStyle ? IslandCorners(top: 0, bottom: bottom, topFlare: 6)
+                     : IslandCorners(top: topWhenFloating, bottom: bottom)
     }
 
     /// Where the island sits inside the canvas, in SwiftUI (top-left origin) coordinates.

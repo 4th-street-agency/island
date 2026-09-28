@@ -35,6 +35,9 @@ final class IslandWindowController {
         observers.append(NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.applyPrefs() } })
+        observers.append(NotificationCenter.default.addObserver(
+            forName: .islandForceNotchChanged, object: nil, queue: .main
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.reposition() } })
         applyPrefs()
         dragWatcher = DragWatcher(
             onChange: { [weak self] dragging in
@@ -48,7 +51,10 @@ final class IslandWindowController {
 
     func reposition() {
         let screen = ScreenLocator.screen(for: Prefs.string(.display))
-        model.updateMetrics(ScreenLocator.metrics(for: screen))
+        var metrics = ScreenLocator.metrics(for: screen)
+        // Debug simulation only (island://debug?forceNotch=on|off); real screens are never overridden.
+        if let forced = model.notchOverride { metrics.notch = forced }
+        model.updateMetrics(metrics)
         let size = IslandMetrics.canvas
         let frame = NSRect(x: screen.frame.midX - size.width / 2, y: screen.frame.maxY - size.height,
                            width: size.width, height: size.height)
@@ -61,10 +67,13 @@ final class IslandWindowController {
     }
 
     /// The island's target shape in screen coordinates (bottom-left origin), with a small slack.
+    /// In notch style the top corners flare outward beyond the shape's own frame, so the horizontal
+    /// slack grows to at least the flare, keeping the hit area over the whole visible shape.
     func islandScreenRect() -> NSRect {
         let r = model.metrics.frameInCanvas(for: model.shapeKind)
+        let horizontalSlack = max(4, model.metrics.corners(for: model.shapeKind).topFlare)
         let p = panel.frame
         return NSRect(x: p.minX + r.minX, y: p.maxY - r.maxY, width: r.width, height: r.height)
-            .insetBy(dx: -4, dy: -4)
+            .insetBy(dx: -horizontalSlack, dy: -4)
     }
 }
