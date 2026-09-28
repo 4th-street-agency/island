@@ -9,23 +9,38 @@ struct IslandRootView: View {
         let size = model.metrics.size(for: model.shapeKind)
         let corners = model.metrics.corners(for: model.shapeKind)
         let shape = IslandShape(top: corners.top, bottom: corners.bottom)
+        let cutout = IslandCutout(size: size, corners: corners)
 
+        // Content lives in its own canvas-wide container (the Color.clear keeps its size fixed). IslandContent's
+        // `.id` propagates to the nearest container, which inserts and removes the content with its transition;
+        // with this container that is a view whose geometry never animates, so new content lands at its final,
+        // centered spot at once, and the transition scales it about its own center. The clip sits on the
+        // container, outside the transition, and is the island's shape at its current animated size on the same
+        // midX, so the growing shape reveals the content from the middle and the shrinking one hides it there.
+        let layerHeight = IslandMetrics.canvas.height - model.metrics.topInset
         VStack(spacing: 0) {
             ZStack(alignment: .top) {
-                if let hex = model.glowHex, let glow = Color(hex: hex) {
-                    GlowPulse(shape: shape, color: glow)
+                ZStack(alignment: .top) {
+                    if let hex = model.glowHex, let glow = Color(hex: hex) {
+                        GlowPulse(shape: shape, color: glow)
+                    }
+                    shape
+                        .fill(model.usesGlass ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(Color.black))
+                        .shadow(color: .black.opacity(model.shapeKind == .expanded ? 0.4 : 0), radius: 20, y: 10)
+                    if model.showsOutline {
+                        shape.stroke(Color.white.opacity(0.14), lineWidth: 1)
+                    }
                 }
-                shape
-                    .fill(model.usesGlass ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(Color.black))
-                    .shadow(color: .black.opacity(model.shapeKind == .expanded ? 0.4 : 0), radius: 20, y: 10)
-                if model.showsOutline {
-                    shape.stroke(Color.white.opacity(0.14), lineWidth: 1)
+                .frame(width: size.width, height: size.height)
+                ZStack(alignment: .top) {
+                    Color.clear
+                    IslandContent(model: model)
                 }
-                IslandContent(model: model)
-                    .clipShape(shape)
+                .frame(width: IslandMetrics.canvas.width, height: layerHeight)
+                .clipShape(cutout)
             }
-            .frame(width: size.width, height: size.height)
-            .contentShape(shape)
+            .frame(width: IslandMetrics.canvas.width, height: layerHeight, alignment: .top)
+            .contentShape(cutout)
             .onDrop(of: [.fileURL, .url, .image, .utf8PlainText], isTargeted: nil) { providers in
                 model.tray.accept(providers)
             }
