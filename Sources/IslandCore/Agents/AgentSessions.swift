@@ -1,0 +1,177 @@
+import Foundation
+
+public struct AgentSession: Identifiable, Equatable, Sendable {
+    public enum Source: String, Sendable { case claude, codex }
+
+    public enum State: Equatable, Sendable {
+        case working
+        case waiting(String)
+        case idle
+        case finished
+
+        /// Maps Claude Code's `~/.claude/sessions/<pid>.json` `status` field.
+        public init?(claudeStatus: String?) {
+            guard let status = claudeStatus?.lowercased() else { return nil }
+            switch status {
+            case "busy", "working", "running": self = .working
+            case "idle": self = .idle
+            default:
+                let needsYou = ["input", "approval", "permission", "waiting"].contains { status.contains($0) }
+                guard needsYou else { return nil }
+                self = .waiting("Needs your input")
+            }
+        }
+
+        public var isWaiting: Bool {
+            if case .waiting = self { return true }
+            return false
+        }
+    }
+
+    public var id: String
+    public var source: Source
+    public var title: String
+    public var state: State
+    public var updatedAt: Date
+    public var ownerBundleID: String?
+    public var ownerPID: Int32?
+    public var entrypoint: String?
+    /// True when a live session file backs this session (it disappears with the file).
+    public var fromFile: Bool
+
+    public init(id: String, source: Source, title: String, state: State, updatedAt: Date,
+                ownerBundleID: String? = nil, ownerPID: Int32? = nil, entrypoint: String? = nil, fromFile: Bool = false) {
+        self.id = id
+        self.source = source
+        self.title = title
+        self.state = state
+        self.updatedAt = updatedAt
+        self.ownerBundleID = ownerBundleID
+        self.ownerPID = ownerPID
+        self.entrypoint = entrypoint
+        self.fromFile = fromFile
+    }
+}
+
+public struct ClaudeSessionFile: Equatable, Sendable {
+    public var pid: Int32
+    public var sessionID: String
+    public var name: String?
+    public var cwd: String
+    public var entrypoint: String?
+    public var status: String?
+    public var updatedAt: Date
+
+    public init(pid: Int32, sessionID: String, name: String?, cwd: String, entrypoint: String?, status: String?, updatedAt: Date) {
+        self.pid = pid
+        self.sessionID = sessionID
+        self.name = name
+        self.cwd = cwd
+        self.entrypoint = entrypoint
+        self.status = status
+        self.updatedAt = updatedAt
+    }
+}
+
+public enum ClaudeSessionFileParser {
+    public static func parse(_ data: Data) -> ClaudeSessionFile? {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let pid = (object["pid"] as? NSNumber)?.int32Value,
+              let sessionID = object["sessionId"] as? String else { return nil }
+        let millis = (object["statusUpdatedAt"] as? NSNumber) ?? (object["updatedAt"] as? NSNumber) ?? (object["startedAt"] as? NSNumber)
+        return ClaudeSessionFile(
+            pid: pid, sessionID: sessionID, name: object["name"] as? String, cwd: object["cwd"] as? String ?? "",
+            entrypoint: object["entrypoint"] as? String, status: object["status"] as? String,
+            updatedAt: Date(timeIntervalSince1970: (millis?.doubleValue ?? 0) / 1000))
+    }
+}
+
+public enum AgentTitle {
+    public static func project(fromCWD cwd: String, fallback: String = "Claude Code") -> String {
+        guard !cwd.isEmpty, !cwd.contains("/scratch-workspaces/") else { return fallback }
+        if cwd.range(of: #"^/Users/[^/]+/?$"#, options: .regularExpression) != nil { return "Home" }
+        let name = URL(fileURLWithPath: cwd).lastPathComponent
+        return name.isEmpty ? fallback : name
+    }
+}
+
+/// Merges hook events, live Claude session files and Codex rollouts into one list.
+public struct AgentSessionStore: Sendable {
+    public private(set) var sessions: [String: AgentSession] = [:]
+
+    public init() {}
+
+    public mutating func apply(_ line: AgentHookLine) {
+        let state: AgentSession.State
+        switch line.event {
+        case "Notification": state = .waiting(line.message ?? "Needs your input")
+        case "Stop": state = .finished
+        case "UserPromptSubmit", "PreToolUse": state = .working
+        case "SessionStart": state = .idle
+        case "SessionEnd":
+            sessions[line.session] = nil
+            return
+        default:
+            return
+        }
+        var session = sessions[line.session] ?? AgentSession(
+            id: line.session, source: .claude, title: AgentTitle.project(fromCWD: line.cwd),
+            state: state, updatedAt: line.time)
+        if let app = line.app { session.ownerBundleID = app }
+        if line.time >= session.updatedAt {
+            session.state = state
+            session.updatedAt = line.time
+        }
+        sessions[line.session] = session
+    }
+
+    /// `files` must already be filtered to live processes.
+    public mutating func sync(claudeFiles files: [ClaudeSessionFile]) {
+        let live = Set(files.map(\.sessionID))
+        sessions = sessions.filter { $0.value.source != .claude || !$0.value.fromFile || live.contains($0.key) }
+        for file in files {
+            var session = sessions[file.sessionID] ?? AgentSession(
+                id: file.sessionID, source: .claude, title: "", state: .idle, updatedAt: .distantPast)
+            if let name = file.name, !name.isEmpty { session.title = name }
+            else { session.title = AgentTitle.project(fromCWD: file.cwd) }
+            session.ownerPID = file.pid
+            session.entrypoint = file.entrypoint
+            session.fromFile = true
+            if let fileState = AgentSession.State(claudeStatus: file.status), file.updatedAt >= session.updatedAt {
+                session.state = fileState
+                session.updatedAt = file.updatedAt
+            }
+            sessions[file.sessionID] = session
+        }
+    }
+
+    public mutating func sync(codex summaries: [CodexSessionSummary]) {
+        let ids = Set(summaries.map(\.sessionID))
+        sessions = sessions.filter { $0.value.source != .codex || ids.contains($0.key) }
+        for summary in summaries {
+            sessions[summary.sessionID] = AgentSession(
+                id: summary.sessionID, source: .codex, title: AgentTitle.project(fromCWD: summary.cwd, fallback: "Codex"),
+                state: summary.state, updatedAt: summary.updatedAt, ownerBundleID: "com.openai.codex")
+        }
+    }
+
+    /// Sessions without a live file fade out: done ones after 15 minutes, anything after 2 hours.
+    public mutating func prune(now: Date) {
+        sessions = sessions.filter { _, session in
+            guard !session.fromFile else { return true }
+            let age = now.timeIntervalSince(session.updatedAt)
+            if session.state == .finished { return age < 15 * 60 }
+            return age < 2 * 3600
+        }
+    }
+
+    public var sorted: [AgentSession] {
+        sessions.values.sorted { lhs, rhs in
+            if lhs.state.isWaiting != rhs.state.isWaiting { return lhs.state.isWaiting }
+            return lhs.updatedAt > rhs.updatedAt
+        }
+    }
+
+    public var waiting: [AgentSession] { sorted.filter { $0.state.isWaiting } }
+    public var anyWorking: Bool { sessions.values.contains { $0.state == .working } }
+}
