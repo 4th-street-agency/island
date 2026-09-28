@@ -19,12 +19,27 @@ if [ -f "$BIN/libIslandMediaBridge.dylib" ]; then
   cp "$BIN/libIslandMediaBridge.dylib" "$APP/Contents/Frameworks/"
 fi
 
-# Prefer the stable local identity (keeps permissions across rebuilds); fall back to ad-hoc.
+# Prefer the stable local identity, then the Apple Development certificate (keeps permissions across rebuilds); fall back to ad-hoc.
 # `|| true` matters: under pipefail a grep with no match would abort the script.
+# Extract the SHA-1 hash (column 2) from security find-identity output.
 SIGN_ID="$(security find-identity -v -p codesigning 2>/dev/null | grep '"Island Local Signing"' | head -1 | awk '{print $2}' || true)"
-SIGN_ID="${SIGN_ID:--}"
-if [ -f "$APP/Contents/Frameworks/libIslandMediaBridge.dylib" ]; then
-  codesign --force --sign "$SIGN_ID" "$APP/Contents/Frameworks/libIslandMediaBridge.dylib"
+if [ -z "$SIGN_ID" ]; then
+  SIGN_ID="$(security find-identity -v -p codesigning 2>/dev/null | grep '"Apple Development:' | head -1 | awk '{print $2}' || true)"
 fi
-codesign --force --sign "$SIGN_ID" "$APP"
-echo "Built $APP (signed with ${SIGN_ID})"
+SIGN_ID_HASH="${SIGN_ID:--}"
+
+# Extract the identity name for printing (everything between quotes, or "ad-hoc").
+if [ "$SIGN_ID_HASH" = "-" ]; then
+  SIGN_ID_NAME="ad-hoc"
+else
+  SIGN_ID_NAME="$(security find-identity -v -p codesigning 2>/dev/null | grep "$SIGN_ID_HASH" | sed 's/.*"\(.*\)".*/\1/' || true)"
+  if [ -z "$SIGN_ID_NAME" ]; then
+    SIGN_ID_NAME="$SIGN_ID_HASH"
+  fi
+fi
+
+if [ -f "$APP/Contents/Frameworks/libIslandMediaBridge.dylib" ]; then
+  codesign --force --sign "$SIGN_ID_HASH" "$APP/Contents/Frameworks/libIslandMediaBridge.dylib"
+fi
+codesign --force --sign "$SIGN_ID_HASH" "$APP"
+echo "Built $APP (signed with ${SIGN_ID_NAME})"

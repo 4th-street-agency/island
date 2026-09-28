@@ -14,7 +14,9 @@ A Dynamic Island for the Mac menu bar. Internal tool, built from source.
     open "island://debug?shape=expanded&tab=agents"
     open "island://debug?shape=collapsed"
 
-## Keep permissions across rebuilds (optional, once)
+## Keep permissions across rebuilds
+
+Builds automatically sign with your Apple Development certificate when available, keeping your macOS permissions (like calendar access) across rebuilds. If your Mac doesn't have an Apple Development certificate, run this once to create a local signing identity:
 
     scripts/make-signing-identity.sh
 
