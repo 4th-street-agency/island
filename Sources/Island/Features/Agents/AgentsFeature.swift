@@ -18,6 +18,7 @@ final class AgentsFeature: ObservableObject, IslandFeature {
     private let usage = ClaudeUsageTracker()
     private var running = false
     private var ticks = 0
+    private var codexScanInFlight = false
     private var previous: [String: AgentSession.State] = [:]
 
     init(hub: ActivityHub) {
@@ -114,20 +115,46 @@ final class AgentsFeature: ObservableObject, IslandFeature {
         } else {
             store.sync(claudeFiles: [])
         }
-        if includeCodex {
-            if Prefs.bool(.codexEnabled) {
-                let summaries = CodexScanner.recentRollouts(within: 30 * 60, now: now).compactMap(CodexScanner.summary(of:))
-                store.sync(codex: summaries)
-                if let newest = summaries.compactMap(\.limits).max(by: { $0.observedAt < $1.observedAt }),
-                   newest.observedAt > (codexLimits?.observedAt ?? .distantPast) {
-                    codexLimits = newest
+        guard includeCodex else {
+            store.prune(now: now)
+            publish(now: now)
+            return
+        }
+        guard Prefs.bool(.codexEnabled) else {
+            store.sync(codex: [])
+            store.prune(now: now)
+            publish(now: now)
+            return
+        }
+        scanCodex(now: now)
+    }
+
+    /// Rollout listing and reading touch disk (directory scans, up to ~1.25 MB per rollout) and must not
+    /// block the once-a-second main-thread tick. Runs off main, then hops back to apply the results.
+    /// Skips a new scan while one is already in flight rather than piling up work on the background queue.
+    private func scanCodex(now: Date) {
+        guard !codexScanInFlight else {
+            store.prune(now: now)
+            publish(now: now)
+            return
+        }
+        codexScanInFlight = true
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let summaries = CodexScanner.recentRollouts(within: 30 * 60, now: now).compactMap(CodexScanner.summary(of:))
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.codexScanInFlight = false
+                    self.store.sync(codex: summaries)
+                    if let newest = summaries.compactMap(\.limits).max(by: { $0.observedAt < $1.observedAt }),
+                       newest.observedAt > (self.codexLimits?.observedAt ?? .distantPast) {
+                        self.codexLimits = newest
+                    }
+                    self.store.prune(now: now)
+                    self.publish(now: now)
                 }
-            } else {
-                store.sync(codex: [])
             }
         }
-        store.prune(now: now)
-        publish(now: now)
     }
 
     private func refreshUsage(_ now: Date) {
