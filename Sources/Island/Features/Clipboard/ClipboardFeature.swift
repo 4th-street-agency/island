@@ -83,8 +83,12 @@ final class ClipboardFeature: ObservableObject, IslandFeature {
         do {
             try store.add(entry, imageData: imageData)
             entries = store.entries
+            errorText = nil
         } catch {
-            errorText = "Couldn't save that copy."
+            try? store.load()
+            entries = store.entries
+            errorText = "Couldn't save your clipboard history."
+            NSLog("Island clipboard save failed: %{public}@", String(describing: error))
         }
     }
 
@@ -108,19 +112,47 @@ final class ClipboardFeature: ObservableObject, IslandFeature {
     }
 
     func togglePin(_ entry: ClipEntry) {
-        try? store?.togglePin(entry.id)
-        entries = store?.entries ?? []
+        guard let store else { return }
+        do {
+            try store.togglePin(entry.id)
+            entries = store.entries
+            errorText = nil
+        } catch {
+            try? store.load()
+            entries = store.entries
+            errorText = "Couldn't save your clipboard history."
+            NSLog("Island clipboard save failed: %{public}@", String(describing: error))
+        }
     }
 
     func delete(_ entry: ClipEntry) {
-        try? store?.delete([entry.id])
-        images[entry.id] = nil
-        entries = store?.entries ?? []
+        guard let store else { return }
+        do {
+            try store.delete([entry.id])
+            images[entry.id] = nil
+            entries = store.entries
+            errorText = nil
+        } catch {
+            try? store.load()
+            entries = store.entries
+            errorText = "Couldn't save your clipboard history."
+            NSLog("Island clipboard save failed: %{public}@", String(describing: error))
+        }
     }
 
     func clearHistory() {
-        try? store?.clearUnpinned()
-        entries = store?.entries ?? []
+        guard let store else { return }
+        do {
+            try store.clearUnpinned()
+            images.removeAll()
+            entries = store.entries
+            errorText = nil
+        } catch {
+            try? store.load()
+            entries = store.entries
+            errorText = "Couldn't save your clipboard history."
+            NSLog("Island clipboard save failed: %{public}@", String(describing: error))
+        }
     }
 
     func image(for entry: ClipEntry) -> NSImage? {
