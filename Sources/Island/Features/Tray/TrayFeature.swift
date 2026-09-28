@@ -57,11 +57,16 @@ final class TrayFeature: ObservableObject, IslandFeature {
         let name = url.lastPathComponent
         let isImage = UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true
         DispatchQueue.global(qos: .userInitiated).async {
-            let path = try? TrayStore.copyIntoTray(url, root: root, id: id)
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated {
-                    guard let path else { return }
-                    self.insert(TrayItem(id: id, kind: isImage ? .image : .file, name: name, storedPath: path, addedAt: Date()))
+            do {
+                let path = try TrayStore.copyIntoTray(url, root: root, id: id)
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        self.insert(TrayItem(id: id, kind: isImage ? .image : .file, name: name, storedPath: path, addedAt: Date()))
+                    }
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated { self.reportSaveFailure(name: name, error: error) }
                 }
             }
         }
@@ -84,8 +89,12 @@ final class TrayFeature: ObservableObject, IslandFeature {
 
     func addImageData(_ png: Data) {
         let id = UUID()
-        guard let path = try? TrayStore.writeIntoTray(png, name: "Image.png", root: store.root, id: id) else { return }
-        insert(TrayItem(id: id, kind: .image, name: "Image.png", storedPath: path, addedAt: Date()))
+        do {
+            let path = try TrayStore.writeIntoTray(png, name: "Image.png", root: store.root, id: id)
+            insert(TrayItem(id: id, kind: .image, name: "Image.png", storedPath: path, addedAt: Date()))
+        } catch {
+            reportSaveFailure(name: "Image.png", error: error)
+        }
     }
 
     func remove(_ item: TrayItem) {
@@ -145,5 +154,13 @@ final class TrayFeature: ObservableObject, IslandFeature {
         hub.send(.upsert(LiveActivity(id: "tray.saved", kind: .trayDrop, presentation: .peek, startedAt: now,
                                       expiresAt: now.addingTimeInterval(2.5), title: "Saved to the tray",
                                       subtitle: item.name, symbol: "tray.and.arrow.down.fill", tintHex: "#64D2FF")))
+    }
+
+    private func reportSaveFailure(name: String, error: Error) {
+        NSLog("Island tray save failed: %{public}@", String(describing: error))
+        let now = Date()
+        hub.send(.upsert(LiveActivity(id: "tray.failed", kind: .notice, presentation: .peek, startedAt: now,
+                                      expiresAt: now.addingTimeInterval(2.5), title: "Couldn't save to the tray",
+                                      subtitle: name, symbol: "exclamationmark.triangle.fill", tintHex: "#FF9F0A")))
     }
 }
