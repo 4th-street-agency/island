@@ -8,6 +8,8 @@ final class AgentsFeature: ObservableObject, IslandFeature {
     @Published private(set) var codexLimits: CodexRateLimits?
     @Published private(set) var hookInstalled = false
     @Published private(set) var lastError: String?
+    @Published private(set) var claudeLimits: ClaudeRateLimits?
+    @Published private(set) var statusLineState: ClaudeStatusLineInstaller.State = .notInstalled
     var onWorkingChange: ((Bool) -> Void)?
 
     static let settingsURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/settings.json")
@@ -64,15 +66,22 @@ final class AgentsFeature: ObservableObject, IslandFeature {
         let settings = (try? Data(contentsOf: Self.settingsURL))
             .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
         hookInstalled = ClaudeHookInstaller.isInstalled(settings)
+        statusLineState = ClaudeStatusLineInstaller.state(of: settings)
     }
 
+    /// One settings write, one backup: the approval hooks plus the status line that reports plan limits.
     func connectClaude() {
         let executable = Bundle.main.executableURL?.path ?? "/Applications/Island.app/Contents/MacOS/Island"
-        changeSettings { ClaudeHookInstaller.installing(into: $0, command: ClaudeHookInstaller.command(executable: executable)) }
+        changeSettings { settings in
+            let withHooks = ClaudeHookInstaller.installing(into: settings,
+                                                           command: ClaudeHookInstaller.command(executable: executable))
+            return ClaudeStatusLineInstaller.installing(into: withHooks,
+                                                        command: ClaudeStatusLineInstaller.command(executable: executable))
+        }
     }
 
     func disconnectClaude() {
-        changeSettings { ClaudeHookInstaller.removing(from: $0) }
+        changeSettings { ClaudeStatusLineInstaller.removing(from: ClaudeHookInstaller.removing(from: $0)) }
     }
 
     private func changeSettings(_ transform: ([String: Any]) -> [String: Any]) {
@@ -112,7 +121,17 @@ final class AgentsFeature: ObservableObject, IslandFeature {
         guard running else { return }
         ticks += 1
         scan(now: now, includeCodex: ticks % 10 == 0)
+        if ticks % 5 == 1 { loadClaudeLimits(now) }
         if ticks % 60 == 0 { refreshUsage(now) }
+    }
+
+    private func loadClaudeLimits(_ now: Date) {
+        guard Prefs.bool(.claudeEnabled),
+              let data = try? Data(contentsOf: IslandPaths.claudeLimits()),
+              let limits = try? JSONDecoder().decode(ClaudeRateLimits.self, from: data) else { return }
+        let current = limits.current(at: now)
+        let next = current.isEmpty ? nil : current
+        if next != claudeLimits { claudeLimits = next }
     }
 
     private func scan(now: Date, includeCodex: Bool) {

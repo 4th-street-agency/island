@@ -28,7 +28,7 @@ struct AgentsPage: View {
             if let error = agents.lastError {
                 Text(error).font(.system(size: 10)).foregroundStyle(.orange)
             }
-            UsageFooter(claudeToday: agents.claudeToday, codex: agents.codexLimits)
+            UsageFooter(claudeToday: agents.claudeToday, claude: agents.claudeLimits, codex: agents.codexLimits)
         }
     }
 }
@@ -98,14 +98,37 @@ struct StateDot: View {
 
 struct UsageFooter: View {
     let claudeToday: TokenTally
+    let claude: ClaudeRateLimits?
     let codex: CodexRateLimits?
 
     var body: some View {
-        HStack(spacing: 14) {
-            Label("Claude \(TokenText.short(claudeToday.billable)) today", systemImage: "sparkle")
-            if let window = codex?.primary { LimitMeter(label: "Codex 5h", window: window, resetStyle: .time) }
-            if let window = codex?.secondary { LimitMeter(label: "Week", window: window, resetStyle: .weekday) }
-            Spacer(minLength: 0)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 12) {
+                Text("Claude").frame(width: 42, alignment: .leading)
+                if let claude, !claude.isEmpty {
+                    if let window = claude.fiveHour {
+                        LimitMeter(label: "5h", used: window.usedPercent, resetsAt: window.resetsAt, resetStyle: .time)
+                    }
+                    if let window = claude.sevenDay {
+                        LimitMeter(label: "Week", used: window.usedPercent, resetsAt: window.resetsAt, resetStyle: .weekday)
+                    }
+                } else {
+                    Text("\(TokenText.short(claudeToday.billable)) tokens today")
+                }
+                Spacer(minLength: 0)
+            }
+            if let codex, codex.primary != nil || codex.secondary != nil {
+                HStack(spacing: 12) {
+                    Text("Codex").frame(width: 42, alignment: .leading)
+                    if let window = codex.primary {
+                        LimitMeter(label: "5h", used: window.usedPercent, resetsAt: window.resetsAt, resetStyle: .time)
+                    }
+                    if let window = codex.secondary {
+                        LimitMeter(label: "Week", used: window.usedPercent, resetsAt: window.resetsAt, resetStyle: .weekday)
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
         }
         .font(.system(size: 10, weight: .medium))
         .foregroundStyle(.white.opacity(0.6))
@@ -116,23 +139,24 @@ struct UsageFooter: View {
 struct LimitMeter: View {
     enum ResetStyle { case time, weekday }
     let label: String
-    let window: CodexRateLimits.Window
+    let used: Double
+    let resetsAt: Date
     let resetStyle: ResetStyle
 
     var body: some View {
-        let reset = window.resetsAt < Date()
-        let used = reset ? 0 : window.usedPercent
+        let isReset = resetsAt < Date()
+        let shown = isReset ? 0 : used
         HStack(spacing: 5) {
             Text(label)
             ZStack(alignment: .leading) {
                 Capsule().fill(.white.opacity(0.15))
-                Capsule().fill(color(used)).frame(width: 36 * min(1, used / 100))
+                Capsule().fill(color(shown)).frame(width: 36 * min(1, shown / 100))
             }
             .frame(width: 36, height: 4)
-            Text("\(Int(used.rounded()))%").monospacedDigit()
-            if !reset {
-                Text(resetStyle == .time ? window.resetsAt.formatted(date: .omitted, time: .shortened)
-                                         : window.resetsAt.formatted(.dateTime.weekday(.abbreviated)))
+            Text("\(Int(shown.rounded()))%").monospacedDigit()
+            if !isReset {
+                Text(resetStyle == .time ? resetsAt.formatted(date: .omitted, time: .shortened)
+                                         : resetsAt.formatted(.dateTime.weekday(.abbreviated)))
                     .foregroundStyle(.white.opacity(0.4))
             }
         }

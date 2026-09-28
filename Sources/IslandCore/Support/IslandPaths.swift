@@ -17,4 +17,8 @@ public enum IslandPaths {
     public static func clipboard(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
         support(home: home).appendingPathComponent("Clipboard", isDirectory: true)
     }
+
+    public static func claudeLimits(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
+        support(home: home).appendingPathComponent("claude-limits.json")
+    }
 }
