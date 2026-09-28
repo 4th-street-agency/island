@@ -1,12 +1,15 @@
+import CoreBluetooth
 import Foundation
 import IOBluetooth
 import IslandCore
 
 @MainActor
-final class AccessoryFeature: NSObject, IslandFeature {
+final class AccessoryFeature: NSObject, IslandFeature, CBCentralManagerDelegate {
     private let hub: ActivityHub
     private var notification: IOBluetoothUserNotification?
     private var startedAt = Date()
+    /// Held only while Bluetooth access is undetermined: asks for permission without ever blocking the main thread.
+    private var pendingAuthorization: CBCentralManager?
 
     init(hub: ActivityHub) {
         self.hub = hub
@@ -15,14 +18,46 @@ final class AccessoryFeature: NSObject, IslandFeature {
 
     func syncWithPrefs() {
         let enabled = Prefs.bool(.accessoriesEnabled)
-        if enabled, notification == nil {
-            startedAt = Date()
-            notification = IOBluetoothDevice.register(forConnectNotifications: self,
-                                                      selector: #selector(deviceConnected(_:device:)))
-        } else if !enabled, let notification {
-            notification.unregister()
-            self.notification = nil
+        guard enabled else {
+            if let notification {
+                notification.unregister()
+                self.notification = nil
+            }
+            pendingAuthorization = nil
+            return
         }
+        guard notification == nil, pendingAuthorization == nil else { return }
+        switch CBManager.authorization {
+        case .allowedAlways:
+            registerForConnectNotifications()
+        case .notDetermined:
+            // Calling IOBluetoothDevice.register(forConnectNotifications:) while access is undetermined
+            // shows a synchronous system alert that blocks the main thread until answered. Asking through
+            // CBCentralManager instead is asynchronous: it never blocks, and the answer arrives in the
+            // delegate callback below.
+            pendingAuthorization = CBCentralManager(delegate: self, queue: nil,
+                                                    options: [CBCentralManagerOptionShowPowerAlertKey: false])
+        case .denied, .restricted:
+            break
+        @unknown default:
+            break
+        }
+    }
+
+    nonisolated func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        MainActor.assumeIsolated {
+            guard pendingAuthorization != nil else { return }
+            guard Prefs.bool(.accessoriesEnabled), CBManager.authorization == .allowedAlways else { return }
+            pendingAuthorization = nil
+            registerForConnectNotifications()
+        }
+    }
+
+    private func registerForConnectNotifications() {
+        // Registering replays every device already connected; resetting startedAt keeps that replay silent.
+        startedAt = Date()
+        notification = IOBluetoothDevice.register(forConnectNotifications: self,
+                                                  selector: #selector(deviceConnected(_:device:)))
     }
 
     @objc private func deviceConnected(_ note: IOBluetoothUserNotification, device: IOBluetoothDevice) {
