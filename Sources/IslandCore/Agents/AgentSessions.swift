@@ -1,7 +1,7 @@
 import Foundation
 
 public struct AgentSession: Identifiable, Equatable, Sendable {
-    public enum Source: String, Sendable { case claude, codex }
+    public enum Source: String, Sendable { case claude, codex, cursor }
 
     public enum State: Equatable, Sendable {
         case working
@@ -38,9 +38,16 @@ public struct AgentSession: Identifiable, Equatable, Sendable {
     public var entrypoint: String?
     /// True when a live session file backs this session (it disappears with the file).
     public var fromFile: Bool
+    /// Set when a Cursor `before...Execution` event has no matching `after...` yet; cleared once one
+    /// arrives. `promotePendingCursor` turns a stale one into a waiting alert.
+    public var pendingSince: Date?
+    /// Extra detail for a state that does not otherwise carry one, for example Cursor's "Stopped with
+    /// an error" on a finished session.
+    public var message: String?
 
     public init(id: String, source: Source, title: String, state: State, updatedAt: Date,
-                ownerBundleID: String? = nil, ownerPID: Int32? = nil, entrypoint: String? = nil, fromFile: Bool = false) {
+                ownerBundleID: String? = nil, ownerPID: Int32? = nil, entrypoint: String? = nil, fromFile: Bool = false,
+                pendingSince: Date? = nil, message: String? = nil) {
         self.id = id
         self.source = source
         self.title = title
@@ -50,6 +57,8 @@ public struct AgentSession: Identifiable, Equatable, Sendable {
         self.ownerPID = ownerPID
         self.entrypoint = entrypoint
         self.fromFile = fromFile
+        self.pendingSince = pendingSince
+        self.message = message
     }
 }
 
@@ -102,6 +111,10 @@ public struct AgentSessionStore: Sendable {
     public init() {}
 
     public mutating func apply(_ line: AgentHookLine) {
+        if line.event.hasPrefix("cursor.") {
+            applyCursor(line)
+            return
+        }
         let state: AgentSession.State
         switch line.event {
         case "Notification": state = .waiting(line.message ?? "Needs your input")
@@ -123,6 +136,62 @@ public struct AgentSessionStore: Sendable {
             session.updatedAt = line.time
         }
         sessions[line.session] = session
+    }
+
+    /// Cursor has no "waiting on your approval" event: `cursor.pending` just records when a
+    /// `before...Execution` fired, and `promotePendingCursor` later infers the wait from silence.
+    private mutating func applyCursor(_ line: AgentHookLine) {
+        if line.event == "cursor.sessionEnd" {
+            sessions[line.session] = nil
+            return
+        }
+        var session = sessions[line.session] ?? AgentSession(
+            id: line.session, source: .cursor, title: AgentTitle.project(fromCWD: line.cwd, fallback: "Cursor"),
+            state: .idle, updatedAt: line.time)
+        if let app = line.app { session.ownerBundleID = app }
+        guard line.time >= session.updatedAt else {
+            sessions[line.session] = session
+            return
+        }
+        session.updatedAt = line.time
+        switch line.event {
+        case "cursor.sessionStart":
+            session.state = .idle
+            session.pendingSince = nil
+        case "cursor.prompt", "cursor.ran":
+            session.state = .working
+            session.pendingSince = nil
+        case "cursor.pending":
+            session.state = .working
+            session.pendingSince = line.time
+        case "cursor.stop":
+            session.pendingSince = nil
+            switch line.message {
+            case "aborted":
+                session.state = .idle
+                session.message = nil
+            case "error":
+                session.state = .finished
+                session.message = "Stopped with an error"
+            default:
+                session.state = .finished
+                session.message = nil
+            }
+        default:
+            break
+        }
+        sessions[line.session] = session
+    }
+
+    /// A cursor session whose `before...Execution` has had no matching `after...` for `seconds`
+    /// probably needs Isaac; a later `cursor.ran` line clears it back to working (see `applyCursor`).
+    public mutating func promotePendingCursor(now: Date, after seconds: TimeInterval = 4) {
+        for id in sessions.keys {
+            guard let session = sessions[id], session.source == .cursor,
+                  let pendingSince = session.pendingSince, !session.state.isWaiting,
+                  now.timeIntervalSince(pendingSince) >= seconds else { continue }
+            sessions[id]?.state = .waiting("Cursor may need you")
+        }
     }
 
     /// `files` must already be filtered to live processes.

@@ -15,6 +15,7 @@ enum PrefKey: String {
     case calendarLeadMinutes = "calendar.leadMinutes"
     case claudeEnabled = "agents.claude"
     case codexEnabled = "agents.codex"
+    case cursorEnabled = "agents.cursor"
     case screenshotsToTray = "tray.screenshots"
     case downloadsEnabled = "tray.downloads"
     case dropWhileDragging = "tray.dropWhileDragging"
@@ -35,7 +36,7 @@ enum Prefs {
             .hideFromScreenCapture: false, .contrastOutline: false, .glassPanel: false, .welcome: true,
             .mediaEnabled: true, .mediaPeekOnChange: true,
             .calendarEnabled: true, .calendarLeadMinutes: 5,
-            .claudeEnabled: true, .codexEnabled: true,
+            .claudeEnabled: true, .codexEnabled: true, .cursorEnabled: true,
             .screenshotsToTray: true, .downloadsEnabled: true, .dropWhileDragging: true,
             .clipboardEnabled: true, .clipboardRetentionDays: 30, .clipboardIgnoredApps: "",
             .hudEnabled: false, .hudHideSystem: false,

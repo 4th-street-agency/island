@@ -1,5 +1,10 @@
 import AppKit
 
+if CommandLine.arguments.contains("--hook-cursor") {
+    CursorHookEntry.run()
+    exit(0)
+}
+
 if CommandLine.arguments.contains("--hook") {
     HookEntry.run()
     exit(0)

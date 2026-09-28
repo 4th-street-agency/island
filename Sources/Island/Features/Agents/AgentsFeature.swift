@@ -7,12 +7,14 @@ final class AgentsFeature: ObservableObject, IslandFeature {
     @Published private(set) var claudeToday = TokenTally()
     @Published private(set) var codexLimits: CodexRateLimits?
     @Published private(set) var hookInstalled = false
+    @Published private(set) var cursorHookInstalled = false
     @Published private(set) var lastError: String?
     @Published private(set) var claudeLimits: ClaudeRateLimits?
     @Published private(set) var statusLineState: ClaudeStatusLineInstaller.State = .notInstalled
     var onWorkingChange: ((Bool) -> Void)?
 
     static let settingsURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/settings.json")
+    static let cursorHooksURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".cursor/hooks.json")
 
     private let hub: ActivityHub
     private var store = AgentSessionStore()
@@ -32,7 +34,7 @@ final class AgentsFeature: ObservableObject, IslandFeature {
     }
 
     func syncWithPrefs() {
-        let enabled = Prefs.bool(.claudeEnabled) || Prefs.bool(.codexEnabled)
+        let enabled = Prefs.bool(.claudeEnabled) || Prefs.bool(.codexEnabled) || Prefs.bool(.cursorEnabled)
         if enabled, !running {
             running = true
             let inboxURL = IslandPaths.agentInbox()
@@ -67,6 +69,9 @@ final class AgentsFeature: ObservableObject, IslandFeature {
             .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
         hookInstalled = ClaudeHookInstaller.isInstalled(settings)
         statusLineState = ClaudeStatusLineInstaller.state(of: settings)
+        let cursorSettings = (try? Data(contentsOf: Self.cursorHooksURL))
+            .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+        cursorHookInstalled = CursorHooksInstaller.isInstalled(cursorSettings)
     }
 
     /// One settings write, one backup: the approval hooks plus the status line that reports plan limits.
@@ -91,6 +96,28 @@ final class AgentsFeature: ObservableObject, IslandFeature {
             lastError = nil
         } catch {
             lastError = "Couldn't update ~/.claude/settings.json. Nothing was changed."
+        }
+        refreshHookState()
+    }
+
+    // MARK: Cursor hooks
+
+    func connectCursor() {
+        let executable = Bundle.main.executableURL?.path ?? "/Applications/Island.app/Contents/MacOS/Island"
+        changeCursorHooks { CursorHooksInstaller.installing(into: $0, command: CursorHooksInstaller.command(executable: executable)) }
+    }
+
+    func disconnectCursor() {
+        changeCursorHooks { CursorHooksInstaller.removing(from: $0) }
+    }
+
+    private func changeCursorHooks(_ transform: ([String: Any]) -> [String: Any]) {
+        let stamp = String(Int(Date().timeIntervalSince1970))
+        do {
+            try CursorHooksInstaller.update(fileAt: Self.cursorHooksURL, backupSuffix: stamp, transform)
+            lastError = nil
+        } catch {
+            lastError = "Couldn't update ~/.cursor/hooks.json. Nothing was changed."
         }
         refreshHookState()
     }
@@ -136,12 +163,19 @@ final class AgentsFeature: ObservableObject, IslandFeature {
     }
 
     private func scan(now: Date, includeCodex: Bool) {
+        // The inbox carries both Claude Code and Cursor lines (`--hook` and `--hook-cursor` share it),
+        // so it must always be drained; only which lines get applied depends on each source's toggle.
+        for line in inbox?.readNew() ?? [] {
+            let isCursor = line.event.hasPrefix("cursor.")
+            guard Prefs.bool(isCursor ? .cursorEnabled : .claudeEnabled) else { continue }
+            store.apply(line)
+        }
         if Prefs.bool(.claudeEnabled) {
-            for line in inbox?.readNew() ?? [] { store.apply(line) }
             store.sync(claudeFiles: ClaudeSessionScanner.scan())
         } else {
             store.sync(claudeFiles: [])
         }
+        store.promotePendingCursor(now: now)
         guard includeCodex else {
             store.prune(now: now)
             publish(now: now)
@@ -221,7 +255,7 @@ final class AgentsFeature: ObservableObject, IslandFeature {
                 hub.send(.upsert(LiveActivity(
                     id: "agentDone.\(session.id)", kind: .agentDone, presentation: .peek, startedAt: now,
                     expiresAt: now.addingTimeInterval(4), title: "\(session.title) is done",
-                    subtitle: session.source == .claude ? "Claude Code" : "Codex",
+                    subtitle: sourceLabel(session.source),
                     symbol: "checkmark.circle.fill", tintHex: "#34C759")))
             }
         }
@@ -230,5 +264,13 @@ final class AgentsFeature: ObservableObject, IslandFeature {
             hub.send(.remove(id: "agentPeek.\(id)"))
         }
         previous = Dictionary(uniqueKeysWithValues: sorted.map { ($0.id, $0.state) })
+    }
+
+    private func sourceLabel(_ source: AgentSession.Source) -> String {
+        switch source {
+        case .claude: return "Claude Code"
+        case .codex: return "Codex"
+        case .cursor: return "Cursor"
+        }
     }
 }

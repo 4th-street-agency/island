@@ -9,9 +9,10 @@ struct AgentsPage: View {
             if agents.sessions.isEmpty {
                 EmptyPanelState(
                     symbol: "sparkles", title: "No agents running",
-                    detail: agents.hookInstalled ? "Start Claude Code or Codex and sessions show up here."
-                                                 : "Connect Claude Code to hear the moment a session needs you.",
-                    action: agents.hookInstalled ? nil : ("Connect Claude Code", { agents.connectClaude() }))
+                    detail: agents.hookInstalled || agents.cursorHookInstalled
+                        ? "Start Claude Code, Codex or Cursor and sessions show up here."
+                        : "Connect Claude Code or Cursor to hear the moment a session needs you.")
+                connectButtons
             } else {
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(spacing: 4) {
@@ -20,15 +21,27 @@ struct AgentsPage: View {
                         }
                     }
                 }
-                if !agents.hookInstalled {
-                    Button("Connect Claude Code for approval alerts") { agents.connectClaude() }
-                        .buttonStyle(IslandButtonStyle())
-                }
+                connectButtons
             }
             if let error = agents.lastError {
                 Text(error).font(.system(size: 10)).foregroundStyle(.orange)
             }
             UsageFooter(claudeToday: agents.claudeToday, claude: agents.claudeLimits, codex: agents.codexLimits)
+        }
+    }
+
+    /// One compact line of buttons, at most one per hook that is not yet connected.
+    @ViewBuilder
+    private var connectButtons: some View {
+        if !agents.hookInstalled || !agents.cursorHookInstalled {
+            HStack(spacing: 8) {
+                if !agents.hookInstalled {
+                    Button("Connect Claude Code") { agents.connectClaude() }.buttonStyle(IslandButtonStyle())
+                }
+                if !agents.cursorHookInstalled {
+                    Button("Connect Cursor") { agents.connectCursor() }.buttonStyle(IslandButtonStyle())
+                }
+            }
         }
     }
 }
@@ -48,7 +61,7 @@ struct AgentRow: View {
                         .font(.system(size: 11)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
                 }
                 Spacer(minLength: 8)
-                Text(session.source == .claude ? "Claude" : "Codex")
+                Text(badge)
                     .font(.system(size: 10, weight: .semibold)).foregroundStyle(.white.opacity(0.55))
                     .padding(.horizontal, 6).padding(.vertical, 2)
                     .background(Capsule().fill(.white.opacity(0.08)))
@@ -72,7 +85,15 @@ struct AgentRow: View {
         case .working: return "Working"
         case .waiting(let message): return message
         case .idle: return "Idle"
-        case .finished: return "Done"
+        case .finished: return session.message ?? "Done"
+        }
+    }
+
+    private var badge: String {
+        switch session.source {
+        case .claude: return "Claude"
+        case .codex: return "Codex"
+        case .cursor: return "Cursor"
         }
     }
 }
