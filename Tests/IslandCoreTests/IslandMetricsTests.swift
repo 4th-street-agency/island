@@ -64,6 +64,15 @@ import Testing
         }
     }
 
+    @Test func panelHeaderIsTheTopStripOfTheExpandedPanel() {
+        let frame = studio.frameInCanvas(for: .expanded)
+        #expect(studio.isInPanelHeader(CGPoint(x: frame.midX, y: frame.minY + 1)))
+        #expect(studio.isInPanelHeader(CGPoint(x: frame.minX + 1, y: frame.minY + IslandMetrics.panelHeaderHeight - 1)))
+        #expect(!studio.isInPanelHeader(CGPoint(x: frame.midX, y: frame.minY + IslandMetrics.panelHeaderHeight + 1)))
+        #expect(!studio.isInPanelHeader(CGPoint(x: frame.minX - 1, y: frame.minY + 1)))
+        #expect(!studio.isInPanelHeader(CGPoint(x: frame.midX, y: frame.maxY - 1)))
+    }
+
     @Test func autoHiddenMenuBarStillGetsAUsableCapsule() {
         #expect(IslandMetrics(menuBarHeight: 0).capsuleHeight == 20)
     }

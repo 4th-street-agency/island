@@ -81,6 +81,16 @@ public struct IslandMetrics: Equatable, Sendable {
                      : IslandCorners(top: topWhenFloating, bottom: bottom)
     }
 
+    /// The expanded panel's header strip (tab icons and header controls), measured from the panel's top edge.
+    public static let panelHeaderHeight: CGFloat = 36
+
+    /// True when a canvas point (top-left origin) lies in the expanded panel's header strip. A swipe up that
+    /// starts there closes the panel even over a tab whose content scrolls.
+    public func isInPanelHeader(_ point: CGPoint) -> Bool {
+        let frame = frameInCanvas(for: .expanded)
+        return CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: Self.panelHeaderHeight).contains(point)
+    }
+
     /// Where the island sits inside the canvas, in SwiftUI (top-left origin) coordinates.
     public func frameInCanvas(for kind: IslandShapeKind) -> CGRect {
         let size = size(for: kind)

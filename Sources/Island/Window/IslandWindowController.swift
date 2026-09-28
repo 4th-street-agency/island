@@ -27,7 +27,11 @@ final class IslandWindowController {
                 guard let model, model.machine.isExpanded else { return }
                 model.send(.escape)
             })
-        scroll = ScrollGestureMonitor { [weak model] swipe in model?.handleSwipe(swipe) }
+        scroll = ScrollGestureMonitor(
+            panel: panel,
+            isExpanded: { [weak model] in model?.machine.isExpanded ?? false },
+            closeAllowed: { [weak self] event in self?.swipeUpMayClose(at: event) ?? false },
+            onSwipe: { [weak model] swipe in model?.handleSwipe(swipe) })
 
         observers.append(NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
@@ -64,6 +68,19 @@ final class IslandWindowController {
     func applyPrefs() {
         panel.sharingType = Prefs.bool(.hideFromScreenCapture) ? .none : .readOnly
         reposition()
+    }
+
+    /// A swipe up closes the open panel when it starts in the header strip, or anywhere that is not one of
+    /// the panel's scrolling lists (Clipboard, Agents, the tray's card strip), which must scroll instead.
+    private func swipeUpMayClose(at event: NSEvent) -> Bool {
+        let point = event.locationInWindow
+        if model.metrics.isInPanelHeader(CGPoint(x: point.x, y: panel.frame.height - point.y)) { return true }
+        var view = panel.contentView?.hitTest(point)
+        while let current = view {
+            if current is NSScrollView { return false }
+            view = current.superview
+        }
+        return true
     }
 
     /// The island's target shape in screen coordinates (bottom-left origin), with a small slack.
