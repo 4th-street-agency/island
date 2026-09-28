@@ -22,6 +22,7 @@ final class AppModel: ObservableObject {
     let screenshots: ScreenshotFeature
     let downloads: DownloadsFeature
     let clipboard: ClipboardFeature
+    let hud: HUDFeature
     private var arbiter = ActivityArbiter()
     private var features: [IslandFeature] = []
     private var ticker: Timer?
@@ -42,6 +43,7 @@ final class AppModel: ObservableObject {
         self.screenshots = ScreenshotFeature(hub: hub, tray: tray)
         self.downloads = DownloadsFeature(hub: hub)
         self.clipboard = ClipboardFeature(hub: hub)
+        self.hud = HUDFeature(hub: hub)
         hub.onUpdate = { [weak self] update in self?.apply(update) }
         // Features: register
         register(media)
@@ -51,6 +53,7 @@ final class AppModel: ObservableObject {
         register(screenshots)
         register(downloads)
         register(clipboard)
+        register(hud)
         agents.onWorkingChange = { [weak self] working in
             guard let self, self.agentsWorking != working else { return }
             self.agentsWorking = working

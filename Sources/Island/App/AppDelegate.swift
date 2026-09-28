@@ -22,4 +22,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
               let url = URL(string: string) else { return }
         model.handleDebugURL(url)
     }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        SystemHUDSuppressor.shared.disable()
+    }
 }

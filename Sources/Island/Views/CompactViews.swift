@@ -11,6 +11,8 @@ struct CompactActivityView: View {
         switch activity.kind {
         case .nowPlaying:
             MediaCompactView(media: model.media, height: height)
+        case .hud:
+            HUDCompactView(activity: activity, height: height)
         default:
             GenericCompactView(activity: activity, height: height)
         }
