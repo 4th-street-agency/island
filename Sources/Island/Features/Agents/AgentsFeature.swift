@@ -19,6 +19,9 @@ final class AgentsFeature: ObservableObject, IslandFeature {
     private var running = false
     private var ticks = 0
     private var codexScanInFlight = false
+    /// Bumped whenever a Codex scan's results must no longer apply (the feature stopped, or Codex was
+    /// disabled and possibly re-enabled before a stale scan or fetch that started earlier could land).
+    private var codexGeneration = 0
     private var previous: [String: AgentSession.State] = [:]
 
     init(hub: ActivityHub) {
@@ -36,16 +39,20 @@ final class AgentsFeature: ObservableObject, IslandFeature {
             refreshHookState()
             scan(now: Date(), includeCodex: true)
             refreshUsage(Date())
+            let generation = codexGeneration
             DispatchQueue.global(qos: .utility).async { [weak self] in
                 let limits = CodexScanner.latestLimits(now: Date())
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated {
-                        if let limits, self?.codexLimits == nil { self?.codexLimits = limits }
+                        guard let self, self.codexGeneration == generation, self.running, Prefs.bool(.codexEnabled) else { return }
+                        if let limits, self.codexLimits == nil { self.codexLimits = limits }
                     }
                 }
             }
         } else if !enabled, running {
             running = false
+            codexGeneration += 1
+            codexScanInFlight = false
             store = AgentSessionStore()
             publish(now: Date())
         }
@@ -139,12 +146,16 @@ final class AgentsFeature: ObservableObject, IslandFeature {
             return
         }
         codexScanInFlight = true
+        let generation = codexGeneration
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let summaries = CodexScanner.recentRollouts(within: 30 * 60, now: now).compactMap(CodexScanner.summary(of:))
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    guard let self else { return }
+                    // A stale generation means the feature stopped (or Codex was disabled, possibly re-enabled
+                    // since): codexScanInFlight was already reset there, so this scan must not touch it again.
+                    guard let self, self.codexGeneration == generation else { return }
                     self.codexScanInFlight = false
+                    guard self.running, Prefs.bool(.codexEnabled) else { return }
                     self.store.sync(codex: summaries)
                     if let newest = summaries.compactMap(\.limits).max(by: { $0.observedAt < $1.observedAt }),
                        newest.observedAt > (self.codexLimits?.observedAt ?? .distantPast) {
