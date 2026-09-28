@@ -54,6 +54,10 @@ final class AppModel: ObservableObject {
         register(downloads)
         register(clipboard)
         register(hud)
+        tray.collapseIsland = { [weak self] in
+            guard let self, self.machine.isExpanded else { return }
+            self.send(.escape)
+        }
         agents.onWorkingChange = { [weak self] working in
             guard let self, self.agentsWorking != working else { return }
             self.agentsWorking = working
@@ -133,7 +137,7 @@ final class AppModel: ObservableObject {
         arbiter.prune(now: now)
         let newPrimary = arbiter.primary(now: now)
         let newKind = machine.shapeKind(primary: newPrimary)
-        let newKey = Self.contentKey(kind: newKind, primary: newPrimary, dragging: machine.isDragging)
+        let newKey = Self.contentKey(kind: newKind, primary: newPrimary)
         if newKind != shapeKind || newKey != contentKey {
             let spring = newKind != shapeKind ? IslandMotion.spring(from: shapeKind, to: newKind) : IslandMotion.contentIn
             withAnimation(spring.animation) {
@@ -147,11 +151,11 @@ final class AppModel: ObservableObject {
         updateScale()
     }
 
-    static func contentKey(kind: IslandShapeKind, primary: LiveActivity?, dragging: Bool) -> String {
+    static func contentKey(kind: IslandShapeKind, primary: LiveActivity?) -> String {
         switch kind {
         case .idle: return "idle"
         case .expanded: return "expanded"
-        case .peek where dragging: return "drop"
+        case .dropZone: return "drop"
         default: return "\(kind.rawValue):\(primary?.id ?? "none")"
         }
     }

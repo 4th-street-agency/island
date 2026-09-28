@@ -2,7 +2,7 @@ import CoreGraphics
 
 /// The shapes the island can take. Views never hard-code sizes; they ask `IslandMetrics`.
 public enum IslandShapeKind: String, Equatable, Sendable, CaseIterable {
-    case idle, compact, compactWide, peek, expanded
+    case idle, compact, compactWide, peek, expanded, dropZone
 }
 
 public struct IslandCorners: Equatable, Sendable {
@@ -48,6 +48,7 @@ public struct IslandMetrics: Equatable, Sendable {
         case .compactWide: return CGSize(width: max(220, notchWidth + 140), height: height)
         case .peek: return CGSize(width: max(240, notchWidth + 120), height: (height * 1.8).rounded())
         case .expanded: return CGSize(width: 420, height: 224)
+        case .dropZone: return CGSize(width: max(360, notchWidth + 176), height: (height * 3.6).rounded())
         }
     }
 
@@ -61,6 +62,8 @@ public struct IslandMetrics: Equatable, Sendable {
             return IslandCorners(top: notch == nil ? 12 : flushTop, bottom: 18)
         case .expanded:
             return IslandCorners(top: notch == nil ? 22 : flushTop, bottom: 32)
+        case .dropZone:
+            return IslandCorners(top: notch == nil ? 16 : flushTop, bottom: 24)
         }
     }
 

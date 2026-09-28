@@ -33,5 +33,8 @@ import Testing
         #expect(IslandMotion.spring(from: .peek, to: .expanded) == IslandMotion.expand)
         #expect(IslandMotion.spring(from: .expanded, to: .idle) == IslandMotion.collapse)
         #expect(IslandMotion.spring(from: .compact, to: .compactWide) == IslandMotion.grow)
+        #expect(IslandMotion.spring(from: .idle, to: .dropZone) == IslandMotion.peekOpen)
+        #expect(IslandMotion.spring(from: .dropZone, to: .idle) == IslandMotion.peekClose)
+        #expect(IslandMotion.spring(from: .dropZone, to: .expanded) == IslandMotion.expand)
     }
 }

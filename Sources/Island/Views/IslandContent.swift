@@ -11,9 +11,7 @@ struct IslandContent: View {
             case .expanded:
                 ExpandedPanel(model: model)
             case .peek:
-                if model.machine.isDragging {
-                    DropHintView()
-                } else if let activity = model.primary {
+                if let activity = model.primary {
                     PeekView(activity: activity, model: model)
                 }
             case .compact, .compactWide:
@@ -22,6 +20,8 @@ struct IslandContent: View {
                 }
             case .idle:
                 IdleView(model: model)
+            case .dropZone:
+                DropZoneView(model: model)
             }
         }
         .frame(width: size.width, height: size.height, alignment: .top)
@@ -41,19 +41,5 @@ struct IdleView: View {
             }
         }
         .frame(maxHeight: .infinity)
-    }
-}
-
-struct DropHintView: View {
-    var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "tray.and.arrow.down.fill")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(.white)
-            Text("Drop to keep it in the tray")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.white)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

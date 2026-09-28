@@ -32,6 +32,12 @@ struct IslandRootView: View {
                     }
                 }
                 .frame(width: size.width, height: size.height)
+                // Fallback drop target (saves to the tray), sized to the island's shape. SwiftUI backs each
+                // `.onDrop` with an AppKit view of the modified view's frame, stacked in z-order, so drops over
+                // plain content land here and the drop tiles drawn above (DropTargets.swift) win where they sit.
+                .onDrop(of: [.fileURL, .url, .image, .utf8PlainText], isTargeted: nil) { providers in
+                    model.tray.accept(providers)
+                }
                 ZStack(alignment: .top) {
                     Color.clear
                     IslandContent(model: model)
@@ -41,9 +47,6 @@ struct IslandRootView: View {
             }
             .frame(width: IslandMetrics.canvas.width, height: layerHeight, alignment: .top)
             .contentShape(cutout)
-            .onDrop(of: [.fileURL, .url, .image, .utf8PlainText], isTargeted: nil) { providers in
-                model.tray.accept(providers)
-            }
             .gesture(pressGesture, including: model.shapeKind == .expanded ? .subviews : .all)
             .scaleEffect(model.interactionScale, anchor: .top)
             .padding(.top, model.metrics.topInset)

@@ -23,6 +23,11 @@ import Testing
         #expect(studio.corners(for: .expanded) == IslandCorners(top: 22, bottom: 32))
     }
 
+    @Test func dropZoneIsTwoTargetsWide() {
+        #expect(studio.size(for: .dropZone) == CGSize(width: 360, height: 88))
+        #expect(studio.corners(for: .dropZone) == IslandCorners(top: 16, bottom: 24))
+    }
+
     @Test func notchedScreenWrapsTheNotch() {
         let macBook = IslandMetrics(menuBarHeight: 38, notch: CGSize(width: 185, height: 32))
         #expect(macBook.topInset == 0)

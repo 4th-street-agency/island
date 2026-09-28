@@ -26,22 +26,31 @@ final class ThumbnailCache: ObservableObject {
     }
 }
 
+/// Two halves: an AirDrop drop target on the left, the tray itself on the right. Dragging a card onto the
+/// AirDrop half sends it.
 struct TrayPage: View {
     @ObservedObject var tray: TrayFeature
     @ObservedObject var downloads: DownloadsFeature
 
     var body: some View {
-        if tray.items.isEmpty && downloads.active.isEmpty {
-            EmptyPanelState(symbol: "tray", title: "The tray is empty",
-                            detail: "Drag files, images or links onto the island to keep them here.")
-        } else {
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(downloads.active.prefix(2)) { progress in
-                    DownloadRow(progress: progress)
+        HStack(spacing: 10) {
+            AirDropDropTarget(tray: tray, compact: false)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            Group {
+                if tray.items.isEmpty && downloads.active.isEmpty {
+                    EmptyPanelState(symbol: "tray", title: "The tray is empty",
+                                    detail: "Drag files, images or links here to keep them.")
+                } else {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(downloads.active.prefix(2)) { progress in
+                            DownloadRow(progress: progress)
+                        }
+                        if !tray.items.isEmpty { TrayCardStrip(tray: tray) }
+                        Spacer(minLength: 0)
+                    }
                 }
-                if !tray.items.isEmpty { TrayCardStrip(tray: tray) }
-                Spacer(minLength: 0)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 }

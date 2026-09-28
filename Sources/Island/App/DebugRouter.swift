@@ -9,19 +9,19 @@ extension AppModel {
         guard url.scheme == "island", url.host == "debug",
               let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return }
         let query = Dictionary(items.map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { $1 })
-        if let demo = query["demo"] { runDemo(demo) }
+        // Demos that change the drag state return that input, so it joins the batch below.
+        var inputs: [IslandInput] = query["demo"].map(runDemo) ?? []
         // Open or close first: opening reselects the primary activity's tab, so the requested tab must come after.
         // `.swipeDown` opens without the click-only shortcuts (for example jumping to a waiting agent's app).
         // All of this is sent as one batch (see AppModel.send([IslandInput])): publishing per input lets SwiftUI's
         // render land between them and commit the intermediate tab (the primary activity's) to screen for good.
-        var inputs: [IslandInput] = []
         if query["shape"] == "expanded", !machine.isExpanded { inputs.append(.swipeDown) }
         if query["shape"] == "collapsed", machine.isExpanded { inputs.append(.escape) }
         if let tab = query["tab"].flatMap(PanelTab.init(rawValue:)) { inputs.append(.selectTab(tab)) }
         send(inputs)
     }
 
-    private func runDemo(_ name: String) {
+    private func runDemo(_ name: String) -> [IslandInput] {
         let now = Date()
         let until = now.addingTimeInterval(20)
         let activity: LiveActivity?
@@ -51,12 +51,19 @@ extension AppModel {
         case "timer":
             activity = LiveActivity(id: "demo.timer", kind: .timer, presentation: .compact, startedAt: now,
                                     expiresAt: until, subtitle: "4:59", symbol: "timer", tintHex: "#FF9F0A")
+        case "dropzone":
+            // As if something were being dragged toward the island, for 20 s.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in
+                MainActor.assumeIsolated { self?.send(.dragEnded) }
+            }
+            return [.dragStarted]
         case "clear":
             for id in Self.demoIDs { hub.send(.remove(id: id)) }
-            activity = nil
+            return [.dragEnded]
         default:
             activity = nil
         }
         if let activity { hub.send(.upsert(activity)) }
+        return []
     }
 }

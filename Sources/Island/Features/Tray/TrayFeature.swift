@@ -18,37 +18,37 @@ final class TrayFeature: ObservableObject, IslandFeature {
     /// The tray is always available; dropping while dragging is gated by `DragWatcher`.
     func syncWithPrefs() {}
 
+    /// Called before the AirDrop picker opens, so the open panel gets out of its way.
+    var collapseIsland: (() -> Void)?
+
+    /// Saves dropped files, links, images and text to the tray.
     func accept(_ providers: [NSItemProvider]) -> Bool {
-        var accepted = false
-        for provider in providers {
-            if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
-                accepted = true
-                _ = provider.loadObject(ofClass: URL.self) { url, _ in
-                    guard let url else { return }
-                    DispatchQueue.main.async { MainActor.assumeIsolated { self.addFile(url) } }
-                }
-            } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
-                accepted = true
-                _ = provider.loadObject(ofClass: URL.self) { url, _ in
-                    guard let url else { return }
-                    DispatchQueue.main.async { MainActor.assumeIsolated { self.addLink(url) } }
-                }
-            } else if provider.canLoadObject(ofClass: NSImage.self) {
-                accepted = true
-                _ = provider.loadObject(ofClass: NSImage.self) { object, _ in
-                    guard let image = object as? NSImage, let tiff = image.tiffRepresentation,
-                          let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { return }
-                    DispatchQueue.main.async { MainActor.assumeIsolated { self.addImageData(png) } }
-                }
-            } else if provider.canLoadObject(ofClass: String.self) {
-                accepted = true
-                _ = provider.loadObject(ofClass: String.self) { text, _ in
-                    guard let text else { return }
-                    DispatchQueue.main.async { MainActor.assumeIsolated { self.addText(text) } }
-                }
+        DroppedItem.load(providers) { items in
+            MainActor.assumeIsolated {
+                for item in items { self.add(item) }
             }
         }
-        return accepted
+    }
+
+    /// Opens the AirDrop picker with whatever was dropped.
+    func airDrop(_ providers: [NSItemProvider]) -> Bool {
+        DroppedItem.load(providers) { items in
+            MainActor.assumeIsolated {
+                if items.isEmpty { self.reportAirDropFailure() } else { self.sendViaAirDrop(items.map(\.shareable)) }
+            }
+        }
+    }
+
+    private func add(_ item: DroppedItem) {
+        switch item {
+        case .file(let url): addFile(url)
+        case .link(let url): addLink(url)
+        case .image(let image):
+            guard let tiff = image.tiffRepresentation,
+                  let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { return }
+            addImageData(png)
+        case .text(let text): addText(text)
+        }
     }
 
     func addFile(_ url: URL) {
@@ -112,7 +112,17 @@ final class TrayFeature: ObservableObject, IslandFeature {
     }
 
     func airDrop(_ item: TrayItem) {
-        NSSharingService(named: .sendViaAirDrop)?.perform(withItems: [shareable(item)])
+        sendViaAirDrop([shareable(item)])
+    }
+
+    private func sendViaAirDrop(_ items: [Any]) {
+        guard let service = NSSharingService(named: .sendViaAirDrop), service.canPerform(withItems: items) else {
+            reportAirDropFailure()
+            return
+        }
+        collapseIsland?()
+        NSApp.activate()
+        service.perform(withItems: items)
     }
 
     func copy(_ item: TrayItem) {
@@ -158,9 +168,82 @@ final class TrayFeature: ObservableObject, IslandFeature {
 
     private func reportSaveFailure(name: String, error: Error) {
         NSLog("Island tray save failed: %{public}@", String(describing: error))
+        showFailure(title: "Couldn't save to the tray", subtitle: name)
+    }
+
+    private func reportAirDropFailure() {
+        showFailure(title: "Couldn't AirDrop that", subtitle: nil)
+    }
+
+    private func showFailure(title: String, subtitle: String?) {
         let now = Date()
         hub.send(.upsert(LiveActivity(id: "tray.failed", kind: .notice, presentation: .peek, startedAt: now,
-                                      expiresAt: now.addingTimeInterval(2.5), title: "Couldn't save to the tray",
-                                      subtitle: name, symbol: "exclamationmark.triangle.fill", tintHex: "#FF9F0A")))
+                                      expiresAt: now.addingTimeInterval(2.5), title: title,
+                                      subtitle: subtitle, symbol: "exclamationmark.triangle.fill", tintHex: "#FF9F0A")))
+    }
+}
+
+/// One dropped thing, loaded from its item provider.
+enum DroppedItem: @unchecked Sendable {
+    case file(URL), link(URL), image(NSImage), text(String)
+
+    /// What `NSSharingService` is handed for this item.
+    var shareable: Any {
+        switch self {
+        case .file(let url), .link(let url): return url
+        case .image(let image): return image
+        case .text(let text): return text
+        }
+    }
+
+    /// Recognizes each provider as a file, a web link, an image or text (checked in that order) and loads it.
+    /// `completion` runs once on the main queue with everything that loaded, in drop order. Returns whether at
+    /// least one provider was recognized.
+    static func load(_ providers: [NSItemProvider], completion: @escaping @Sendable ([DroppedItem]) -> Void) -> Bool {
+        let group = DispatchGroup()
+        let loaded = LoadedItems()
+        var recognized = false
+        for (index, provider) in providers.enumerated() {
+            let finish: @Sendable (DroppedItem?) -> Void = { item in
+                if let item { loaded.set(item, at: index) }
+                group.leave()
+            }
+            if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                group.enter()
+                _ = provider.loadObject(ofClass: URL.self) { url, _ in finish(url.map(DroppedItem.file)) }
+            } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
+                group.enter()
+                _ = provider.loadObject(ofClass: URL.self) { url, _ in finish(url.map(DroppedItem.link)) }
+            } else if provider.canLoadObject(ofClass: NSImage.self) {
+                group.enter()
+                _ = provider.loadObject(ofClass: NSImage.self) { object, _ in finish((object as? NSImage).map(DroppedItem.image)) }
+            } else if provider.canLoadObject(ofClass: String.self) {
+                group.enter()
+                _ = provider.loadObject(ofClass: String.self) { text, _ in finish(text.map(DroppedItem.text)) }
+            } else {
+                continue
+            }
+            recognized = true
+        }
+        group.notify(queue: .main) { completion(loaded.inOrder) }
+        return recognized
+    }
+}
+
+/// Collects items as their providers finish loading, from whichever queue each one calls back on.
+private final class LoadedItems: @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [Int: DroppedItem] = [:]
+
+    func set(_ item: DroppedItem, at index: Int) {
+        lock.lock()
+        items[index] = item
+        lock.unlock()
+    }
+
+    var inOrder: [DroppedItem] {
+        lock.lock()
+        defer { lock.unlock() }
+        return items.keys.sorted().compactMap { items[$0] }
     }
 }

@@ -56,14 +56,22 @@ import Testing
         #expect(!machine.isExpanded)
     }
 
-    @Test func draggingShowsTheDropPeekAndSurvivesPointerExit() {
+    @Test func draggingShowsTheDropZoneAndSurvivesPointerExit() {
         var machine = IslandStateMachine()
         machine.handle(.dragStarted, primary: nil)
-        #expect(machine.shapeKind(primary: nil) == .peek)
+        #expect(machine.shapeKind(primary: nil) == .dropZone)
         machine.handle(.pointerExited, primary: nil)
         #expect(machine.isDragging)
         machine.handle(.dragEnded, primary: nil)
         #expect(machine.shapeKind(primary: nil) == .idle)
+    }
+
+    @Test func draggingWhileExpandedKeepsThePanelOpen() {
+        var machine = IslandStateMachine()
+        machine.handle(.click, primary: nil)
+        machine.handle(.dragStarted, primary: nil)
+        #expect(machine.isExpanded)
+        #expect(machine.shapeKind(primary: nil) == .expanded)
     }
 
     @Test func collapsedShapeFollowsThePrimaryActivity() {

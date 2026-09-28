@@ -43,7 +43,7 @@ public struct IslandStateMachine: Equatable, Sendable {
 
     public func shapeKind(primary: LiveActivity?) -> IslandShapeKind {
         if isExpanded { return .expanded }
-        if isDragging { return .peek }
+        if isDragging { return .dropZone }
         return primary?.shapeKind ?? .idle
     }
 

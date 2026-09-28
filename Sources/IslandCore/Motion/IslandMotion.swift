@@ -27,6 +27,8 @@ public enum IslandMotion {
         switch (old, new) {
         case (_, .expanded): return expand
         case (.expanded, _): return collapse
+        case (_, .dropZone): return peekOpen
+        case (.dropZone, _): return peekClose
         case (_, .peek): return peekOpen
         case (.peek, _): return peekClose
         case (_, .idle): return shrink
