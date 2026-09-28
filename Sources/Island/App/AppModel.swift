@@ -19,6 +19,8 @@ final class AppModel: ObservableObject {
     let calendar: CalendarFeature
     let agents: AgentsFeature
     let tray: TrayFeature
+    let screenshots: ScreenshotFeature
+    let downloads: DownloadsFeature
     private var arbiter = ActivityArbiter()
     private var features: [IslandFeature] = []
     private var ticker: Timer?
@@ -34,13 +36,18 @@ final class AppModel: ObservableObject {
         self.media = MediaFeature(hub: hub)
         self.calendar = CalendarFeature(hub: hub)
         self.agents = AgentsFeature(hub: hub)
-        self.tray = TrayFeature(hub: hub)
+        let tray = TrayFeature(hub: hub)
+        self.tray = tray
+        self.screenshots = ScreenshotFeature(hub: hub, tray: tray)
+        self.downloads = DownloadsFeature(hub: hub)
         hub.onUpdate = { [weak self] update in self?.apply(update) }
         // Features: register
         register(media)
         register(calendar)
         register(agents)
         register(tray)
+        register(screenshots)
+        register(downloads)
         agents.onWorkingChange = { [weak self] working in
             guard let self, self.agentsWorking != working else { return }
             self.agentsWorking = working

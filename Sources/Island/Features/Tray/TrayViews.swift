@@ -28,14 +28,46 @@ final class ThumbnailCache: ObservableObject {
 
 struct TrayPage: View {
     @ObservedObject var tray: TrayFeature
+    @ObservedObject var downloads: DownloadsFeature
 
     var body: some View {
-        if tray.items.isEmpty {
+        if tray.items.isEmpty && downloads.active.isEmpty {
             EmptyPanelState(symbol: "tray", title: "The tray is empty",
                             detail: "Drag files, images or links onto the island to keep them here.")
         } else {
-            TrayCardStrip(tray: tray)
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(downloads.active.prefix(2)) { progress in
+                    DownloadRow(progress: progress)
+                }
+                if !tray.items.isEmpty { TrayCardStrip(tray: tray) }
+                Spacer(minLength: 0)
+            }
         }
+    }
+}
+
+struct DownloadRow: View {
+    let progress: DownloadProgress
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ProgressRing(progress: progress.fraction ?? 0.08, tint: Color(hex: "#64D2FF") ?? .blue)
+                .frame(width: 18, height: 18)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(progress.name).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
+                Text(detail).font(.system(size: 10).monospacedDigit()).foregroundStyle(.white.opacity(0.55))
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.06)))
+    }
+
+    private var detail: String {
+        let received = ByteText.size(progress.received)
+        let of = progress.total.map { " of \(ByteText.size($0))" } ?? ""
+        return "\(received)\(of) · \(ByteText.rate(progress.bytesPerSecond))"
     }
 }
 
