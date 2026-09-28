@@ -110,8 +110,9 @@ final class AgentsFeature: ObservableObject, IslandFeature {
     }
 
     func focus(activityID: String) -> Bool {
-        guard activityID.hasPrefix("agent."),
-              let session = sessions.first(where: { "agent.\($0.id)" == activityID }) else { return false }
+        guard let session = sessions.first(where: {
+            activityID == "agent.\($0.id)" || activityID == "agentPeek.\($0.id)"
+        }) else { return false }
         return focus(session)
     }
 
@@ -201,11 +202,19 @@ final class AgentsFeature: ObservableObject, IslandFeature {
 
         var waitingIDs = Set<String>()
         for session in sorted {
-            if session.state.isWaiting {
+            if case .waiting(let message) = session.state {
                 waitingIDs.insert(session.id)
+                let wasWaiting = previous[session.id]?.isWaiting ?? false
+                if !wasWaiting {
+                    hub.send(.upsert(LiveActivity(
+                        id: "agentPeek.\(session.id)", kind: .agentWaiting, presentation: .peek,
+                        startedAt: now, expiresAt: now.addingTimeInterval(4),
+                        title: "\(session.title) needs you", subtitle: message,
+                        symbol: "hand.raised.fill", tintHex: "#FF5FA2", priority: 91)))
+                }
                 hub.send(.upsert(LiveActivity(
-                    id: "agent.\(session.id)", kind: .agentWaiting, presentation: .compactWide,
-                    startedAt: session.updatedAt, title: session.title, subtitle: "Needs you",
+                    id: "agent.\(session.id)", kind: .agentWaiting, presentation: .compact,
+                    startedAt: session.updatedAt, subtitle: "Needs you",
                     symbol: "hand.raised.fill", tintHex: "#FF5FA2")))
             }
             if previous[session.id] == .working, session.state == .idle || session.state == .finished {
@@ -218,6 +227,7 @@ final class AgentsFeature: ObservableObject, IslandFeature {
         }
         for (id, state) in previous where state.isWaiting && !waitingIDs.contains(id) {
             hub.send(.remove(id: "agent.\(id)"))
+            hub.send(.remove(id: "agentPeek.\(id)"))
         }
         previous = Dictionary(uniqueKeysWithValues: sorted.map { ($0.id, $0.state) })
     }

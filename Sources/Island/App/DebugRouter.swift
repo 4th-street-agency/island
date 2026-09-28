@@ -3,7 +3,7 @@ import IslandCore
 
 /// `island://debug?...` forces states so layouts can be checked without waiting for real events.
 extension AppModel {
-    static let demoIDs = ["demo.meeting", "demo.agent", "demo.download", "demo.hud", "demo.peek", "demo.timer"]
+    static let demoIDs = ["demo.meeting", "demo.agent", "demo.agentPeek", "demo.download", "demo.hud", "demo.peek", "demo.timer"]
 
     func handleDebugURL(_ url: URL) {
         guard url.scheme == "island", url.host == "debug",
@@ -31,8 +31,12 @@ extension AppModel {
                                     expiresAt: until, title: "Design review", subtitle: "in 4 min",
                                     symbol: "video.fill", tintHex: "#FF9F0A")
         case "agent":
-            activity = LiveActivity(id: "demo.agent", kind: .agentWaiting, presentation: .compactWide, startedAt: now,
-                                    expiresAt: until, title: "Island", subtitle: "Needs you",
+            hub.send(.upsert(LiveActivity(id: "demo.agentPeek", kind: .agentWaiting, presentation: .peek, startedAt: now,
+                                          expiresAt: now.addingTimeInterval(4), title: "Island needs you",
+                                          subtitle: "Claude needs your permission to use Bash",
+                                          symbol: "hand.raised.fill", tintHex: "#FF5FA2", priority: 91)))
+            activity = LiveActivity(id: "demo.agent", kind: .agentWaiting, presentation: .compact, startedAt: now,
+                                    expiresAt: until, subtitle: "Needs you",
                                     symbol: "hand.raised.fill", tintHex: "#FF5FA2")
         case "download":
             activity = LiveActivity(id: "demo.download", kind: .download, presentation: .compact, startedAt: now,
