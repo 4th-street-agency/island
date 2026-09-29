@@ -67,7 +67,11 @@ extension AppModel {
                 MainActor.assumeIsolated { self?.send(.dragEnded) }
             }
             return [.dragStarted]
+        case "media":
+            media.showDemo()
+            activity = nil
         case "clear":
+            media.clearDemo()
             for id in Self.demoIDs { hub.send(.remove(id: id)) }
             return [.dragEnded]
         default:

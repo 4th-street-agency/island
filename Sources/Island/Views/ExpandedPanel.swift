@@ -75,6 +75,7 @@ struct HeaderAccessories: View {
     var body: some View {
         HStack(spacing: 2) {
             UtilityControls(utilities: model.utilities)
+            HeaderBattery()
             Button {
                 NotificationCenter.default.post(name: .islandOpenSettings, object: nil)
             } label: {
@@ -94,7 +95,7 @@ struct PanelPage: View {
     var body: some View {
         switch tab {
         case .media:
-            MediaPage(media: model.media)
+            MediaPage(media: model.media, utilities: model.utilities, calendar: model.calendar, stats: model.stats)
         case .calendar:
             CalendarPage(calendar: model.calendar)
         case .agents:

@@ -41,6 +41,8 @@ final class AppModel: ObservableObject {
     let accessories: AccessoryFeature
     let welcome: WelcomeFeature
     let utilities: UtilitiesFeature
+    /// CPU and memory for the Now Playing glance card; samples only while that tab is open.
+    let stats = SystemStatsSampler()
     private var arbiter = ActivityArbiter()
     private var features: [IslandFeature] = []
     private var ticker: Timer?
@@ -162,6 +164,7 @@ final class AppModel: ObservableObject {
         var next = machine
         for input in inputs { next.handle(input, primary: primary) }
         machine = next
+        stats.setActive(machine.isExpanded && machine.selectedTab == .media)
         refresh()
         if machine.isExpanded != wasExpanded {
             // A click or a swipe down (also what the menu bar item and debug URLs send) is explicit intent;

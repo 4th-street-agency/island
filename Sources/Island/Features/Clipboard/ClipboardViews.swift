@@ -52,7 +52,8 @@ struct ClipRow: View {
             }
             Text(entry.copiedAt, style: .relative)
                 .font(.system(size: 10).monospacedDigit()).foregroundStyle(.white.opacity(0.4))
-                .frame(width: 50, alignment: .trailing)
+                .lineLimit(1)
+                .frame(width: 84, alignment: .trailing)
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
@@ -75,6 +76,7 @@ struct ClipRow: View {
         case .image:
             if let image = clipboard.image(for: entry) {
                 Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
+                    .frame(width: 22, height: 22)
                     .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
             } else {
                 glyph("photo")

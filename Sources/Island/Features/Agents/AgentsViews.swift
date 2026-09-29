@@ -12,7 +12,6 @@ struct AgentsPage: View {
                     detail: agents.hookInstalled || agents.cursorHookInstalled
                         ? "Start Claude Code, Codex or Cursor and sessions show up here."
                         : "Connect Claude Code or Cursor to hear the moment a session needs you.")
-                connectButtons
             } else {
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(spacing: 4) {
@@ -21,12 +20,23 @@ struct AgentsPage: View {
                         }
                     }
                 }
-                connectButtons
             }
             if let error = agents.lastError {
                 Text(error).font(.system(size: 10)).foregroundStyle(.orange)
             }
-            UsageFooter(claudeToday: agents.claudeToday, claude: agents.claudeLimits, codex: agents.codexLimits)
+            // The connect buttons share the footer's height when they fit beside it (the panel is short), and
+            // drop onto their own line when both are showing.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .bottom, spacing: 12) {
+                    UsageFooter(claudeToday: agents.claudeToday, claude: agents.claudeLimits, codex: agents.codexLimits)
+                    Spacer(minLength: 0)
+                    connectButtons
+                }
+                VStack(spacing: 8) {
+                    connectButtons
+                    UsageFooter(claudeToday: agents.claudeToday, claude: agents.claudeLimits, codex: agents.codexLimits)
+                }
+            }
         }
     }
 
@@ -67,7 +77,8 @@ struct AgentRow: View {
                     .background(Capsule().fill(.white.opacity(0.08)))
                 Text(session.updatedAt, style: .relative)
                     .font(.system(size: 10).monospacedDigit()).foregroundStyle(.white.opacity(0.4))
-                    .frame(width: 52, alignment: .trailing)
+                    .lineLimit(1)
+                    .frame(width: 84, alignment: .trailing)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)

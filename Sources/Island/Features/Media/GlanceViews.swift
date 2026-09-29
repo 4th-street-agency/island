@@ -1,0 +1,164 @@
+import SwiftUI
+import IslandCore
+
+/// The right-hand card of the Now Playing tab: keep awake, the next meeting, CPU and memory.
+struct GlanceCard: View {
+    @ObservedObject var utilities: UtilitiesFeature
+    @ObservedObject var calendar: CalendarFeature
+    @ObservedObject var stats: SystemStatsSampler
+
+    var body: some View {
+        VStack(spacing: 0) {
+            KeepAwakeRow(utilities: utilities)
+            Hairline()
+            UpNextRow(calendar: calendar)
+            Hairline()
+            GlanceRow(symbol: "cpu", label: "CPU") {
+                MeterValue(fraction: stats.reading.cpuPercent / 100, text: "\(Int(stats.reading.cpuPercent.rounded()))%")
+            }
+            Hairline()
+            GlanceRow(symbol: "memorychip", label: "Memory") {
+                MeterValue(fraction: stats.reading.memoryFraction, text: MemoryUsage.gigabytes(stats.reading.memoryUsed))
+            }
+        }
+        .padding(.horizontal, 12)
+    }
+}
+
+private struct Hairline: View {
+    var body: some View {
+        Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
+    }
+}
+
+/// One row: a 26 pt circular icon well, a 13 pt semibold label, then whatever trails.
+struct GlanceRow<Trailing: View>: View {
+    let symbol: String
+    var tint: Color = .white.opacity(0.7)
+    let label: String
+    @ViewBuilder let trailing: () -> Trailing
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(tint)
+                .frame(width: 26, height: 26)
+                .background(Circle().fill(tint.opacity(0.16)))
+            Text(label)
+                .font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+                .lineLimit(1)
+                .frame(width: 78, alignment: .leading)
+            trailing().frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .frame(maxHeight: .infinity)
+    }
+}
+
+struct KeepAwakeRow: View {
+    @ObservedObject var utilities: UtilitiesFeature
+
+    var body: some View {
+        GlanceRow(symbol: "cup.and.saucer.fill", tint: utilities.keepAwakeOn ? (Color(hex: "#FFD60A") ?? .yellow) : .white.opacity(0.7),
+                  label: "Keep Awake") {
+            HStack(spacing: 8) {
+                TimelineView(.periodic(from: .now, by: 15)) { context in
+                    Text(GlanceText.keepAwake(on: utilities.keepAwakeOn, until: utilities.keepAwakeUntil, now: context.date))
+                        .font(.system(size: 12)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+                }
+                Toggle("Keep awake", isOn: Binding(
+                    get: { utilities.keepAwakeOn },
+                    set: { $0 ? utilities.keepAwake(.untilStopped) : utilities.stopKeepAwake() }))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+            }
+        }
+    }
+}
+
+struct UpNextRow: View {
+    @ObservedObject var calendar: CalendarFeature
+
+    var body: some View {
+        GlanceRow(symbol: "calendar", tint: Color(hex: "#64D2FF") ?? .cyan, label: "Up next") {
+            switch calendar.access {
+            case .unknown:
+                Button("Allow") { calendar.requestAccess() }.buttonStyle(IslandButtonStyle())
+            case .denied:
+                HStack(spacing: 8) {
+                    Text("Calendar is off").font(.system(size: 12)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+                    ArrowButton(help: "Open privacy settings") {
+                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars")!)
+                    }
+                }
+            case .granted:
+                TimelineView(.periodic(from: .now, by: 30)) { context in
+                    if let next = Self.nextToday(calendar.events, now: context.date) {
+                        HStack(spacing: 8) {
+                            VStack(alignment: .trailing, spacing: 0) {
+                                Text(next.title)
+                                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
+                                Text(GlanceText.upNext(start: next.start, now: context.date))
+                                    .font(.system(size: 11)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                            }
+                            if let link = next.meetingLink {
+                                Button("Join") { calendar.join(next) }
+                                    .buttonStyle(IslandButtonStyle())
+                                    .help(link.joinLabel)
+                            } else {
+                                ArrowButton(help: "Open Calendar") { calendar.openCalendarApp() }
+                            }
+                        }
+                    } else {
+                        Text("Nothing else today")
+                            .font(.system(size: 12)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+                    }
+                }
+            }
+        }
+    }
+
+    /// The soonest timed event that has not ended and starts today.
+    static func nextToday(_ events: [CalendarItem], now: Date) -> CalendarItem? {
+        EventPicker.upcoming(events, now: now).first { Calendar.current.isDateInToday($0.start) }
+    }
+}
+
+private struct ArrowButton: View {
+    let help: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "arrow.up.right")
+                .font(.system(size: 10, weight: .bold)).foregroundStyle(.white.opacity(0.85))
+                .frame(width: 24, height: 24)
+                .background(Circle().fill(.white.opacity(0.12)))
+                .contentShape(Circle())
+        }
+        .buttonStyle(PressScaleStyle())
+        .help(help)
+    }
+}
+
+/// A thin bar with its value to the right, both right-aligned so CPU and memory line up.
+private struct MeterValue: View {
+    let fraction: Double
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 10) {
+            GeometryReader { geometry in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.white.opacity(0.15))
+                    Capsule().fill(.white.opacity(0.9)).frame(width: geometry.size.width * min(1, max(0, fraction)))
+                }
+            }
+            .frame(height: 4)
+            Text(text)
+                .font(.system(size: 12, weight: .semibold).monospacedDigit()).foregroundStyle(.white)
+                .frame(width: 52, alignment: .trailing)
+        }
+    }
+}

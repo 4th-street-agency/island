@@ -19,8 +19,15 @@ import Testing
     @Test func peekAndExpandedUseTallerBottomCorners() {
         #expect(studio.size(for: .peek) == CGSize(width: 240, height: 44))
         #expect(studio.corners(for: .peek) == IslandCorners(top: 12, bottom: 18))
-        #expect(studio.size(for: .expanded) == CGSize(width: 420, height: 224))
+        #expect(studio.size(for: .expanded) == CGSize(width: 580, height: 204))
         #expect(studio.corners(for: .expanded) == IslandCorners(top: 22, bottom: 32))
+    }
+
+    @Test func canvasIsWideEnoughForTheExpandedPanelAndItsShadow() {
+        #expect(IslandMetrics.canvas == CGSize(width: 720, height: 360))
+        let frame = studio.frameInCanvas(for: .expanded)
+        #expect(frame.minX >= 40)
+        #expect(frame.maxX + 40 <= IslandMetrics.canvas.width)
     }
 
     @Test func dropZoneIsTwoTargetsWide() {
@@ -54,7 +61,7 @@ import Testing
 
     @Test func islandIsCenteredAtTheTopOfTheCanvas() {
         let frame = studio.frameInCanvas(for: .expanded)
-        #expect(frame.midX == 320)
+        #expect(frame.midX == 360)
         #expect(frame.minY == 2.5)
     }
 

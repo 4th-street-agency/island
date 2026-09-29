@@ -61,52 +61,129 @@ struct MediaCompactView: View {
     }
 }
 
+/// Two cards side by side: the media card on the left (about 46%), the glance card on the right.
 struct MediaPage: View {
     @ObservedObject var media: MediaFeature
+    @ObservedObject var utilities: UtilitiesFeature
+    @ObservedObject var calendar: CalendarFeature
+    @ObservedObject var stats: SystemStatsSampler
 
     var body: some View {
-        if let state = media.nowPlaying {
-            VStack(spacing: 12) {
-                HStack(spacing: 12) {
-                    ArtworkView(image: media.artwork, size: 64, corner: 12)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(state.title)
-                            .font(.system(size: 14, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
-                        Text(state.artist.isEmpty ? state.album : state.artist)
-                            .font(.system(size: 12)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+        GeometryReader { proxy in
+            let usable = proxy.size.width - 10
+            HStack(spacing: 10) {
+                Group {
+                    if let state = media.nowPlaying {
+                        PlayingCard(media: media, state: state)
+                    } else {
+                        EmptyMediaCard()
                     }
-                    Spacer(minLength: 8)
-                    VStack(alignment: .trailing, spacing: 10) {
-                        if let app = media.sourceApp, let icon = app.icon {
-                            Button { media.bringSourceAppForward() } label: {
-                                Image(nsImage: icon).resizable().frame(width: 18, height: 18)
-                            }
-                            .buttonStyle(PressScaleStyle())
-                            .help("Open \(app.localizedName ?? "app")")
+                }
+                .frame(width: usable * 0.46, height: proxy.size.height)
+                .modifier(CardBackground())
+                GlanceCard(utilities: utilities, calendar: calendar, stats: stats)
+                    .frame(width: usable * 0.54, height: proxy.size.height)
+                    .modifier(CardBackground())
+            }
+        }
+    }
+}
+
+struct CardBackground: ViewModifier {
+    func body(content: Content) -> some View {
+        content.background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.white.opacity(0.06)))
+    }
+}
+
+struct PlayingCard: View {
+    @ObservedObject var media: MediaFeature
+    let state: NowPlaying
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 12) {
+                Button { media.bringSourceAppForward() } label: {
+                    ArtworkView(image: media.artwork, size: 72, corner: 12)
+                }
+                .buttonStyle(PressScaleStyle())
+                .help(media.sourceApp?.localizedName.map { "Open \($0)" } ?? "Open the app")
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(state.title)
+                        .font(.system(size: 14, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
+                    Text(state.artist.isEmpty ? state.album : state.artist)
+                        .font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                    HStack(spacing: 8) {
+                        RoundButton(symbol: "backward.fill", diameter: 30, glyph: 12) { media.send(.previous) }
+                        RoundButton(symbol: state.isPlaying ? "pause.fill" : "play.fill", diameter: 36, glyph: 15) {
+                            media.send(.togglePlayPause)
                         }
-                        Waveform(isPlaying: state.isPlaying, tint: media.tint, maxHeight: 16)
+                        RoundButton(symbol: "forward.fill", diameter: 30, glyph: 12) { media.send(.next) }
                     }
+                    .padding(.top, 4)
                 }
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    ScrubBar(nowPlaying: state, now: context.date, tint: media.tint) { media.send(.seek($0)) }
-                }
-                HStack(spacing: 34) {
-                    ControlButton(symbol: "backward.fill", size: 16) { media.send(.previous) }
-                    ControlButton(symbol: state.isPlaying ? "pause.fill" : "play.fill", size: 22) { media.send(.togglePlayPause) }
-                    ControlButton(symbol: "forward.fill", size: 16) { media.send(.next) }
+                Spacer(minLength: 0)
+            }
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                ScrubBar(nowPlaying: state, now: context.date) { media.send(.seek($0)) }
+            }
+        }
+        .padding(12)
+        .frame(maxHeight: .infinity)
+    }
+}
+
+/// Nothing playing: a short prompt and launchers for the Apple media apps that are installed.
+struct EmptyMediaCard: View {
+    var body: some View {
+        VStack(spacing: 12) {
+            VStack(spacing: 2) {
+                Text("Nothing playing")
+                    .font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
+                Text("Start one, or play anything in a browser.")
+                    .font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
+                    .lineLimit(1).minimumScaleFactor(0.85)
+            }
+            HStack(spacing: 22) {
+                ForEach(MediaLauncher.installed) { launcher in
+                    Button { launcher.open() } label: {
+                        VStack(spacing: 4) {
+                            Image(nsImage: launcher.icon).resizable().frame(width: 40, height: 40)
+                            Text(launcher.name)
+                                .font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.75))
+                        }
+                    }
+                    .buttonStyle(PressScaleStyle())
+                    .help("Open \(launcher.name)")
                 }
             }
-        } else {
-            EmptyPanelState(symbol: "music.note", title: "Nothing playing",
-                            detail: "Play something in Music, Spotify or a browser and it shows up here.")
         }
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+struct MediaLauncher: Identifiable {
+    let name: String
+    let url: URL
+    let icon: NSImage
+    var id: String { name }
+
+    /// Music, Podcasts and TV, minus any that is not installed. Looked up once per launch.
+    static let installed: [MediaLauncher] = [
+        ("Music", "com.apple.Music"), ("Podcasts", "com.apple.podcasts"), ("TV", "com.apple.TV"),
+    ].compactMap { name, bundleID in
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return nil }
+        return MediaLauncher(name: name, url: url, icon: NSWorkspace.shared.icon(forFile: url.path))
+    }
+
+    func open() {
+        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
     }
 }
 
 struct ScrubBar: View {
     let nowPlaying: NowPlaying
     let now: Date
-    let tint: Color
     let onSeek: (TimeInterval) -> Void
     @State private var dragFraction: Double?
 
@@ -115,11 +192,11 @@ struct ScrubBar: View {
         let fraction = dragFraction ?? (nowPlaying.progress(at: now) ?? 0)
         HStack(spacing: 8) {
             Text(nowPlaying.duration == nil ? "Live" : ClockText.format(duration * fraction))
-                .modifier(TimeLabel())
+                .modifier(TimeLabel(alignment: .leading))
             GeometryReader { geometry in
                 ZStack(alignment: .leading) {
                     Capsule().fill(.white.opacity(0.18))
-                    Capsule().fill(tint).frame(width: max(4, geometry.size.width * fraction))
+                    Capsule().fill(.white).frame(width: max(4, geometry.size.width * fraction))
                 }
                 .frame(height: dragFraction == nil ? 4 : 6)
                 .frame(maxHeight: .infinity)
@@ -137,33 +214,38 @@ struct ScrubBar: View {
             .frame(height: 12)
             .animation(IslandMotion.hoverOut.animation, value: dragFraction == nil)
             if nowPlaying.duration != nil {
-                Text("-" + ClockText.format(duration - duration * fraction)).modifier(TimeLabel())
+                Text(ClockText.format(duration)).modifier(TimeLabel(alignment: .trailing))
             }
         }
     }
 }
 
 struct TimeLabel: ViewModifier {
+    var alignment: Alignment = .leading
+
     func body(content: Content) -> some View {
         content
             .font(.system(size: 10, weight: .medium).monospacedDigit())
             .foregroundStyle(.white.opacity(0.55))
-            .frame(minWidth: 34)
+            .frame(minWidth: 26, alignment: alignment)
     }
 }
 
-struct ControlButton: View {
+/// A round transport button: white 10% fill, a glyph, the shared press style.
+struct RoundButton: View {
     let symbol: String
-    let size: CGFloat
+    let diameter: CGFloat
+    let glyph: CGFloat
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: size, weight: .semibold))
+                .font(.system(size: glyph, weight: .semibold))
                 .foregroundStyle(.white)
-                .frame(width: 36, height: 28)
-                .contentShape(Rectangle())
+                .frame(width: diameter, height: diameter)
+                .background(Circle().fill(.white.opacity(0.1)))
+                .contentShape(Circle())
         }
         .buttonStyle(PressScaleStyle())
     }

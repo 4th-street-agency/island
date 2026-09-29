@@ -41,6 +41,29 @@ final class MediaFeature: ObservableObject, IslandFeature {
         sourceApp?.activate()
     }
 
+    /// Debug only (`island://debug?demo=media`): a made-up track so the playing layout can be checked without
+    /// starting real playback. A real bridge message replaces it; `clearDemo` removes it.
+    func showDemo() {
+        let side: CGFloat = 144
+        let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
+            NSGradient(colors: [NSColor(red: 0.98, green: 0.62, blue: 0.35, alpha: 1),
+                                NSColor(red: 0.55, green: 0.2, blue: 0.7, alpha: 1)])?.draw(in: rect, angle: 270)
+            return true
+        }
+        artwork = image
+        tint = ArtworkTint.color(for: image)
+        trackKey = "demo"
+        pausedSince = nil
+        shownSince = Date()
+        nowPlaying = NowPlaying(title: "Afterglow", artist: "Sunset Grid", album: "Night Drive", duration: 214, elapsed: 71,
+                                timestamp: Date(), playbackRate: 1, isPlaying: true, processID: nil, artwork: nil)
+        publish(now: Date())
+    }
+
+    func clearDemo() {
+        if trackKey == "demo" { clear() }
+    }
+
     private func receive(_ message: NowPlayingMessage) {
         guard case .state(let state) = message, state.hasContent else {
             clear()
