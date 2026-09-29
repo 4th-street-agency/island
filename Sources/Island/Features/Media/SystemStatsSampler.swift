@@ -29,14 +29,16 @@ final class SystemStatsSampler: ObservableObject {
     }
 
     private func start() {
+        // Baseline for the first CPU delta. No CPU value is published from it: the window would be
+        // microseconds wide, so the previous reading stays up until the first real delta at 0.5 s.
         lastTicks = Self.cpuTicks()
-        sample()
+        sample(includingCPU: false)
         // A first CPU reading shortly after opening, then every 2 s.
-        let first = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.sample() } }
+        let first = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.sample(includingCPU: true) } }
         firstSample = first
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: first)
         let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.sample() }
+            MainActor.assumeIsolated { self?.sample(includingCPU: true) }
         }
         timer.tolerance = 0.4
         RunLoop.main.add(timer, forMode: .common)
@@ -51,9 +53,9 @@ final class SystemStatsSampler: ObservableObject {
         lastTicks = nil
     }
 
-    private func sample() {
+    private func sample(includingCPU: Bool) {
         var next = reading
-        if let now = Self.cpuTicks() {
+        if includingCPU, let now = Self.cpuTicks() {
             if let lastTicks { next.cpuPercent = CPUUsage.percent(from: lastTicks, to: now) }
             lastTicks = now
         }

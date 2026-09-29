@@ -10,6 +10,15 @@ public enum ClockText {
         return hours > 0 ? String(format: "%d:%02d:%02d", hours, minutes, secs)
                          : String(format: "%d:%02d", minutes, secs)
     }
+
+    /// The widest string `format` can produce for any time up to `duration` (digits at their widest), for
+    /// sizing a label once: 214 -> "8:88", 600 -> "88:88", 3725 -> "8:88:88". Unknown length reads "Live".
+    public static func widestSample(for duration: TimeInterval) -> String {
+        if duration >= 36_000 { return "88:88:88" }
+        if duration >= 3600 { return "8:88:88" }
+        if duration >= 600 { return "88:88" }
+        return "8:88"
+    }
 }
 
 public enum TintMath {

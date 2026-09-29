@@ -9,6 +9,16 @@ import Testing
         #expect(ClockText.format(-4) == "0:00")
     }
 
+    @Test func widestSampleCoversEveryTimeUpToTheDuration() {
+        for duration in [0.0, 59, 214, 599, 600, 3599, 3600, 7325, 36_000] {
+            let widest = ClockText.widestSample(for: duration).count
+            for t in stride(from: 0.0, through: duration, by: max(1, duration / 50)) {
+                #expect(ClockText.format(t).count <= widest)
+            }
+            #expect(ClockText.format(duration).count <= widest)
+        }
+    }
+
     @Test func tintKeepsHueAndGuaranteesLegibility() {
         let red = TintMath.legibleTint(red: 1, green: 0, blue: 0)
         #expect(red.hue == 0)

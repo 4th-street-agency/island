@@ -74,7 +74,9 @@ struct MediaPage: View {
             HStack(spacing: 10) {
                 Group {
                     if let state = media.nowPlaying {
-                        PlayingCard(media: media, state: state)
+                        PlayingCard(media: media, state: state, artwork: media.artwork, isLive: true)
+                    } else if let demo = media.demo {
+                        PlayingCard(media: media, state: demo.nowPlaying, artwork: demo.artwork, isLive: false)
                     } else {
                         EmptyMediaCard()
                     }
@@ -98,12 +100,19 @@ struct CardBackground: ViewModifier {
 struct PlayingCard: View {
     @ObservedObject var media: MediaFeature
     let state: NowPlaying
+    let artwork: NSImage?
+    /// False for the debug demo track: its controls do nothing, so they never reach real playback.
+    let isLive: Bool
+
+    private func send(_ command: MediaCommand) {
+        if isLive { media.send(command) }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 12) {
-                Button { media.bringSourceAppForward() } label: {
-                    ArtworkView(image: media.artwork, size: 72, corner: 12)
+                Button { if isLive { media.bringSourceAppForward() } } label: {
+                    ArtworkView(image: artwork, size: 72, corner: 12)
                 }
                 .buttonStyle(PressScaleStyle())
                 .help(media.sourceApp?.localizedName.map { "Open \($0)" } ?? "Open the app")
@@ -113,18 +122,18 @@ struct PlayingCard: View {
                     Text(state.artist.isEmpty ? state.album : state.artist)
                         .font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
                     HStack(spacing: 8) {
-                        RoundButton(symbol: "backward.fill", diameter: 30, glyph: 12) { media.send(.previous) }
+                        RoundButton(symbol: "backward.fill", diameter: 30, glyph: 12) { send(.previous) }
                         RoundButton(symbol: state.isPlaying ? "pause.fill" : "play.fill", diameter: 36, glyph: 15) {
-                            media.send(.togglePlayPause)
+                            send(.togglePlayPause)
                         }
-                        RoundButton(symbol: "forward.fill", diameter: 30, glyph: 12) { media.send(.next) }
+                        RoundButton(symbol: "forward.fill", diameter: 30, glyph: 12) { send(.next) }
                     }
                     .padding(.top, 4)
                 }
                 Spacer(minLength: 0)
             }
             TimelineView(.periodic(from: .now, by: 1)) { context in
-                ScrubBar(nowPlaying: state, now: context.date) { media.send(.seek($0)) }
+                ScrubBar(nowPlaying: state, now: context.date) { send(.seek($0)) }
             }
         }
         .padding(12)
@@ -191,8 +200,8 @@ struct ScrubBar: View {
         let duration = nowPlaying.duration ?? 0
         let fraction = dragFraction ?? (nowPlaying.progress(at: now) ?? 0)
         HStack(spacing: 8) {
-            Text(nowPlaying.duration == nil ? "Live" : ClockText.format(duration * fraction))
-                .modifier(TimeLabel(alignment: .leading))
+            TimeLabel(text: nowPlaying.duration == nil ? "Live" : ClockText.format(duration * fraction),
+                      widest: ClockText.widestSample(for: duration), alignment: .leading)
             GeometryReader { geometry in
                 ZStack(alignment: .leading) {
                     Capsule().fill(.white.opacity(0.18))
@@ -214,20 +223,27 @@ struct ScrubBar: View {
             .frame(height: 12)
             .animation(IslandMotion.hoverOut.animation, value: dragFraction == nil)
             if nowPlaying.duration != nil {
-                Text(ClockText.format(duration)).modifier(TimeLabel(alignment: .trailing))
+                TimeLabel(text: ClockText.format(duration), widest: ClockText.widestSample(for: duration), alignment: .trailing)
             }
         }
     }
 }
 
-struct TimeLabel: ViewModifier {
+/// A time readout sized to the widest string this track can show, so the scrubber never shifts as digits change.
+struct TimeLabel: View {
+    let text: String
+    let widest: String
     var alignment: Alignment = .leading
 
-    func body(content: Content) -> some View {
-        content
-            .font(.system(size: 10, weight: .medium).monospacedDigit())
-            .foregroundStyle(.white.opacity(0.55))
-            .frame(minWidth: 26, alignment: alignment)
+    var body: some View {
+        ZStack(alignment: alignment) {
+            Text(widest).hidden()
+            Text(text)
+        }
+        .font(.system(size: 10, weight: .medium).monospacedDigit())
+        .foregroundStyle(.white.opacity(0.55))
+        .lineLimit(1)
+        .fixedSize()
     }
 }
 

@@ -3,6 +3,8 @@ import IslandCore
 
 /// The right-hand card of the Now Playing tab: keep awake, the next meeting, CPU and memory.
 struct GlanceCard: View {
+    static let widestLabel = "Keep Awake"
+
     @ObservedObject var utilities: UtilitiesFeature
     @ObservedObject var calendar: CalendarFeature
     @ObservedObject var stats: SystemStatsSampler
@@ -14,15 +16,20 @@ struct GlanceCard: View {
             UpNextRow(calendar: calendar)
             Hairline()
             GlanceRow(symbol: "cpu", label: "CPU") {
-                MeterValue(fraction: stats.reading.cpuPercent / 100, text: "\(Int(stats.reading.cpuPercent.rounded()))%")
+                MeterValue(fraction: stats.reading.cpuPercent / 100, text: cpuText, widest: widestValue)
             }
             Hairline()
             GlanceRow(symbol: "memorychip", label: "Memory") {
-                MeterValue(fraction: stats.reading.memoryFraction, text: MemoryUsage.gigabytes(stats.reading.memoryUsed))
+                MeterValue(fraction: stats.reading.memoryFraction, text: memoryText, widest: widestValue)
             }
         }
         .padding(.horizontal, 12)
     }
+
+    private var cpuText: String { "\(Int(stats.reading.cpuPercent.rounded()))%" }
+    private var memoryText: String { MemoryUsage.gigabytes(stats.reading.memoryUsed) }
+    /// Both values are sized to the longer of the two, so the bars end at the same x whatever the memory size.
+    private var widestValue: String { memoryText.count >= cpuText.count ? memoryText : cpuText }
 }
 
 private struct Hairline: View {
@@ -45,10 +52,15 @@ struct GlanceRow<Trailing: View>: View {
                 .foregroundStyle(tint)
                 .frame(width: 26, height: 26)
                 .background(Circle().fill(tint.opacity(0.16)))
-            Text(label)
-                .font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
-                .lineLimit(1)
-                .frame(width: 78, alignment: .leading)
+            // Sized to the widest label in the card (measured in the same font), so the four rows share one
+            // label column and their bars line up, without a fixed point width that a font change could clip.
+            ZStack(alignment: .leading) {
+                Text(GlanceCard.widestLabel).hidden()
+                Text(label)
+            }
+            .font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+            .lineLimit(1)
+            .fixedSize()
             trailing().frame(maxWidth: .infinity, alignment: .trailing)
         }
         .frame(maxHeight: .infinity)
@@ -146,6 +158,7 @@ private struct ArrowButton: View {
 private struct MeterValue: View {
     let fraction: Double
     let text: String
+    let widest: String
 
     var body: some View {
         HStack(spacing: 10) {
@@ -156,9 +169,13 @@ private struct MeterValue: View {
                 }
             }
             .frame(height: 4)
-            Text(text)
-                .font(.system(size: 12, weight: .semibold).monospacedDigit()).foregroundStyle(.white)
-                .frame(width: 52, alignment: .trailing)
+            ZStack(alignment: .trailing) {
+                Text(widest).hidden()
+                Text(text)
+            }
+            .font(.system(size: 12, weight: .semibold).monospacedDigit()).foregroundStyle(.white)
+            .lineLimit(1)
+            .fixedSize()
         }
     }
 }

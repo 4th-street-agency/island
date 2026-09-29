@@ -41,8 +41,17 @@ final class MediaFeature: ObservableObject, IslandFeature {
         sourceApp?.activate()
     }
 
-    /// Debug only (`island://debug?demo=media`): a made-up track so the playing layout can be checked without
-    /// starting real playback. A real bridge message replaces it; `clearDemo` removes it.
+    /// Debug only (`island://debug?demo=media`): a made-up track for checking the playing layout without
+    /// starting real playback. It lives in its own field, is shown only while nothing real is playing, never
+    /// reaches the compact capsule or the bridge, and expires after 20 s like the other demos.
+    struct Demo {
+        let nowPlaying: NowPlaying
+        let artwork: NSImage
+    }
+
+    @Published private(set) var demo: Demo?
+    private var demoExpiry: DispatchWorkItem?
+
     func showDemo() {
         let side: CGFloat = 144
         let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
@@ -50,18 +59,20 @@ final class MediaFeature: ObservableObject, IslandFeature {
                                 NSColor(red: 0.55, green: 0.2, blue: 0.7, alpha: 1)])?.draw(in: rect, angle: 270)
             return true
         }
-        artwork = image
-        tint = ArtworkTint.color(for: image)
-        trackKey = "demo"
-        pausedSince = nil
-        shownSince = Date()
-        nowPlaying = NowPlaying(title: "Afterglow", artist: "Sunset Grid", album: "Night Drive", duration: 214, elapsed: 71,
-                                timestamp: Date(), playbackRate: 1, isPlaying: true, processID: nil, artwork: nil)
-        publish(now: Date())
+        demo = Demo(nowPlaying: NowPlaying(title: "Afterglow", artist: "Sunset Grid", album: "Night Drive", duration: 214,
+                                           elapsed: 71, timestamp: Date(), playbackRate: 1, isPlaying: true,
+                                           processID: nil, artwork: nil),
+                    artwork: image)
+        demoExpiry?.cancel()
+        let expiry = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.clearDemo() } }
+        demoExpiry = expiry
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20, execute: expiry)
     }
 
     func clearDemo() {
-        if trackKey == "demo" { clear() }
+        demoExpiry?.cancel()
+        demoExpiry = nil
+        demo = nil
     }
 
     private func receive(_ message: NowPlayingMessage) {
