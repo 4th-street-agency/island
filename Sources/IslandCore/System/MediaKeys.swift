@@ -1,0 +1,130 @@
+import Foundation
+
+/// The volume and brightness keys Island takes when it hides the macOS overlay (NX_KEYTYPE_* codes).
+public enum MediaKey: Int, Equatable, Sendable {
+    case volumeUp = 0
+    case volumeDown = 1
+    case brightnessUp = 2
+    case brightnessDown = 3
+    case mute = 7
+
+    public var isVolume: Bool { self == .volumeUp || self == .volumeDown || self == .mute }
+}
+
+/// One media key press or release, decoded from a systemDefined event's subtype and data1.
+public struct MediaKeyEvent: Equatable, Sendable {
+    public static let auxControlSubtype = 8
+
+    public var key: MediaKey
+    public var isDown: Bool
+    public var isRepeat: Bool
+
+    public init(key: MediaKey, isDown: Bool, isRepeat: Bool) {
+        self.key = key
+        self.isDown = isDown
+        self.isRepeat = isRepeat
+    }
+
+    /// Returns nil for anything that is not one of Island's keys (play, next, keyboard backlight, other subtypes).
+    public init?(subtype: Int, data1: Int) {
+        guard subtype == Self.auxControlSubtype else { return nil }
+        let flags = data1 & 0xFFFF
+        let state = (flags & 0xFF00) >> 8
+        guard let key = MediaKey(rawValue: (data1 & 0xFFFF_0000) >> 16), state == 0x0A || state == 0x0B else { return nil }
+        self.init(key: key, isDown: state == 0x0A, isRepeat: flags & 0x1 != 0)
+    }
+}
+
+public enum MediaKeyAction: Equatable, Sendable {
+    case volume(up: Bool, fine: Bool)
+    case toggleMute
+    case brightness(up: Bool, fine: Bool)
+}
+
+public enum MediaKeyDecision: Equatable, Sendable {
+    /// Swallow the event; nil means swallow without changing anything (key up, held mute).
+    case consume(MediaKeyAction?)
+    case passThrough
+}
+
+public struct MediaKeyContext: Equatable, Sendable {
+    public var tapActive: Bool
+    public var volumeAvailable: Bool
+    public var brightnessAvailable: Bool
+
+    public init(tapActive: Bool, volumeAvailable: Bool, brightnessAvailable: Bool) {
+        self.tapActive = tapActive
+        self.volumeAvailable = volumeAvailable
+        self.brightnessAvailable = brightnessAvailable
+    }
+}
+
+/// How Island hides the macOS volume and brightness overlay.
+public enum OverlayHiding: Equatable, Sendable {
+    /// Take the keys with an event tap and set the levels itself (needs Accessibility).
+    case keyTap
+    /// Pause OSDUIHelper. Only useful before macOS 26, where OSDUIHelper still draws the overlay.
+    case pauseHelper
+    case none
+}
+
+public enum MediaKeyPolicy {
+    public static func tapShouldRun(hudEnabled: Bool, hideSystem: Bool, trusted: Bool) -> Bool {
+        hudEnabled && hideSystem && trusted
+    }
+
+    public static func overlayHiding(hudEnabled: Bool, hideSystem: Bool, trusted: Bool, osMajor: Int) -> OverlayHiding {
+        guard hudEnabled, hideSystem else { return .none }
+        if trusted { return .keyTap }
+        return osMajor < 26 ? .pauseHelper : .none
+    }
+
+    /// `fine` is Option+Shift held. Key ups for keys Island takes are consumed too, so apps never see half a press.
+    public static func decide(_ event: MediaKeyEvent, fine: Bool, context: MediaKeyContext) -> MediaKeyDecision {
+        guard context.tapActive else { return .passThrough }
+        let available = event.key.isVolume ? context.volumeAvailable : context.brightnessAvailable
+        guard available else { return .passThrough }
+        guard event.isDown else { return .consume(nil) }
+        switch event.key {
+        case .volumeUp: return .consume(.volume(up: true, fine: fine))
+        case .volumeDown: return .consume(.volume(up: false, fine: fine))
+        case .mute: return .consume(event.isRepeat ? nil : .toggleMute)
+        case .brightnessUp: return .consume(.brightness(up: true, fine: fine))
+        case .brightnessDown: return .consume(.brightness(up: false, fine: fine))
+        }
+    }
+}
+
+public struct VolumeState: Equatable, Sendable {
+    public var level: Double
+    public var muted: Bool
+
+    public init(level: Double, muted: Bool) {
+        self.level = level
+        self.muted = muted
+    }
+}
+
+public enum MediaKeyStep {
+    public static let coarse = 1.0 / 16
+    public static let fine = 1.0 / 64
+
+    /// Moves to the next grid point in the key's direction, so an off-grid level lands back on the grid. Clamped to 0...1.
+    public static func next(_ level: Double, up: Bool, fine: Bool) -> Double {
+        let step = fine ? Self.fine : coarse
+        let position = level / step
+        let target = up ? (position + 1e-6).rounded(.down) + 1 : (position - 1e-6).rounded(.up) - 1
+        return min(1, max(0, target * step))
+    }
+
+    public static func apply(_ action: MediaKeyAction, to state: VolumeState) -> VolumeState {
+        switch action {
+        case .toggleMute:
+            return VolumeState(level: state.level, muted: !state.muted)
+        case let .volume(up, fine):
+            return VolumeState(level: next(state.level, up: up, fine: fine), muted: false)
+        case .brightness:
+            return state
+        }
+    }
+}

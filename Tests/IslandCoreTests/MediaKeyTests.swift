@@ -1,0 +1,141 @@
+import Testing
+@testable import IslandCore
+
+@Suite struct MediaKeyTests {
+    /// Builds data1 the way the HID system does: key code in the high 16 bits, state in bits 8 to 15, repeat in bit 0.
+    func data1(_ code: Int, down: Bool, repeating: Bool = false) -> Int {
+        (code << 16) | ((down ? 0x0A : 0x0B) << 8) | (repeating ? 1 : 0)
+    }
+
+    let active = MediaKeyContext(tapActive: true, volumeAvailable: true, brightnessAvailable: true)
+
+    // MARK: Decoding
+
+    @Test func decodesTheFiveKeysWeTake() {
+        #expect(MediaKeyEvent(subtype: 8, data1: data1(0, down: true)) == MediaKeyEvent(key: .volumeUp, isDown: true, isRepeat: false))
+        #expect(MediaKeyEvent(subtype: 8, data1: data1(1, down: true))?.key == .volumeDown)
+        #expect(MediaKeyEvent(subtype: 8, data1: data1(2, down: true))?.key == .brightnessUp)
+        #expect(MediaKeyEvent(subtype: 8, data1: data1(3, down: true))?.key == .brightnessDown)
+        #expect(MediaKeyEvent(subtype: 8, data1: data1(7, down: true))?.key == .mute)
+    }
+
+    @Test func decodesKeyUpAndRepeat() {
+        #expect(MediaKeyEvent(subtype: 8, data1: data1(0, down: false)) == MediaKeyEvent(key: .volumeUp, isDown: false, isRepeat: false))
+        #expect(MediaKeyEvent(subtype: 8, data1: data1(1, down: true, repeating: true)) == MediaKeyEvent(key: .volumeDown, isDown: true, isRepeat: true))
+    }
+
+    @Test func ignoresOtherSubtypesAndKeys() {
+        #expect(MediaKeyEvent(subtype: 7, data1: data1(0, down: true)) == nil)
+        for code in [16, 17, 18, 19, 20, 21, 22] {
+            #expect(MediaKeyEvent(subtype: 8, data1: data1(code, down: true)) == nil)
+        }
+        #expect(MediaKeyEvent(subtype: 8, data1: (0 << 16) | (0x0C << 8)) == nil)
+    }
+
+    // MARK: Decision
+
+    @Test func passesEverythingThroughWhenTheTapIsNotActive() {
+        let off = MediaKeyContext(tapActive: false, volumeAvailable: true, brightnessAvailable: true)
+        let down = MediaKeyEvent(key: .volumeUp, isDown: true, isRepeat: false)
+        #expect(MediaKeyPolicy.decide(down, fine: false, context: off) == .passThrough)
+    }
+
+    @Test func tapRunsOnlyWithHUDHideAndTrust() {
+        #expect(MediaKeyPolicy.tapShouldRun(hudEnabled: true, hideSystem: true, trusted: true))
+        #expect(!MediaKeyPolicy.tapShouldRun(hudEnabled: false, hideSystem: true, trusted: true))
+        #expect(!MediaKeyPolicy.tapShouldRun(hudEnabled: true, hideSystem: false, trusted: true))
+        #expect(!MediaKeyPolicy.tapShouldRun(hudEnabled: true, hideSystem: true, trusted: false))
+    }
+
+    @Test func consumesKeyDownsWithTheirAction() {
+        let up = MediaKeyEvent(key: .volumeUp, isDown: true, isRepeat: false)
+        let down = MediaKeyEvent(key: .volumeDown, isDown: true, isRepeat: false)
+        let mute = MediaKeyEvent(key: .mute, isDown: true, isRepeat: false)
+        let bright = MediaKeyEvent(key: .brightnessUp, isDown: true, isRepeat: false)
+        let dim = MediaKeyEvent(key: .brightnessDown, isDown: true, isRepeat: false)
+        #expect(MediaKeyPolicy.decide(up, fine: false, context: active) == .consume(.volume(up: true, fine: false)))
+        #expect(MediaKeyPolicy.decide(down, fine: true, context: active) == .consume(.volume(up: false, fine: true)))
+        #expect(MediaKeyPolicy.decide(mute, fine: false, context: active) == .consume(.toggleMute))
+        #expect(MediaKeyPolicy.decide(bright, fine: false, context: active) == .consume(.brightness(up: true, fine: false)))
+        #expect(MediaKeyPolicy.decide(dim, fine: true, context: active) == .consume(.brightness(up: false, fine: true)))
+    }
+
+    @Test func consumesKeyUpsWithoutActing() {
+        for key in [MediaKey.volumeUp, .volumeDown, .mute, .brightnessUp, .brightnessDown] {
+            #expect(MediaKeyPolicy.decide(MediaKeyEvent(key: key, isDown: false, isRepeat: false), fine: false, context: active) == .consume(nil))
+        }
+    }
+
+    @Test func holdingVolumeRepeatsButHoldingMuteDoesNotToggleAgain() {
+        let heldUp = MediaKeyEvent(key: .volumeUp, isDown: true, isRepeat: true)
+        let heldMute = MediaKeyEvent(key: .mute, isDown: true, isRepeat: true)
+        #expect(MediaKeyPolicy.decide(heldUp, fine: false, context: active) == .consume(.volume(up: true, fine: false)))
+        #expect(MediaKeyPolicy.decide(heldMute, fine: false, context: active) == .consume(nil))
+    }
+
+    @Test func passesVolumeThroughWhenTheOutputHasNoSoftwareVolume() {
+        let noVolume = MediaKeyContext(tapActive: true, volumeAvailable: false, brightnessAvailable: true)
+        for key in [MediaKey.volumeUp, .volumeDown, .mute] {
+            #expect(MediaKeyPolicy.decide(MediaKeyEvent(key: key, isDown: true, isRepeat: false), fine: false, context: noVolume) == .passThrough)
+            #expect(MediaKeyPolicy.decide(MediaKeyEvent(key: key, isDown: false, isRepeat: false), fine: false, context: noVolume) == .passThrough)
+        }
+        let bright = MediaKeyEvent(key: .brightnessUp, isDown: true, isRepeat: false)
+        #expect(MediaKeyPolicy.decide(bright, fine: false, context: noVolume) == .consume(.brightness(up: true, fine: false)))
+    }
+
+    @Test func passesBrightnessThroughWhenTheDisplayCannotChange() {
+        let noBrightness = MediaKeyContext(tapActive: true, volumeAvailable: true, brightnessAvailable: false)
+        for key in [MediaKey.brightnessUp, .brightnessDown] {
+            #expect(MediaKeyPolicy.decide(MediaKeyEvent(key: key, isDown: true, isRepeat: false), fine: false, context: noBrightness) == .passThrough)
+            #expect(MediaKeyPolicy.decide(MediaKeyEvent(key: key, isDown: false, isRepeat: false), fine: false, context: noBrightness) == .passThrough)
+        }
+        let up = MediaKeyEvent(key: .volumeUp, isDown: true, isRepeat: false)
+        #expect(MediaKeyPolicy.decide(up, fine: false, context: noBrightness) == .consume(.volume(up: true, fine: false)))
+    }
+
+    // MARK: Overlay strategy
+
+    @Test func pausesOSDUIHelperOnlyBeforeMacOS26AndOnlyWithoutTrust() {
+        #expect(MediaKeyPolicy.overlayHiding(hudEnabled: true, hideSystem: true, trusted: true, osMajor: 27) == .keyTap)
+        #expect(MediaKeyPolicy.overlayHiding(hudEnabled: true, hideSystem: true, trusted: true, osMajor: 15) == .keyTap)
+        #expect(MediaKeyPolicy.overlayHiding(hudEnabled: true, hideSystem: true, trusted: false, osMajor: 15) == .pauseHelper)
+        #expect(MediaKeyPolicy.overlayHiding(hudEnabled: true, hideSystem: true, trusted: false, osMajor: 25) == .pauseHelper)
+        #expect(MediaKeyPolicy.overlayHiding(hudEnabled: true, hideSystem: true, trusted: false, osMajor: 26) == .none)
+        #expect(MediaKeyPolicy.overlayHiding(hudEnabled: true, hideSystem: true, trusted: false, osMajor: 27) == .none)
+        #expect(MediaKeyPolicy.overlayHiding(hudEnabled: true, hideSystem: false, trusted: true, osMajor: 15) == .none)
+        #expect(MediaKeyPolicy.overlayHiding(hudEnabled: false, hideSystem: true, trusted: true, osMajor: 27) == .none)
+    }
+
+    // MARK: Step math
+
+    @Test func stepsBySixteenthsAndSixtyFourthsOnTheGrid() {
+        #expect(MediaKeyStep.next(0.5, up: true, fine: false) == 0.5625)
+        #expect(MediaKeyStep.next(0.5, up: false, fine: false) == 0.4375)
+        #expect(MediaKeyStep.next(0.5, up: true, fine: true) == 0.515625)
+        #expect(MediaKeyStep.next(0.5, up: false, fine: true) == 0.484375)
+    }
+
+    @Test func offGridLevelsMoveToTheNextGridPointInThatDirection() {
+        #expect(MediaKeyStep.next(0.52, up: true, fine: false) == 0.5625)
+        #expect(MediaKeyStep.next(0.52, up: false, fine: false) == 0.5)
+    }
+
+    @Test func clampsToZeroAndOne() {
+        #expect(MediaKeyStep.next(1, up: true, fine: false) == 1)
+        #expect(MediaKeyStep.next(0.98, up: true, fine: false) == 1)
+        #expect(MediaKeyStep.next(0, up: false, fine: false) == 0)
+        #expect(MediaKeyStep.next(0.02, up: false, fine: true) == 0.015625)
+        #expect(MediaKeyStep.next(0.01, up: false, fine: true) == 0)
+    }
+
+    @Test func muteToggles() {
+        #expect(MediaKeyStep.apply(.toggleMute, to: VolumeState(level: 0.5, muted: false)) == VolumeState(level: 0.5, muted: true))
+        #expect(MediaKeyStep.apply(.toggleMute, to: VolumeState(level: 0.5, muted: true)) == VolumeState(level: 0.5, muted: false))
+    }
+
+    @Test func volumeKeysWhileMutedUnmuteFirst() {
+        #expect(MediaKeyStep.apply(.volume(up: true, fine: false), to: VolumeState(level: 0.5, muted: true)) == VolumeState(level: 0.5625, muted: false))
+        #expect(MediaKeyStep.apply(.volume(up: false, fine: false), to: VolumeState(level: 0.5, muted: true)) == VolumeState(level: 0.4375, muted: false))
+        #expect(MediaKeyStep.apply(.volume(up: true, fine: true), to: VolumeState(level: 0.5, muted: false)) == VolumeState(level: 0.515625, muted: false))
+    }
+}

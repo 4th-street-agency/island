@@ -213,14 +213,28 @@ struct SystemPane: View {
     @AppStorage(PrefKey.powerAlerts.rawValue) private var power = true
     @AppStorage(PrefKey.lowBatteryThreshold.rawValue) private var threshold = 20
     @AppStorage(PrefKey.accessoriesEnabled.rawValue) private var accessories = true
+    @State private var trusted = AXIsProcessTrusted()
 
     var body: some View {
         Form {
             Section("Volume and brightness") {
                 Toggle("Show volume and brightness in the island", isOn: $hud)
                 Toggle("Hide the macOS overlay", isOn: $hideSystem).disabled(!hud)
-                Text("Hiding the overlay also hides the Caps Lock and keyboard backlight overlays, which come from the same system process. It comes back as soon as Island quits.")
+                    .onChange(of: hideSystem) { _, on in
+                        // Turning it on is the user's intent, so this is the one place Island asks macOS to prompt.
+                        if on, !AXIsProcessTrusted() {
+                            AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary)
+                        }
+                    }
+                Text("Island takes the volume and brightness keys and sets them itself, so the macOS overlay never appears. Needs Accessibility. Turn this off and the keys work exactly as before.")
                     .font(.caption).foregroundStyle(.secondary)
+                if hud, hideSystem, !trusted {
+                    Button("Grant Accessibility") {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                }
             }
             Section("Power and accessories") {
                 Toggle("Plugging in, unplugging and low battery", isOn: $power)
@@ -229,5 +243,12 @@ struct SystemPane: View {
             }
         }
         .formStyle(.grouped)
+        .task {
+            // Follows the grant while the pane is open, so the button goes away once Accessibility is on.
+            while !Task.isCancelled {
+                trusted = AXIsProcessTrusted()
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
     }
 }

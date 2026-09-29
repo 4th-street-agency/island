@@ -1,3 +1,4 @@
+import ApplicationServices
 import AudioToolbox
 import CoreAudio
 import CoreGraphics
@@ -36,22 +37,69 @@ enum AudioOutput {
         var size = UInt32(MemoryLayout<UInt32>.size)
         return AudioObjectGetPropertyData(device, &address, 0, nil, &size, &value) == noErr && value != 0
     }
+
+    /// False for outputs without software volume (some HDMI and DisplayPort devices); their keys pass through.
+    static func canSetVolume(_ device: AudioObjectID) -> Bool { isSettable(volumeAddress, on: device) }
+    static func canMute(_ device: AudioObjectID) -> Bool { isSettable(muteAddress, on: device) }
+
+    static func setVolume(_ level: Float, on device: AudioObjectID) {
+        var address = volumeAddress
+        var value = Float32(min(1, max(0, level)))
+        AudioObjectSetPropertyData(device, &address, 0, nil, UInt32(MemoryLayout<Float32>.size), &value)
+    }
+
+    static func setMuted(_ muted: Bool, on device: AudioObjectID) {
+        var address = muteAddress
+        var value = UInt32(muted ? 1 : 0)
+        AudioObjectSetPropertyData(device, &address, 0, nil, UInt32(MemoryLayout<UInt32>.size), &value)
+    }
+
+    private static func isSettable(_ address: AudioObjectPropertyAddress, on device: AudioObjectID) -> Bool {
+        var address = address
+        guard AudioObjectHasProperty(device, &address) else { return false }
+        var settable: DarwinBoolean = false
+        return AudioObjectIsPropertySettable(device, &address, &settable) == noErr && settable.boolValue
+    }
 }
 
-/// Display brightness through the private DisplayServices framework (read only).
+/// Display brightness through the private DisplayServices framework, loaded with dlopen.
 enum DisplayBrightness {
     private typealias GetBrightness = @convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32
+    private typealias SetBrightness = @convention(c) (CGDirectDisplayID, Float) -> Int32
+    private typealias CanChangeBrightness = @convention(c) (CGDirectDisplayID) -> Bool
+
+    private static let handle = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_LAZY)
 
     private static let getBrightness: GetBrightness? = {
-        guard let handle = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_LAZY),
-              let symbol = dlsym(handle, "DisplayServicesGetBrightness") else { return nil }
+        guard let handle, let symbol = dlsym(handle, "DisplayServicesGetBrightness") else { return nil }
         return unsafeBitCast(symbol, to: GetBrightness.self)
+    }()
+
+    private static let setBrightness: SetBrightness? = {
+        guard let handle, let symbol = dlsym(handle, "DisplayServicesSetBrightness") else { return nil }
+        return unsafeBitCast(symbol, to: SetBrightness.self)
+    }()
+
+    private static let canChangeBrightness: CanChangeBrightness? = {
+        guard let handle, let symbol = dlsym(handle, "DisplayServicesCanChangeBrightness") else { return nil }
+        return unsafeBitCast(symbol, to: CanChangeBrightness.self)
     }()
 
     static func level(of display: CGDirectDisplayID = CGMainDisplayID()) -> Float? {
         guard let getBrightness else { return nil }
         var value: Float = 0
         return getBrightness(display, &value) == 0 ? value : nil
+    }
+
+    /// False when the display has no software brightness (most third party monitors); their keys pass through.
+    static func canChange(_ display: CGDirectDisplayID) -> Bool {
+        guard let canChangeBrightness, setBrightness != nil, level(of: display) != nil else { return false }
+        return canChangeBrightness(display)
+    }
+
+    static func set(_ level: Float, on display: CGDirectDisplayID) -> Bool {
+        guard let setBrightness else { return false }
+        return setBrightness(display, min(1, max(0, level))) == 0
     }
 }
 
@@ -67,6 +115,9 @@ final class HUDFeature: IslandFeature {
     private var volumeListener: AudioObjectPropertyListenerBlock?
     private var muteListener: AudioObjectPropertyListenerBlock?
     private var deviceListener: AudioObjectPropertyListenerBlock?
+    private var keyTap: MediaKeyTap?
+    private var trustTimer: Timer?
+    private var loggedTapFailure = false
 
     init(hub: ActivityHub) {
         self.hub = hub
@@ -75,8 +126,57 @@ final class HUDFeature: IslandFeature {
     func syncWithPrefs() {
         let enabled = Prefs.bool(.hudEnabled)
         if enabled, !running { start() } else if !enabled, running { stop() }
-        if running && Prefs.bool(.hudHideSystem) { SystemHUDSuppressor.shared.enable() }
-        else { SystemHUDSuppressor.shared.disable() }
+        let hideSystem = Prefs.bool(.hudHideSystem)
+        let trusted = AXIsProcessTrusted()
+        let osMajor = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
+        var hiding = MediaKeyPolicy.overlayHiding(hudEnabled: running, hideSystem: hideSystem, trusted: trusted, osMajor: osMajor)
+        if hiding == .keyTap, !startKeyTap() {
+            hiding = MediaKeyPolicy.overlayHiding(hudEnabled: running, hideSystem: hideSystem, trusted: false, osMajor: osMajor)
+        }
+        if hiding != .keyTap { keyTap?.stop() }
+        if hiding == .pauseHelper { SystemHUDSuppressor.shared.enable() } else { SystemHUDSuppressor.shared.disable() }
+        watchForTrust(running && hideSystem && !trusted)
+    }
+
+    private func startKeyTap() -> Bool {
+        let tap = keyTap ?? MediaKeyTap { [weak self] change in self?.keyTapChanged(change) }
+        keyTap = tap
+        if tap.start() { return true }
+        if !loggedTapFailure {
+            loggedTapFailure = true
+            NSLog("Island could not create the media key tap although Accessibility reports trusted")
+        }
+        return false
+    }
+
+    /// Polls for the Accessibility grant only while it matters, then starts the tap.
+    private func watchForTrust(_ needed: Bool) {
+        guard needed else {
+            trustTimer?.invalidate()
+            trustTimer = nil
+            return
+        }
+        guard trustTimer == nil else { return }
+        trustTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, AXIsProcessTrusted() else { return }
+                self.syncWithPrefs()
+            }
+        }
+    }
+
+    /// The tap already set the level; show exactly that value and remember it so the listeners do not show it again.
+    private func keyTapChanged(_ change: MediaKeyTap.Change) {
+        guard running else { return }
+        switch change {
+        case let .volume(level, muted):
+            lastVolume = level
+            lastMuted = muted
+            show(title: "Volume", level: Double(level), symbol: HUDSymbols.volume(level: Double(level), muted: muted), muted: muted)
+        case let .brightness(level, display):
+            if display == CGMainDisplayID() { lastBrightness = level }
+            show(title: "Brightness", level: Double(level), symbol: HUDSymbols.brightness(level: Double(level)), muted: false)
+        }
     }
 
     private func start() {

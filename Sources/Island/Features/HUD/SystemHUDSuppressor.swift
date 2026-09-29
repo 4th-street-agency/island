@@ -3,7 +3,8 @@ import Foundation
 /// Hides the macOS volume and brightness overlay by pausing OSDUIHelper (SIGSTOP), and guarantees it comes back.
 /// The watchdog is a tiny shell that blocks on Island's pipe; when Island exits for any reason, including a crash,
 /// the pipe closes and the shell resumes OSDUIHelper. Pausing it also hides the Caps Lock and keyboard backlight
-/// overlays, which the same process draws.
+/// overlays, which the same process draws. Only a fallback for macOS 15 to 25 without Accessibility: on macOS 26+
+/// OSDUIHelper does not draw the overlay (Control Center does), so HUDFeature uses MediaKeyTap there instead.
 @MainActor
 final class SystemHUDSuppressor {
     static let shared = SystemHUDSuppressor()
