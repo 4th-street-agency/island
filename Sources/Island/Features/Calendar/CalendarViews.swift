@@ -18,7 +18,7 @@ struct CalendarPage: View {
                             }))
         case .granted:
             TimelineView(.periodic(from: .now, by: 30)) { context in
-                let items = Array(EventPicker.upcoming(calendar.events, now: context.date).prefix(3))
+                let items = Array(EventPicker.next(calendar.events, now: context.date).prefix(3))
                 if items.isEmpty {
                     EmptyPanelState(symbol: "calendar", title: "No meetings in the next 24 hours",
                                     detail: "Enjoy the open time.",

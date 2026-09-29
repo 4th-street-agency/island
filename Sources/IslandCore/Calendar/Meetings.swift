@@ -81,6 +81,12 @@ public enum EventPicker {
             .sorted { $0.start < $1.start }
     }
 
+    /// Timed events that have not started yet and start within the horizon, soonest first. A meeting already in
+    /// progress is skipped, so "up next" always means the next one.
+    public static func next(_ items: [CalendarItem], now: Date, horizon: TimeInterval = 24 * 3600) -> [CalendarItem] {
+        upcoming(items, now: now, horizon: horizon).filter { $0.start > now }
+    }
+
     /// The event to count down to: starts within `lead`, and stays until five minutes after it began.
     public static func countdownTarget(_ items: [CalendarItem], now: Date, lead: TimeInterval) -> CalendarItem? {
         upcoming(items, now: now).first { item in

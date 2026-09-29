@@ -131,9 +131,9 @@ struct UpNextRow: View {
         }
     }
 
-    /// The soonest timed event that has not ended and starts today.
+    /// The soonest timed event that has not started yet and starts today.
     static func nextToday(_ events: [CalendarItem], now: Date) -> CalendarItem? {
-        EventPicker.upcoming(events, now: now).first { Calendar.current.isDateInToday($0.start) }
+        EventPicker.next(events, now: now).first { Calendar.current.isDateInToday($0.start) }
     }
 }
 

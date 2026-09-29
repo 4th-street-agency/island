@@ -36,6 +36,12 @@ import Testing
         #expect(EventPicker.upcoming(items, now: now).map(\.id) == ["now", "soon"])
     }
 
+    @Test func nextSkipsTheMeetingAlreadyInProgress() {
+        let items = [item("done", start: -3600), item("now", start: -300), item("allday", start: 60, allDay: true),
+                     item("later", start: 1800), item("soon", start: 600), item("tomorrow", start: 30 * 3600)]
+        #expect(EventPicker.next(items, now: now).map(\.id) == ["soon", "later"])
+    }
+
     @Test func countdownRunsFromLeadTimeUntilFiveMinutesIn() {
         let items = [item("standup", start: 240)]
         #expect(EventPicker.countdownTarget(items, now: now, lead: 300)?.id == "standup")
