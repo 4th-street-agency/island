@@ -62,12 +62,25 @@ final class AccessoryFeature: NSObject, IslandFeature, CBCentralManagerDelegate 
 
     @objc private func deviceConnected(_ note: IOBluetoothUserNotification, device: IOBluetoothDevice) {
         // Registering replays every device already connected; only announce connections made afterwards.
-        guard Date().timeIntervalSince(startedAt) > 3 else { return }
-        let name = device.name ?? "Accessory"
-        // Battery levels appear in system_profiler a moment after the connection.
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 2.5) {
+        guard Date().timeIntervalSince(startedAt) > 3, let address = device.addressString else { return }
+        let reportedName = device.name
+        lookUp(reportedName: reportedName, address: address, attempt: 1)
+    }
+
+    /// Battery levels and the connected listing reach system_profiler a moment after the connection, so look
+    /// again once if the device is not listed yet.
+    private func lookUp(reportedName: String?, address: String, attempt: Int) {
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + (attempt == 1 ? 2.5 : 4)) {
             let data = AccessoryFeature.profilerJSON()
-            DispatchQueue.main.async { MainActor.assumeIsolated { self.announce(name: name, profiler: data) } }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    if let peek = AccessoryAnnouncement.make(reportedName: reportedName, address: address, profilerJSON: data) {
+                        self.announce(peek)
+                    } else if attempt == 1 {
+                        self.lookUp(reportedName: reportedName, address: address, attempt: 2)
+                    }
+                }
+            }
         }
     }
 
@@ -84,12 +97,10 @@ final class AccessoryFeature: NSObject, IslandFeature, CBCentralManagerDelegate 
         return data
     }
 
-    private func announce(name: String, profiler: Data) {
-        let accessory = BluetoothProfilerParser.connectedAccessories(fromJSON: profiler).first { $0.name == name }
+    private func announce(_ peek: AccessoryAnnouncement) {
         let now = Date()
         hub.send(.upsert(LiveActivity(
             id: "accessory", kind: .accessory, presentation: .peek, startedAt: now, expiresAt: now.addingTimeInterval(4),
-            title: name, subtitle: accessory?.summary ?? "Connected",
-            symbol: AccessorySymbol.symbol(name: name, minorType: accessory?.minorType), tintHex: "#FFFFFF")))
+            title: peek.title, subtitle: peek.subtitle, symbol: peek.symbol, tintHex: "#FFFFFF")))
     }
 }

@@ -2,14 +2,17 @@ import Foundation
 
 public struct AccessoryBattery: Equatable, Sendable {
     public var name: String
+    /// Uppercase, colon separated, as system_profiler prints it ("F8:D3:F0:68:F3:80").
+    public var address: String?
     public var minorType: String?
     public var main: Int?
     public var left: Int?
     public var right: Int?
     public var caseLevel: Int?
 
-    public init(name: String, minorType: String?, main: Int?, left: Int?, right: Int?, caseLevel: Int?) {
+    public init(name: String, address: String? = nil, minorType: String?, main: Int?, left: Int?, right: Int?, caseLevel: Int?) {
         self.name = name
+        self.address = address
         self.minorType = minorType
         self.main = main
         self.left = left
@@ -39,13 +42,19 @@ public enum BluetoothProfilerParser {
                 for (name, value) in entry {
                     guard let info = value as? [String: Any] else { continue }
                     result.append(AccessoryBattery(
-                        name: name, minorType: info["device_minorType"] as? String,
+                        name: name, address: (info["device_address"] as? String).map(normalizedAddress),
+                        minorType: info["device_minorType"] as? String,
                         main: percent(info["device_batteryLevelMain"]), left: percent(info["device_batteryLevelLeft"]),
                         right: percent(info["device_batteryLevelRight"]), caseLevel: percent(info["device_batteryLevelCase"])))
                 }
             }
         }
         return result
+    }
+
+    /// "f8-d3-f0-68-f3-80" (IOBluetooth) and "F8:D3:F0:68:F3:80" (system_profiler) both become the latter.
+    public static func normalizedAddress(_ address: String) -> String {
+        address.uppercased().replacingOccurrences(of: "-", with: ":")
     }
 
     private static func percent(_ value: Any?) -> Int? {
@@ -66,9 +75,46 @@ public enum AccessorySymbol {
         case "headphones", "headset": return "headphones"
         case "mouse": return "computermouse.fill"
         case "keyboard": return "keyboard.fill"
+        case "magic trackpad", "trackpad": return "rectangle.and.hand.point.up.left.fill"
         case "speaker": return "hifispeaker.fill"
         case "gamepad", "game controller": return "gamecontroller.fill"
         default: return "dot.radiowaves.left.and.right"
+        }
+    }
+}
+
+/// What the island says when a Bluetooth accessory connects.
+public struct AccessoryAnnouncement: Equatable, Sendable {
+    public var title: String
+    public var subtitle: String
+    public var symbol: String
+
+    /// Kinds worth a peek. Phones, watches, HomePods and computers report no kind ("None" or missing) and
+    /// connect on their own for Handoff, so they never get one.
+    static let announcedKinds: Set<String> = ["headphones", "headset", "speaker", "keyboard", "mouse",
+                                             "magic trackpad", "trackpad", "gamepad", "game controller"]
+
+    /// Matches the device by address (names differ in apostrophes and can be missing), and returns nil for
+    /// devices that are not accessories or that system_profiler does not list as connected.
+    public static func make(reportedName: String?, address: String, profilerJSON: Data) -> AccessoryAnnouncement? {
+        let key = BluetoothProfilerParser.normalizedAddress(address)
+        guard let device = BluetoothProfilerParser.connectedAccessories(fromJSON: profilerJSON).first(where: { $0.address == key }),
+              let kind = device.minorType, announcedKinds.contains(kind.lowercased()) else { return nil }
+        let name = device.name.isEmpty ? (reportedName ?? "") : device.name
+        guard !name.isEmpty else { return nil }
+        return AccessoryAnnouncement(title: name, subtitle: device.summary ?? kindLabel(minorType: kind),
+                                     symbol: AccessorySymbol.symbol(name: name, minorType: kind))
+    }
+
+    public static func kindLabel(minorType: String?) -> String {
+        switch minorType?.lowercased() {
+        case "headphones", "headset": return "Headphones connected"
+        case "speaker": return "Speaker connected"
+        case "keyboard": return "Keyboard connected"
+        case "mouse": return "Mouse connected"
+        case "magic trackpad", "trackpad": return "Trackpad connected"
+        case "gamepad", "game controller": return "Controller connected"
+        default: return "Connected"
         }
     }
 }

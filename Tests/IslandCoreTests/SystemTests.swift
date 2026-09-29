@@ -48,5 +48,34 @@ import Testing
         #expect(AccessorySymbol.symbol(name: "WH-1000XM5", minorType: "Headphones") == "headphones")
         #expect(AccessorySymbol.symbol(name: "MX Master 3S", minorType: "Mouse") == "computermouse.fill")
         #expect(AccessorySymbol.symbol(name: "Thing", minorType: nil) == "dot.radiowaves.left.and.right")
+        #expect(AccessorySymbol.symbol(name: "Isaac's Trackpad", minorType: "Magic Trackpad") == "rectangle.and.hand.point.up.left.fill")
+    }
+
+    private let profiler = Data(#"{"SPBluetoothDataType":[{"device_connected":[{"Isaac’s AirPods Pro":{"device_address":"F8:D3:F0:68:F3:80","device_batteryLevelCase":"99%","device_batteryLevelLeft":"80%","device_batteryLevelRight":"76%","device_minorType":"Headphones"}},{"Isaac's Trackpad":{"device_address":"A0:78:17:E2:4F:A7","device_minorType":"Magic Trackpad"}},{"Isaac’s iPhone":{"device_address":"04:2E:C1:6F:C2:00","device_minorType":"None"}},{"Isaac’s HomePod":{"device_address":"94:EA:32:77:7A:B7"}}]}]}"#.utf8)
+
+    @Test func announcementMatchesByAddressNotName() throws {
+        // IOBluetooth gives a lowercase, dash separated address and may spell the name differently.
+        let peek = try #require(AccessoryAnnouncement.make(reportedName: "Isaac's AirPods Pro", address: "f8-d3-f0-68-f3-80",
+                                                           profilerJSON: profiler))
+        #expect(peek.title == "Isaac’s AirPods Pro")
+        #expect(peek.subtitle == "L 80% · R 76% · Case 99%")
+        #expect(peek.symbol == "airpodspro")
+    }
+
+    @Test func announcementNamesTheKindWhenThereIsNoBattery() throws {
+        let peek = try #require(AccessoryAnnouncement.make(reportedName: nil, address: "a0-78-17-e2-4f-a7", profilerJSON: profiler))
+        #expect(peek.title == "Isaac's Trackpad")
+        #expect(peek.subtitle == "Trackpad connected")
+        #expect(AccessoryAnnouncement.kindLabel(minorType: "Headphones") == "Headphones connected")
+        #expect(AccessoryAnnouncement.kindLabel(minorType: "Keyboard") == "Keyboard connected")
+        #expect(AccessoryAnnouncement.kindLabel(minorType: "Mouse") == "Mouse connected")
+        #expect(AccessoryAnnouncement.kindLabel(minorType: "Speaker") == "Speaker connected")
+        #expect(AccessoryAnnouncement.kindLabel(minorType: "Gamepad") == "Controller connected")
+    }
+
+    @Test func announcementSkipsPhonesWatchesAndUnknownDevices() {
+        #expect(AccessoryAnnouncement.make(reportedName: "Isaac’s iPhone", address: "04-2e-c1-6f-c2-00", profilerJSON: profiler) == nil)
+        #expect(AccessoryAnnouncement.make(reportedName: nil, address: "94-ea-32-77-7a-b7", profilerJSON: profiler) == nil)
+        #expect(AccessoryAnnouncement.make(reportedName: nil, address: "00-00-00-00-00-00", profilerJSON: profiler) == nil)
     }
 }
