@@ -49,7 +49,7 @@ struct PanelHeader: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            ForEach(PanelTab.allCases, id: \.self) { tab in
+            ForEach(PanelTab.tabBarCases, id: \.self) { tab in
                 let selected = model.machine.selectedTab == tab
                 Button {
                     withAnimation(IslandMotion.contentIn.animation) { model.send(.selectTab(tab)) }

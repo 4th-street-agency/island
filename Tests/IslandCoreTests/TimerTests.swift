@@ -147,8 +147,60 @@ import Testing
         #expect(TimerDial.litMinutes(remaining: 90 * 60) == 60)
     }
 
-    @Test func timerTabIsSecond() {
+    @Test func timerPageHasNoTabBarIcon() {
         #expect(PanelTab.allCases == [.media, .timer, .calendar, .agents, .tray, .clipboard])
+        #expect(PanelTab.tabBarCases == [.media, .calendar, .agents, .tray, .clipboard])
         #expect(ActivityKind.timer.tab == .timer)
+    }
+}
+
+@Suite struct TimerBumpTests {
+    @Test func atRestEveryTickIsTheBaseHeight() {
+        for distance in stride(from: -30.0, through: 30.0, by: 1.5) {
+            #expect(TimerBump.height(base: 10, full: 30, amount: 0, distance: distance) == 10)
+        }
+    }
+
+    @Test func theTickUnderTheMarkerReachesFullHeight() {
+        #expect(TimerBump.height(base: 10, full: 30, amount: 1, distance: 0) == 30)
+    }
+
+    @Test func theBumpIsSymmetric() {
+        for distance in stride(from: 0.0, through: 20.0, by: 0.5) {
+            let right = TimerBump.height(base: 10, full: 30, amount: 0.8, distance: distance)
+            let left = TimerBump.height(base: 10, full: 30, amount: 0.8, distance: -distance)
+            #expect(right == left)
+        }
+    }
+
+    @Test func heightFallsAwayWithDistance() {
+        var previous = TimerBump.height(base: 10, full: 30, amount: 1, distance: 0)
+        for distance in 1...12 {
+            let height = TimerBump.height(base: 10, full: 30, amount: 1, distance: Double(distance))
+            #expect(height < previous)
+            #expect(height > 10)
+            previous = height
+        }
+    }
+
+    @Test func farTicksStayAtTheBase() {
+        #expect(TimerBump.height(base: 10, full: 30, amount: 1, distance: 30) - 10 < 0.001)
+        // Two sigma out is already down to a seventh of the bump.
+        let twoSigma = TimerBump.height(base: 10, full: 30, amount: 1, distance: 2 * TimerBump.sigma)
+        #expect(twoSigma - 10 < 20 * 0.14)
+    }
+
+    @Test func aFractionalDistanceGlidesBetweenTheNeighbours() {
+        let onTick = TimerBump.height(base: 10, full: 30, amount: 1, distance: 0)
+        let between = TimerBump.height(base: 10, full: 30, amount: 1, distance: 0.5)
+        let next = TimerBump.height(base: 10, full: 30, amount: 1, distance: 1)
+        #expect(between < onTick && between > next)
+    }
+
+    @Test func theAmountScalesTheBumpAndIsClamped() {
+        #expect(abs(TimerBump.height(base: 10, full: 30, amount: 0.5, distance: 0) - 20) < 1e-9)
+        // A spring can overshoot; the bump never goes past full height or below the base.
+        #expect(TimerBump.height(base: 10, full: 30, amount: 1.3, distance: 0) == 30)
+        #expect(TimerBump.height(base: 10, full: 30, amount: -0.2, distance: 0) == 10)
     }
 }

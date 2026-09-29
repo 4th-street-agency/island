@@ -94,6 +94,20 @@ public enum TimerDial {
     }
 }
 
+/// The focus bump on the dial: at rest every tick has the same short `base` height; while the dial is dragged or
+/// scrolled the tick under the marker grows to `full` and its neighbours taper down on both sides like a bell.
+/// `amount` (0...1) is how far the bump has grown in; the view springs it up when motion starts and back to 0
+/// when it stops. `distance` is in ticks from the marker and may be fractional, so the bump can glide.
+public enum TimerBump {
+    /// Standard deviation of the bell, in ticks. About 8 to 10 ticks each side visibly taper.
+    public static let sigma = 4.0
+
+    public static func height(base: Double, full: Double, amount: Double, distance: Double) -> Double {
+        let amount = min(1, max(0, amount))
+        return base + (full - base) * amount * exp(-(distance * distance) / (2 * sigma * sigma))
+    }
+}
+
 public enum KeepAwakeDuration: CaseIterable, Equatable, Sendable {
     case fifteenMinutes, oneHour, twoHours, untilStopped
 

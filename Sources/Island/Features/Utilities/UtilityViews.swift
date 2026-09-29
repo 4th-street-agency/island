@@ -5,12 +5,15 @@ import IslandCore
 struct HeaderIcon: View {
     let symbol: String
     var active = false
+    /// The page this icon opens is showing: the same capsule the left tab icons get.
+    var selected = false
 
     var body: some View {
         Image(systemName: symbol)
             .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(active ? (Color(hex: "#FFD60A") ?? .yellow) : .white.opacity(0.6))
+            .foregroundStyle(active ? (Color(hex: "#FFD60A") ?? .yellow) : .white.opacity(selected ? 1 : 0.6))
             .frame(width: 26, height: 22)
+            .background(Capsule().fill(.white.opacity(selected ? 0.14 : 0)))
             .contentShape(Rectangle())
     }
 }
@@ -37,7 +40,7 @@ struct UtilityControls: View {
             Button {
                 withAnimation(IslandMotion.contentIn.animation) { model.send(.selectTab(.timer)) }
             } label: {
-                HeaderIcon(symbol: "timer", active: utilities.timer != nil)
+                HeaderIcon(symbol: "timer", active: utilities.timer != nil, selected: model.machine.selectedTab == .timer)
             }
             .buttonStyle(PressScaleStyle())
             .help("Timer")

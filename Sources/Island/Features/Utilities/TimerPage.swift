@@ -28,8 +28,10 @@ private struct TimerCard: View {
     @ObservedObject var utilities: UtilitiesFeature
     let now: Date
     @State private var scrollRemainder = 0.0
+    @StateObject private var focus = DialFocus()
 
     private static let presets: [(label: String, minutes: Int)] = [("15m", 15), ("25m", 25), ("45m", 45), ("1h", 60)]
+    private static let scrollPointsPerMinute = 6.0
     private var amber: Color { TimerPage.amber }
 
     var body: some View {
@@ -58,7 +60,7 @@ private struct TimerCard: View {
                 HStack(spacing: 6) {
                     ForEach(Self.presets, id: \.minutes) { preset in
                         let selected = utilities.defaultMinutes == preset.minutes
-                        Button(preset.label) { select(preset.minutes) }
+                        Button(preset.label) { select(preset.minutes, bump: false) }
                             .buttonStyle(TimerPillStyle(fill: selected ? amber : .white.opacity(0.12),
                                                         foreground: selected ? .black.opacity(0.85) : .white.opacity(0.85),
                                                         height: 24, font: 12))
@@ -74,8 +76,8 @@ private struct TimerCard: View {
         let lit = remaining.map(TimerDial.litMinutes(remaining:)) ?? utilities.defaultMinutes
         // The last lit tick fades with the minute it is spending, so the drain is smooth rather than one step a minute.
         let partial = remaining.map { min(1, max(0, $0 / 60 - Double(lit - 1))) } ?? 1
-        return MinuteRuler(lit: lit, partial: partial, interactive: utilities.timer == nil,
-                           onPick: select, onScroll: scroll)
+        return MinuteRuler(lit: lit, partial: partial, bumpAmount: focus.amount, bumpCenter: focus.center,
+                           interactive: utilities.timer == nil, onPick: { select($0) }, onScroll: scroll)
             .frame(maxHeight: .infinity)
     }
 
@@ -118,10 +120,12 @@ private struct TimerCard: View {
 
     // MARK: Picking
 
-    /// Moves the selection, with one light tap on the trackpad for every minute passed.
-    private func select(_ minute: Int) {
+    /// Moves the selection, with one light tap on the trackpad for every minute passed. `bump` lets the dial grow
+    /// its focus bump: on for drag and scroll, off for the preset buttons.
+    private func select(_ minute: Int, bump: Bool = true) {
         let from = utilities.defaultMinutes
         let to = min(TimerDial.minutes.upperBound, max(TimerDial.minutes.lowerBound, minute))
+        if bump { focus.moved(to: to) }
         guard to != from else { return }
         for _ in TimerDial.minutesCrossed(from: from, to: to) {
             NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
@@ -134,24 +138,38 @@ private struct TimerCard: View {
         if event.phase == .began { scrollRemainder = 0 }
         // A trackpad scrolls sideways along the ruler; a wheel has only the vertical axis.
         let delta = event.hasPreciseScrollingDeltas ? event.scrollingDeltaX : event.scrollingDeltaY
-        let step = TimerDial.scrollStep(accumulated: scrollRemainder, delta: Double(delta), pointsPerMinute: 6)
+        guard delta != 0 else { return }
+        let step = TimerDial.scrollStep(accumulated: scrollRemainder, delta: Double(delta), pointsPerMinute: Self.scrollPointsPerMinute)
         scrollRemainder = step.remainder
-        if step.minutes != 0 { select(utilities.defaultMinutes + step.minutes) }
+        select(utilities.defaultMinutes + step.minutes)
     }
 }
 
 /// 60 ticks, one per minute, labelled every 5. Ticks up to `lit` glow amber with a gradient, the rest are dim,
 /// and a small triangle marks the last lit one.
-private struct MinuteRuler: View {
+///
+/// While the dial is moved, the tick under the marker grows and its neighbours taper (`TimerBump`). `bumpAmount`
+/// and `bumpCenter` are the animatable part: `DialFocus` springs them, and the ruler redraws once per frame only
+/// while a spring runs.
+private struct MinuteRuler: View, Animatable {
     let lit: Int
     let partial: Double
+    var bumpAmount: Double
+    var bumpCenter: Double
     let interactive: Bool
     let onPick: (Int) -> Void
     let onScroll: (NSEvent) -> Void
 
+    var animatableData: AnimatablePair<Double, Double> {
+        get { AnimatablePair(bumpAmount, bumpCenter) }
+        set { (bumpAmount, bumpCenter) = (newValue.first, newValue.second) }
+    }
+
     private static let inset: CGFloat = 8
     private static let labelHeight: CGFloat = 13
     private static let triangleHeight: CGFloat = 6
+    /// The resting tick height, as a share of the room between the labels and the marker.
+    private static let baseFraction: CGFloat = 0.55
 
     var body: some View {
         GeometryReader { proxy in
@@ -188,7 +206,9 @@ private struct MinuteRuler: View {
             let x = Self.inset + CGFloat(TimerDial.centerX(ofMinute: minute, width: width))
             let major = minute % 5 == 0
             let isLast = minute == lit
-            let height = tickSpace * (isLast ? 1 : major ? 0.92 : 0.78)
+            // Every tick is the same short height at rest; the bump grows them up from the shared baseline.
+            let height = TimerBump.height(base: tickSpace * Self.baseFraction, full: tickSpace, amount: bumpAmount,
+                                          distance: Double(minute) - bumpCenter)
             let rect = CGRect(x: x - 1, y: tickBottom - height, width: 2, height: height)
             let path = Path(roundedRect: rect, cornerRadius: 1)
             context.fill(path, with: .color(.white.opacity(0.2)))
@@ -212,6 +232,39 @@ private struct MinuteRuler: View {
             triangle.closeSubpath()
             context.fill(triangle, with: .color(amber.opacity(max(0.4, partial))))
         }
+    }
+}
+
+/// Drives the dial's focus bump. While the dial is being dragged or scrolled `amount` springs up to 1 and
+/// `center` glides to the selected minute; 0.35 s after the last movement `amount` springs back to 0.
+@MainActor
+final class DialFocus: ObservableObject {
+    @Published private(set) var amount = 0.0
+    @Published private(set) var center = 0.0
+    private var settle: DispatchWorkItem?
+
+    /// The selection is at `minute` and something is moving it.
+    func moved(to minute: Int) {
+        let target = Double(minute)
+        if amount == 0 {
+            // Start on the marker, then grow.
+            var jump = Transaction()
+            jump.disablesAnimations = true
+            withTransaction(jump) { center = target }
+            withAnimation(IslandMotion.hoverIn.animation) { amount = 1 }
+        } else if center != target {
+            withAnimation(IslandMotion.hoverOut.animation) { center = target }
+        }
+        settle?.cancel()
+        let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.rest() } }
+        settle = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
+    }
+
+    private func rest() {
+        settle = nil
+        guard amount != 0 else { return }
+        withAnimation(IslandMotion.hoverOut.animation) { amount = 0 }
     }
 }
 

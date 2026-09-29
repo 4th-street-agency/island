@@ -2,6 +2,10 @@ import Foundation
 
 public enum PanelTab: String, CaseIterable, Sendable, Codable {
     case media, timer, calendar, agents, tray, clipboard
+
+    /// The tabs shown as icons on the left of the panel header. The Timer page has none: it opens only from the
+    /// header's timer icon on the right.
+    public static let tabBarCases: [PanelTab] = allCases.filter { $0 != .timer }
 }
 
 public enum ActivityKind: String, CaseIterable, Sendable, Codable {
