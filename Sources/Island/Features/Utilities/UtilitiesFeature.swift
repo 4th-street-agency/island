@@ -7,6 +7,8 @@ final class UtilitiesFeature: ObservableObject, IslandFeature {
     @Published private(set) var keepAwakeOn = false
     @Published private(set) var keepAwakeUntil: Date?
     @Published private(set) var timer: CountdownTimer?
+    /// The length the Timer tab has selected, remembered across launches (`timer.defaultMinutes`).
+    @Published private(set) var defaultMinutes = 25
 
     private let hub: ActivityHub
     private var assertion: IOPMAssertionID = 0
@@ -17,7 +19,12 @@ final class UtilitiesFeature: ObservableObject, IslandFeature {
         hub.everySecond { [weak self] now in self?.tick(now) }
     }
 
-    func syncWithPrefs() {}
+    /// Also runs on every prefs change, so this is where the remembered length is read (the prefs defaults are
+    /// registered after the model is built).
+    func syncWithPrefs() {
+        let stored = Self.storedDefaultMinutes()
+        if stored != defaultMinutes { defaultMinutes = stored }
+    }
 
     func keepAwake(_ duration: KeepAwakeDuration) {
         stopKeepAwake()
@@ -40,14 +47,46 @@ final class UtilitiesFeature: ObservableObject, IslandFeature {
         hub.send(.remove(id: "keepAwake"))
     }
 
+    var isTimerPaused: Bool { timer?.isPaused ?? false }
+
+    /// The pick on the Timer tab's ruler and presets. Clamped to 1...60 and written to the prefs.
+    func setDefaultMinutes(_ minutes: Int) {
+        let clamped = min(TimerDial.minutes.upperBound, max(TimerDial.minutes.lowerBound, minutes))
+        guard clamped != defaultMinutes else { return }
+        defaultMinutes = clamped
+        Prefs.set(clamped, .timerDefaultMinutes)
+    }
+
     func startTimer(minutes: Int) {
         timer = CountdownTimer(startedAt: Date(), duration: TimeInterval(minutes * 60))
+        publish(Date())
+    }
+
+    func pauseTimer() {
+        guard timer != nil else { return }
+        timer?.pause(at: Date())
+        publish(Date())
+    }
+
+    func resumeTimer() {
+        guard timer != nil else { return }
+        timer?.resume(at: Date())
+        publish(Date())
+    }
+
+    func extendTimer(minutes: Int) {
+        guard timer != nil else { return }
+        timer?.extend(by: TimeInterval(minutes * 60))
         publish(Date())
     }
 
     func cancelTimer() {
         timer = nil
         hub.send(.remove(id: "timer"))
+    }
+
+    private static func storedDefaultMinutes() -> Int {
+        min(TimerDial.minutes.upperBound, max(TimerDial.minutes.lowerBound, Prefs.int(.timerDefaultMinutes)))
     }
 
     private func tick(_ now: Date) {

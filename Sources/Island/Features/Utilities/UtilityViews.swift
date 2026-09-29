@@ -16,7 +16,13 @@ struct HeaderIcon: View {
 }
 
 struct UtilityControls: View {
+    @ObservedObject var model: AppModel
     @ObservedObject var utilities: UtilitiesFeature
+
+    init(model: AppModel) {
+        self.model = model
+        self.utilities = model.utilities
+    }
 
     var body: some View {
         HStack(spacing: 2) {
@@ -27,12 +33,14 @@ struct UtilityControls: View {
                 }
                 return KeepAwakeDuration.allCases.map { duration in .item(duration.title) { utilities.keepAwake(duration) } }
             }
-            MenuIconButton(symbol: "timer", active: utilities.timer != nil, help: "Timer") {
-                var entries: [MenuEntry] = []
-                if utilities.timer != nil { entries += [.item("Cancel timer") { utilities.cancelTimer() }, .separator] }
-                entries += [5, 15, 25].map { minutes in .item("\(minutes) minutes") { utilities.startTimer(minutes: minutes) } }
-                return entries
+            // A plain button that opens the Timer tab. The menu it replaced moved to the tab itself.
+            Button {
+                withAnimation(IslandMotion.contentIn.animation) { model.send(.selectTab(.timer)) }
+            } label: {
+                HeaderIcon(symbol: "timer", active: utilities.timer != nil)
             }
+            .buttonStyle(PressScaleStyle())
+            .help("Timer")
         }
     }
 }

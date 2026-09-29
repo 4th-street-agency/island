@@ -5,6 +5,7 @@ extension PanelTab {
     var symbol: String {
         switch self {
         case .media: return "music.note"
+        case .timer: return "timer"
         case .calendar: return "calendar"
         case .agents: return "sparkles"
         case .tray: return "tray.full"
@@ -15,6 +16,7 @@ extension PanelTab {
     var title: String {
         switch self {
         case .media: return "Now Playing"
+        case .timer: return "Timer"
         case .calendar: return "Calendar"
         case .agents: return "Agents"
         case .tray: return "Tray"
@@ -74,7 +76,7 @@ struct HeaderAccessories: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            UtilityControls(utilities: model.utilities)
+            UtilityControls(model: model)
             HeaderBattery()
             Button {
                 NotificationCenter.default.post(name: .islandOpenSettings, object: nil)
@@ -96,6 +98,8 @@ struct PanelPage: View {
         switch tab {
         case .media:
             MediaPage(media: model.media, utilities: model.utilities, calendar: model.calendar, stats: model.stats)
+        case .timer:
+            TimerPage(utilities: model.utilities)
         case .calendar:
             CalendarPage(calendar: model.calendar)
         case .agents:

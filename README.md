@@ -16,7 +16,7 @@ A Dynamic Island for the Mac menu bar. Internal tool, built from source.
 10. Volume and brightness HUD in the island; optional suppression of the system HUD (off by default).
 11. Power: plugged in, unplugged, low battery, full, low power mode.
 12. Accessories: AirPods and other Bluetooth audio battery per bud and case on connect.
-13. Keep awake (15 min, 1 h, 2 h, until stopped) and a countdown timer (5, 15, 25 min).
+13. Keep awake (15 min, 1 h, 2 h, until stopped) and a Timer tab with a 1 to 60 minute dial, pause, resume and +5m.
 14. Welcome peek on launch and unlock.
 15. Settings window, menu bar item, launch at login, hide in full screen, hide from screen capture, glass mode, contrast outline.
 16. Notch style on screens with a physical notch: the island takes the notch's own shape instead of floating, with concave shoulder corners flush to the top edge. External displays keep the floating island.
@@ -32,6 +32,7 @@ A Dynamic Island for the Mac menu bar. Internal tool, built from source.
     open "island://debug?demo=meeting"      # also: agent, download, hud, peek, timer, clear
     open "island://debug?shape=expanded&tab=agents"
     open "island://debug?shape=collapsed"
+    open "island://debug?timer=25"          # a real timer; also: pause, resume, extend, cancel
 
 ## Keep permissions across rebuilds
 

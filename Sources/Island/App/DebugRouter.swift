@@ -19,6 +19,7 @@ extension AppModel {
         if let forceNotch = query["forceNotch"] {
             notchOverride = forceNotch == "on" ? Self.simulatedNotch : nil
         }
+        if let timer = query["timer"] { runTimerDebug(timer) }
         // Demos that change the drag state return that input, so it joins the batch below.
         var inputs: [IslandInput] = query["demo"].map(runDemo) ?? []
         // Open or close first: opening reselects the primary activity's tab, so the requested tab must come after.
@@ -29,6 +30,17 @@ extension AppModel {
         if query["shape"] == "collapsed", machine.isExpanded { inputs.append(.escape) }
         if let tab = query["tab"].flatMap(PanelTab.init(rawValue:)) { inputs.append(.selectTab(tab)) }
         send(inputs)
+    }
+
+    /// `timer=<minutes>` starts a real countdown; `pause`, `resume`, `extend` and `cancel` drive it.
+    private func runTimerDebug(_ command: String) {
+        switch command {
+        case "pause": utilities.pauseTimer()
+        case "resume": utilities.resumeTimer()
+        case "extend": utilities.extendTimer(minutes: 5)
+        case "cancel": utilities.cancelTimer()
+        default: if let minutes = Int(command), minutes > 0 { utilities.startTimer(minutes: minutes) }
+        }
     }
 
     private func runDemo(_ name: String) -> [IslandInput] {

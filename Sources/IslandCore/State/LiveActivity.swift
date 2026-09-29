@@ -1,7 +1,7 @@
 import Foundation
 
 public enum PanelTab: String, CaseIterable, Sendable, Codable {
-    case media, calendar, agents, tray, clipboard
+    case media, timer, calendar, agents, tray, clipboard
 }
 
 public enum ActivityKind: String, CaseIterable, Sendable, Codable {
@@ -27,6 +27,7 @@ public enum ActivityKind: String, CaseIterable, Sendable, Codable {
     public var tab: PanelTab? {
         switch self {
         case .nowPlaying: return .media
+        case .timer: return .timer
         case .meeting: return .calendar
         case .agentWaiting, .agentDone: return .agents
         case .download, .screenshot, .trayDrop: return .tray

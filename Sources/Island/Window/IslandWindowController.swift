@@ -96,13 +96,14 @@ final class IslandWindowController {
     }
 
     /// A swipe up closes the open panel when it starts in the header strip, or anywhere that is not one of
-    /// the panel's scrolling lists (Clipboard, Agents, the tray's card strip), which must scroll instead.
+    /// the panel's scrolling lists (Clipboard, Agents, the tray's card strip) or the Timer tab's ruler, which must
+    /// scroll instead.
     private func swipeUpMayClose(at event: NSEvent) -> Bool {
         let point = event.locationInWindow
         if model.metrics.isInPanelHeader(CGPoint(x: point.x, y: panel.frame.height - point.y)) { return true }
         var view = panel.contentView?.hitTest(point)
         while let current = view {
-            if current is NSScrollView { return false }
+            if current is NSScrollView || current is ScrollCapturingView { return false }
             view = current.superview
         }
         return true
