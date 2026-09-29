@@ -1,3 +1,4 @@
+import AppKit
 import ApplicationServices
 import AudioToolbox
 import CoreAudio
@@ -42,16 +43,18 @@ enum AudioOutput {
     static func canSetVolume(_ device: AudioObjectID) -> Bool { isSettable(volumeAddress, on: device) }
     static func canMute(_ device: AudioObjectID) -> Bool { isSettable(muteAddress, on: device) }
 
-    static func setVolume(_ level: Float, on device: AudioObjectID) {
+    @discardableResult
+    static func setVolume(_ level: Float, on device: AudioObjectID) -> Bool {
         var address = volumeAddress
         var value = Float32(min(1, max(0, level)))
-        AudioObjectSetPropertyData(device, &address, 0, nil, UInt32(MemoryLayout<Float32>.size), &value)
+        return AudioObjectSetPropertyData(device, &address, 0, nil, UInt32(MemoryLayout<Float32>.size), &value) == noErr
     }
 
-    static func setMuted(_ muted: Bool, on device: AudioObjectID) {
+    @discardableResult
+    static func setMuted(_ muted: Bool, on device: AudioObjectID) -> Bool {
         var address = muteAddress
         var value = UInt32(muted ? 1 : 0)
-        AudioObjectSetPropertyData(device, &address, 0, nil, UInt32(MemoryLayout<UInt32>.size), &value)
+        return AudioObjectSetPropertyData(device, &address, 0, nil, UInt32(MemoryLayout<UInt32>.size), &value) == noErr
     }
 
     private static func isSettable(_ address: AudioObjectPropertyAddress, on device: AudioObjectID) -> Bool {
@@ -117,10 +120,27 @@ final class HUDFeature: IslandFeature {
     private var deviceListener: AudioObjectPropertyListenerBlock?
     private var keyTap: MediaKeyTap?
     private var trustTimer: Timer?
+    private var revokeTimer: Timer?
+    private var launchObserver: NSObjectProtocol?
     private var loggedTapFailure = false
+
+    /// Apps whose own active media key tap would sit ahead of Island's if they launch after it.
+    private static let keyRivals: Set<String> = ["pro.betterdisplay.BetterDisplay"]
+    /// How long the CoreAudio listener and the brightness poll ignore the value the tap just set.
+    private static let echoWindow: TimeInterval = 0.2
 
     init(hub: ActivityHub) {
         self.hub = hub
+        launchObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            guard let id = app?.bundleIdentifier else { return }
+            MainActor.assumeIsolated {
+                guard Self.keyRivals.contains(id) else { return }
+                self?.rivalLaunched()
+            }
+        }
     }
 
     func syncWithPrefs() {
@@ -136,10 +156,13 @@ final class HUDFeature: IslandFeature {
         if hiding != .keyTap { keyTap?.stop() }
         if hiding == .pauseHelper { SystemHUDSuppressor.shared.enable() } else { SystemHUDSuppressor.shared.disable() }
         watchForTrust(running && hideSystem && !trusted)
+        watchForRevocation(hiding == .keyTap)
     }
 
     private func startKeyTap() -> Bool {
-        let tap = keyTap ?? MediaKeyTap { [weak self] change in self?.keyTapChanged(change) }
+        let tap = keyTap ?? MediaKeyTap(
+            onChange: { [weak self] change in self?.keyTapChanged(change) },
+            onTrustLost: { [weak self] in self?.syncWithPrefs() })
         keyTap = tap
         if tap.start() { return true }
         if !loggedTapFailure {
@@ -163,6 +186,35 @@ final class HUDFeature: IslandFeature {
                 self.syncWithPrefs()
             }
         }
+    }
+
+    /// While the tap runs, notices Accessibility being switched off; syncWithPrefs then tears the tap down and falls back.
+    private func watchForRevocation(_ needed: Bool) {
+        guard needed else {
+            revokeTimer?.invalidate()
+            revokeTimer = nil
+            return
+        }
+        guard revokeTimer == nil else { return }
+        revokeTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, !AXIsProcessTrusted() else { return }
+                self.syncWithPrefs()
+            }
+        }
+    }
+
+    /// Island owns the keys: a tap created later is inserted ahead of Island's, so recreate Island's tap to be first again.
+    /// Once at launch and once a little later, in case the app installs its tap after it finishes launching.
+    private func rivalLaunched() {
+        recreateKeyTap()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.recreateKeyTap() }
+    }
+
+    private func recreateKeyTap() {
+        guard let keyTap, keyTap.isRunning else { return }
+        keyTap.stop()
+        syncWithPrefs()
     }
 
     /// The tap already set the level; show exactly that value and remember it so the listeners do not show it again.
@@ -238,6 +290,8 @@ final class HUDFeature: IslandFeature {
         let muted = AudioOutput.isMuted(id)
         defer { lastVolume = volume; lastMuted = muted }
         guard volume != lastVolume || muted != lastMuted else { return }
+        if case let .volume(level, echoMuted)? = keyTap?.recentChange(within: Self.echoWindow),
+           abs(level - volume) < 0.002, echoMuted == muted { return }
         show(title: "Volume", level: Double(volume), symbol: HUDSymbols.volume(level: Double(volume), muted: muted), muted: muted)
     }
 
@@ -245,6 +299,8 @@ final class HUDFeature: IslandFeature {
         guard let level = DisplayBrightness.level() else { return }
         defer { lastBrightness = level }
         guard let last = lastBrightness, abs(level - last) > 0.004 else { return }
+        if case let .brightness(set, display)? = keyTap?.recentChange(within: Self.echoWindow),
+           display == CGMainDisplayID(), abs(set - level) < 0.004 { return }
         show(title: "Brightness", level: Double(level), symbol: HUDSymbols.brightness(level: Double(level)), muted: false)
     }
 

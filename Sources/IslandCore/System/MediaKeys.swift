@@ -74,8 +74,8 @@ public enum MediaKeyPolicy {
     }
 
     public static func overlayHiding(hudEnabled: Bool, hideSystem: Bool, trusted: Bool, osMajor: Int) -> OverlayHiding {
+        if tapShouldRun(hudEnabled: hudEnabled, hideSystem: hideSystem, trusted: trusted) { return .keyTap }
         guard hudEnabled, hideSystem else { return .none }
-        if trusted { return .keyTap }
         return osMajor < 26 ? .pauseHelper : .none
     }
 
@@ -91,6 +91,35 @@ public enum MediaKeyPolicy {
         case .mute: return .consume(event.isRepeat ? nil : .toggleMute)
         case .brightnessUp: return .consume(.brightness(up: true, fine: fine))
         case .brightnessDown: return .consume(.brightness(up: false, fine: fine))
+        }
+    }
+}
+
+/// Tracks presses on the tap thread so a press is never split and a key Island failed to act on is never swallowed.
+/// A key up is consumed exactly when its key down was; a key down whose action fails passes through.
+public struct MediaKeyPresses: Sendable {
+    private var consumed: Set<MediaKey> = []
+
+    public init() {}
+
+    /// Returns true to consume the event. `perform` applies the action and returns whether it took effect.
+    public mutating func handle(_ event: MediaKeyEvent, fine: Bool, context: MediaKeyContext,
+                                perform: (MediaKeyAction) -> Bool) -> Bool {
+        guard event.isDown else { return consumed.remove(event.key) != nil }
+        switch MediaKeyPolicy.decide(event, fine: fine, context: context) {
+        case .passThrough:
+            consumed.remove(event.key)
+            return false
+        case .consume(nil):
+            // A held mute: part of the press only if the first down was ours.
+            return consumed.contains(event.key)
+        case let .consume(.some(action)):
+            guard perform(action) else {
+                consumed.remove(event.key)
+                return false
+            }
+            consumed.insert(event.key)
+            return true
         }
     }
 }

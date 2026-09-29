@@ -138,4 +138,55 @@ import Testing
         #expect(MediaKeyStep.apply(.volume(up: false, fine: false), to: VolumeState(level: 0.5, muted: true)) == VolumeState(level: 0.4375, muted: false))
         #expect(MediaKeyStep.apply(.volume(up: true, fine: true), to: VolumeState(level: 0.5, muted: false)) == VolumeState(level: 0.515625, muted: false))
     }
+
+    // MARK: Presses (a press is never split, a failed action is never swallowed)
+
+    func down(_ key: MediaKey, repeating: Bool = false) -> MediaKeyEvent { MediaKeyEvent(key: key, isDown: true, isRepeat: repeating) }
+    func up(_ key: MediaKey) -> MediaKeyEvent { MediaKeyEvent(key: key, isDown: false, isRepeat: false) }
+
+    @Test func aFailedActionPassesTheWholePressThrough() {
+        var presses = MediaKeyPresses()
+        #expect(presses.handle(down(.brightnessUp), fine: false, context: active) { _ in false } == false)
+        #expect(presses.handle(up(.brightnessUp), fine: false, context: active) { _ in true } == false)
+    }
+
+    @Test func aConsumedDownConsumesItsUpEvenIfAvailabilityChanges() {
+        var presses = MediaKeyPresses()
+        var performed: [MediaKeyAction] = []
+        #expect(presses.handle(down(.brightnessUp), fine: false, context: active) { performed.append($0); return true })
+        let gone = MediaKeyContext(tapActive: true, volumeAvailable: true, brightnessAvailable: false)
+        #expect(presses.handle(up(.brightnessUp), fine: false, context: gone) { _ in true })
+        #expect(performed == [.brightness(up: true, fine: false)])
+        // The press is over: a stray second up is not ours.
+        #expect(presses.handle(up(.brightnessUp), fine: false, context: active) { _ in true } == false)
+    }
+
+    @Test func aPassedDownPassesItsUpEvenIfAvailabilityChanges() {
+        var presses = MediaKeyPresses()
+        let noVolume = MediaKeyContext(tapActive: true, volumeAvailable: false, brightnessAvailable: true)
+        #expect(presses.handle(down(.volumeUp), fine: false, context: noVolume) { _ in true } == false)
+        #expect(presses.handle(up(.volumeUp), fine: false, context: active) { _ in true } == false)
+    }
+
+    @Test func anUpWithoutItsDownPassesThrough() {
+        var presses = MediaKeyPresses()
+        #expect(presses.handle(up(.mute), fine: false, context: active) { _ in true } == false)
+    }
+
+    @Test func heldMuteRepeatsFollowTheFirstDown() {
+        var presses = MediaKeyPresses()
+        var count = 0
+        #expect(presses.handle(down(.mute), fine: false, context: active) { _ in count += 1; return true })
+        #expect(presses.handle(down(.mute, repeating: true), fine: false, context: active) { _ in count += 1; return true })
+        #expect(count == 1)
+        var fresh = MediaKeyPresses()
+        #expect(fresh.handle(down(.mute, repeating: true), fine: false, context: active) { _ in true } == false)
+    }
+
+    @Test func aHeldVolumeKeyThatStartsFailingPassesFromThere() {
+        var presses = MediaKeyPresses()
+        #expect(presses.handle(down(.volumeUp), fine: false, context: active) { _ in true })
+        #expect(presses.handle(down(.volumeUp, repeating: true), fine: false, context: active) { _ in false } == false)
+        #expect(presses.handle(up(.volumeUp), fine: false, context: active) { _ in true } == false)
+    }
 }

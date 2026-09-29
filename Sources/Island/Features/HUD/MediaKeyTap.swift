@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import CoreAudio
 import CoreGraphics
 import IslandCore
@@ -17,13 +18,26 @@ final class MediaKeyTap: @unchecked Sendable {
     private static let systemDefinedType: UInt32 = 14
 
     private let onChange: @MainActor (Change) -> Void
+    private let onTrustLost: @MainActor () -> Void
     private let lock = NSLock()
     private var tap: CFMachPort?
     private var runLoop: CFRunLoop?
-    private var active = false
+    private var lastChange: (change: Change, at: Date)?
+    /// Only touched on the tap thread (reset in `start` before the thread exists).
+    private var presses = MediaKeyPresses()
 
-    init(onChange: @escaping @MainActor (Change) -> Void) {
+    init(onChange: @escaping @MainActor (Change) -> Void, onTrustLost: @escaping @MainActor () -> Void) {
         self.onChange = onChange
+        self.onTrustLost = onTrustLost
+    }
+
+    /// The level Island set in the last `interval` seconds, so the CoreAudio listener and the brightness poll can
+    /// ignore their echo of it and one press shows the HUD once.
+    func recentChange(within interval: TimeInterval) -> Change? {
+        lock.withLock {
+            guard let lastChange, Date().timeIntervalSince(lastChange.at) <= interval else { return nil }
+            return lastChange.change
+        }
     }
 
     var isRunning: Bool { lock.withLock { tap != nil } }
@@ -45,6 +59,7 @@ final class MediaKeyTap: @unchecked Sendable {
             CFMachPortInvalidate(port)
             return false
         }
+        presses = MediaKeyPresses()
         let ready = DispatchSemaphore(value: 0)
         let thread = Thread { [weak self] in
             let loop = CFRunLoopGetCurrent()
@@ -55,10 +70,7 @@ final class MediaKeyTap: @unchecked Sendable {
         }
         thread.name = "Island media keys"
         thread.qualityOfService = .userInteractive
-        lock.withLock {
-            tap = port
-            active = true
-        }
+        lock.withLock { tap = port }
         thread.start()
         ready.wait()
         return true
@@ -66,7 +78,7 @@ final class MediaKeyTap: @unchecked Sendable {
 
     func stop() {
         let (port, loop): (CFMachPort?, CFRunLoop?) = lock.withLock {
-            defer { tap = nil; runLoop = nil; active = false }
+            defer { tap = nil; runLoop = nil }
             return (tap, runLoop)
         }
         guard let port else { return }
@@ -79,7 +91,13 @@ final class MediaKeyTap: @unchecked Sendable {
 
     private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            if let port = lock.withLock({ tap }) { CGEvent.tapEnable(tap: port, enable: true) }
+            if AXIsProcessTrusted() {
+                if let port = lock.withLock({ tap }) { CGEvent.tapEnable(tap: port, enable: true) }
+            } else {
+                // Accessibility was revoked: leave the tap off and let HUDFeature tear it down and fall back.
+                let onTrustLost = onTrustLost
+                DispatchQueue.main.async { MainActor.assumeIsolated { onTrustLost() } }
+            }
             return Unmanaged.passUnretained(event)
         }
         guard type.rawValue == Self.systemDefinedType,
@@ -92,22 +110,18 @@ final class MediaKeyTap: @unchecked Sendable {
         let device = key.key.isVolume ? AudioOutput.defaultDevice() : nil
         let display = key.key.isVolume ? nil : Self.display(at: event.location)
         let context = MediaKeyContext(
-            tapActive: lock.withLock { active },
+            tapActive: lock.withLock { tap != nil },
             volumeAvailable: device.map { key.key == .mute ? AudioOutput.canMute($0) : AudioOutput.canSetVolume($0) } ?? false,
             brightnessAvailable: display.map(DisplayBrightness.canChange) ?? false)
 
-        switch MediaKeyPolicy.decide(key, fine: fine, context: context) {
-        case .passThrough:
-            return Unmanaged.passUnretained(event)
-        case .consume(nil):
-            return nil
-        case let .consume(.some(action)):
-            if let change = apply(action, device: device, display: display) {
-                let onChange = onChange
-                DispatchQueue.main.async { MainActor.assumeIsolated { onChange(change) } }
-            }
-            return nil
+        let consume = presses.handle(key, fine: fine, context: context) { action in
+            guard let change = apply(action, device: device, display: display) else { return false }
+            lock.withLock { lastChange = (change, Date()) }
+            let onChange = onChange
+            DispatchQueue.main.async { MainActor.assumeIsolated { onChange(change) } }
+            return true
         }
+        return consume ? nil : Unmanaged.passUnretained(event)
     }
 
     private func apply(_ action: MediaKeyAction, device: AudioObjectID?, display: CGDirectDisplayID?) -> Change? {
@@ -117,12 +131,18 @@ final class MediaKeyTap: @unchecked Sendable {
             let target = Float(MediaKeyStep.next(Double(level), up: up, fine: fine))
             guard DisplayBrightness.set(target, on: display) else { return nil }
             return .brightness(target, display: display)
-        case .volume, .toggleMute:
+        case .toggleMute:
+            // Mute needs only a settable mute; the level is for the HUD and may be missing.
+            guard let device else { return nil }
+            let muted = !AudioOutput.isMuted(device)
+            guard AudioOutput.setMuted(muted, on: device) else { return nil }
+            return .volume(AudioOutput.volume(of: device) ?? 0, muted: muted)
+        case .volume:
             guard let device, let level = AudioOutput.volume(of: device) else { return nil }
             let muted = AudioOutput.isMuted(device)
             let next = MediaKeyStep.apply(action, to: VolumeState(level: Double(level), muted: muted))
+            if Float(next.level) != level, !AudioOutput.setVolume(Float(next.level), on: device) { return nil }
             if next.muted != muted, AudioOutput.canMute(device) { AudioOutput.setMuted(next.muted, on: device) }
-            if Float(next.level) != level { AudioOutput.setVolume(Float(next.level), on: device) }
             return .volume(Float(next.level), muted: AudioOutput.isMuted(device))
         }
     }

@@ -244,9 +244,10 @@ struct SystemPane: View {
         }
         .formStyle(.grouped)
         .task {
-            // Follows the grant while the pane is open, so the button goes away once Accessibility is on.
+            // Follows the grant while the pane is open, so the button goes away once Accessibility is on; stops once trusted.
             while !Task.isCancelled {
                 trusted = AXIsProcessTrusted()
+                if trusted { break }
                 try? await Task.sleep(for: .seconds(2))
             }
         }
