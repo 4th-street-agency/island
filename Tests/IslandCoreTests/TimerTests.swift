@@ -203,4 +203,37 @@ import Testing
         #expect(TimerBump.height(base: 10, full: 30, amount: 1.3, distance: 0) == 30)
         #expect(TimerBump.height(base: 10, full: 30, amount: -0.2, distance: 0) == 10)
     }
+
+    @Test func theTallestTickIsTheSelectedMinute() {
+        for selected in [1, 5, 20, 55, 60] {
+            let heights = TimerDial.minutes.map {
+                TimerBump.height(base: 10, full: 30, amount: 1, tick: $0, center: Double(selected))
+            }
+            let tallest = heights.enumerated().max { $0.element < $1.element }!.offset + 1
+            #expect(tallest == selected)
+            #expect(heights[selected - 1] == 30)
+        }
+    }
+
+    @Test func theBumpIsSymmetricAroundTheSelectedMinute() {
+        for selected in [20, 30] {
+            for offset in 1...10 {
+                let below = TimerBump.height(base: 10, full: 30, amount: 1, tick: selected - offset, center: Double(selected))
+                let above = TimerBump.height(base: 10, full: 30, amount: 1, tick: selected + offset, center: Double(selected))
+                #expect(below == above)
+            }
+        }
+    }
+
+    @Test func atTheEdgesTheBumpClipsInsteadOfShifting() {
+        // At minute 1 there is nothing below it; the right side still tapers exactly as it does mid dial.
+        let first = TimerBump.height(base: 10, full: 30, amount: 1, tick: 1, center: 1)
+        let second = TimerBump.height(base: 10, full: 30, amount: 1, tick: 2, center: 1)
+        let mid = TimerBump.height(base: 10, full: 30, amount: 1, tick: 31, center: 30)
+        #expect(first == 30)
+        #expect(second == mid)
+        let last = TimerBump.height(base: 10, full: 30, amount: 1, tick: 60, center: 60)
+        let beforeLast = TimerBump.height(base: 10, full: 30, amount: 1, tick: 59, center: 60)
+        #expect(last == 30 && beforeLast == mid)
+    }
 }

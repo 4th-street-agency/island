@@ -208,7 +208,7 @@ private struct MinuteRuler: View, Animatable {
             let isLast = minute == lit
             // Every tick is the same short height at rest; the bump grows them up from the shared baseline.
             let height = TimerBump.height(base: tickSpace * Self.baseFraction, full: tickSpace, amount: bumpAmount,
-                                          distance: Double(minute) - bumpCenter)
+                                          tick: minute, center: bumpCenter)
             let rect = CGRect(x: x - 1, y: tickBottom - height, width: 2, height: height)
             let path = Path(roundedRect: rect, cornerRadius: 1)
             context.fill(path, with: .color(.white.opacity(0.2)))

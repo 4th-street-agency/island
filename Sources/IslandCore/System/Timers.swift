@@ -106,6 +106,12 @@ public enum TimerBump {
         let amount = min(1, max(0, amount))
         return base + (full - base) * amount * exp(-(distance * distance) / (2 * sigma * sigma))
     }
+
+    /// The height of dial tick `tick` (minute 1...60) when the bump is centred on minute `center`. The tick's
+    /// minute and the centre share one index base, so the tallest tick is the one whose minute equals `center`.
+    public static func height(base: Double, full: Double, amount: Double, tick: Int, center: Double) -> Double {
+        height(base: base, full: full, amount: amount, distance: Double(tick) - center)
+    }
 }
 
 public enum KeepAwakeDuration: CaseIterable, Equatable, Sendable {
