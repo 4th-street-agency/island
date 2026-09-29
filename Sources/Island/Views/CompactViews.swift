@@ -83,10 +83,16 @@ struct AccessoryCompactView: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: activity.symbol ?? "headphones")
-                .font(.system(size: height * 0.5, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: height - 7, height: height - 7)
+            if let video = activity.videoName {
+                // The renders sit on black like the island, so a slightly larger frame reads as the device itself.
+                AccessoryVideoView(name: video, fallbackSymbol: activity.symbol ?? "headphones", height: height)
+                    .frame(width: height + 2, height: height + 2)
+            } else {
+                Image(systemName: activity.symbol ?? "headphones")
+                    .font(.system(size: height * 0.5, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: height - 7, height: height - 7)
+            }
             Spacer(minLength: 4)
             ProgressRing(progress: shown, tint: tint)
                 .frame(width: height * 0.62, height: height * 0.62)

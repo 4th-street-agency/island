@@ -62,11 +62,13 @@ public struct LiveActivity: Identifiable, Equatable, Sendable {
     public var tintHex: String?
     /// 0...1 draws a ring or level bar; nil means none.
     public var progress: Double?
+    /// A bundled spinning video (AccessoryVideos/<name>.mp4) to show instead of `symbol`, when present.
+    public var videoName: String?
 
     public init(id: String, kind: ActivityKind, presentation: Presentation, startedAt: Date,
                 expiresAt: Date? = nil, title: String? = nil, subtitle: String? = nil,
                 symbol: String? = nil, tintHex: String? = nil, progress: Double? = nil,
-                priority: Int? = nil) {
+                priority: Int? = nil, videoName: String? = nil) {
         self.id = id
         self.kind = kind
         self.presentation = presentation
@@ -78,6 +80,7 @@ public struct LiveActivity: Identifiable, Equatable, Sendable {
         self.symbol = symbol
         self.tintHex = tintHex
         self.progress = progress
+        self.videoName = videoName
     }
 
     public var shapeKind: IslandShapeKind {

@@ -90,4 +90,28 @@ import Testing
         let trackpad = try #require(AccessoryAnnouncement.make(reportedName: nil, address: "a0-78-17-e2-4f-a7", profilerJSON: profiler))
         #expect(trackpad.ringLevel == nil)
     }
+
+    @Test func videoFollowsTheModelFromItsProductID() {
+        #expect(AccessoryVideo.name(productID: "0x2027", name: "Isaac’s AirPods Pro", maxColor: "midnight") == "airpods-pro-3")
+        #expect(AccessoryVideo.name(productID: "0x2024", name: "AirPods Pro", maxColor: "midnight") == "airpods-pro-2")
+        #expect(AccessoryVideo.name(productID: "0x2014", name: "AirPods Pro", maxColor: "midnight") == "airpods-pro-2")
+        #expect(AccessoryVideo.name(productID: "0x200E", name: "AirPods Pro", maxColor: "midnight") == "airpods-pro")
+        #expect(AccessoryVideo.name(productID: "0x2013", name: "AirPods", maxColor: "midnight") == "airpods-3")
+        #expect(AccessoryVideo.name(productID: "0x2019", name: "AirPods", maxColor: "midnight") == "airpods-4")
+        #expect(AccessoryVideo.name(productID: "0x201F", name: "Isaac’s AirPods Max", maxColor: "starlight") == "airpods-max-starlight")
+    }
+
+    @Test func videoFallsBackToTheNameAndSkipsOtherBrands() {
+        #expect(AccessoryVideo.name(productID: nil, name: "Isaac’s AirPods Max", maxColor: "silver") == "airpods-max-silver")
+        #expect(AccessoryVideo.name(productID: nil, name: "Isaac’s AirPods Pro", maxColor: "silver") == "airpods-pro-3")
+        #expect(AccessoryVideo.name(productID: nil, name: "AirPods", maxColor: "silver") == "airpods-4")
+        #expect(AccessoryVideo.name(productID: "0x2017", name: "Isaac’s Beats Studio Pro", maxColor: "silver") == nil)
+        #expect(AccessoryVideo.name(productID: nil, name: "MX Master 3", maxColor: "silver") == nil)
+    }
+
+    @Test func profilerCarriesTheProductID() throws {
+        let json = Data(#"{"SPBluetoothDataType":[{"device_connected":[{"Isaac’s AirPods Pro":{"device_address":"F8:D3:F0:68:F3:80","device_productID":"0x2027","device_minorType":"Headphones","device_batteryLevelLeft":"80%","device_batteryLevelRight":"76%"}}]}]}"#.utf8)
+        let peek = try #require(AccessoryAnnouncement.make(reportedName: nil, address: "f8-d3-f0-68-f3-80", profilerJSON: json))
+        #expect(peek.productID == "0x2027")
+    }
 }

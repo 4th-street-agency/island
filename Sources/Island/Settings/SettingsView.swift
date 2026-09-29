@@ -213,6 +213,7 @@ struct SystemPane: View {
     @AppStorage(PrefKey.powerAlerts.rawValue) private var power = true
     @AppStorage(PrefKey.lowBatteryThreshold.rawValue) private var threshold = 20
     @AppStorage(PrefKey.accessoriesEnabled.rawValue) private var accessories = true
+    @AppStorage(PrefKey.airPodsMaxColor.rawValue) private var maxColor = "midnight"
     @State private var trusted = AXIsProcessTrusted()
 
     var body: some View {
@@ -240,6 +241,13 @@ struct SystemPane: View {
                 Toggle("Plugging in, unplugging and low battery", isOn: $power)
                 Stepper("Low battery at \(threshold)%", value: $threshold, in: 5...50, step: 5)
                 Toggle("Headphones and accessories when they connect", isOn: $accessories)
+                // macOS does not report an AirPods Max's colour, so the spinning render follows this choice.
+                Picker("AirPods Max colour", selection: $maxColor) {
+                    ForEach(AccessoryVideo.maxColors, id: \.self) { color in
+                        Text(color.replacingOccurrences(of: "-", with: " ").capitalized).tag(color)
+                    }
+                }
+                .disabled(!accessories)
             }
         }
         .formStyle(.grouped)

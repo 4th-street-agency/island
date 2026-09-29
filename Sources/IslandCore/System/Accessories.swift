@@ -4,15 +4,19 @@ public struct AccessoryBattery: Equatable, Sendable {
     public var name: String
     /// Uppercase, colon separated, as system_profiler prints it ("F8:D3:F0:68:F3:80").
     public var address: String?
+    /// "0x2027" style, which tells AirPods generations apart.
+    public var productID: String?
     public var minorType: String?
     public var main: Int?
     public var left: Int?
     public var right: Int?
     public var caseLevel: Int?
 
-    public init(name: String, address: String? = nil, minorType: String?, main: Int?, left: Int?, right: Int?, caseLevel: Int?) {
+    public init(name: String, address: String? = nil, productID: String? = nil, minorType: String?,
+                main: Int?, left: Int?, right: Int?, caseLevel: Int?) {
         self.name = name
         self.address = address
+        self.productID = productID
         self.minorType = minorType
         self.main = main
         self.left = left
@@ -43,6 +47,7 @@ public enum BluetoothProfilerParser {
                     guard let info = value as? [String: Any] else { continue }
                     result.append(AccessoryBattery(
                         name: name, address: (info["device_address"] as? String).map(normalizedAddress),
+                        productID: info["device_productID"] as? String,
                         minorType: info["device_minorType"] as? String,
                         main: percent(info["device_batteryLevelMain"]), left: percent(info["device_batteryLevelLeft"]),
                         right: percent(info["device_batteryLevelRight"]), caseLevel: percent(info["device_batteryLevelCase"])))
@@ -90,6 +95,7 @@ public struct AccessoryAnnouncement: Equatable, Sendable {
     public var symbol: String
     /// 0...100 for the battery ring, nil when the device reports no battery (then it stays a text peek).
     public var ringLevel: Int? = nil
+    public var productID: String? = nil
 
     /// Kinds worth a peek. Phones, watches, HomePods and computers report no kind ("None" or missing) and
     /// connect on their own for Handoff, so they never get one.
@@ -106,7 +112,7 @@ public struct AccessoryAnnouncement: Equatable, Sendable {
         guard !name.isEmpty else { return nil }
         return AccessoryAnnouncement(title: name, subtitle: device.summary ?? kindLabel(minorType: kind),
                                      symbol: AccessorySymbol.symbol(name: name, minorType: kind),
-                                     ringLevel: ringLevel(device))
+                                     ringLevel: ringLevel(device), productID: device.productID)
     }
 
     /// The level that runs out first: the lower bud for earbuds, the main battery otherwise. The case alone
@@ -133,5 +139,31 @@ public struct AccessoryAnnouncement: Equatable, Sendable {
         case "gamepad", "game controller": return "Controller connected"
         default: return "Connected"
         }
+    }
+}
+
+/// Which spinning video (bundled under Resources/AccessoryVideos on Isaac's Mac) shows a connected accessory.
+public enum AccessoryVideo {
+    /// Apple product IDs for AirPods, from system_profiler's device_productID.
+    static let byProductID: [String: String] = [
+        "0x200e": "airpods-pro", "0x2014": "airpods-pro-2", "0x2024": "airpods-pro-2", "0x2027": "airpods-pro-3",
+        "0x2013": "airpods-3", "0x2019": "airpods-4", "0x201b": "airpods-4",
+    ]
+    static let maxProductIDs: Set<String> = ["0x200a", "0x201f"]
+    public static let maxColors = ["midnight", "starlight", "blue", "purple", "orange",
+                                   "space-gray", "silver", "sky-blue", "green", "red"]
+
+    /// nil means no video: the island shows the SF Symbol instead (Beats, other brands, older AirPods).
+    public static func name(productID: String?, name: String, maxColor: String) -> String? {
+        let color = maxColors.contains(maxColor) ? maxColor : "midnight"
+        if let id = productID?.lowercased() {
+            if maxProductIDs.contains(id) { return "airpods-max-\(color)" }
+            if let video = byProductID[id] { return video }
+        }
+        let lower = name.lowercased()
+        if lower.contains("airpods max") { return "airpods-max-\(color)" }
+        if lower.contains("airpods pro") { return "airpods-pro-3" }
+        if lower.contains("airpods") { return "airpods-4" }
+        return nil
     }
 }

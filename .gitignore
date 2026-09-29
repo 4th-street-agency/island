@@ -3,3 +3,6 @@ build/
 .swiftpm/
 *.xcodeproj
 .DS_Store
+
+# Assets taken from other apps for use on this Mac only. Never commit or share.
+Resources/Borrowed/

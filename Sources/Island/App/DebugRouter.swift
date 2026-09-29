@@ -72,7 +72,8 @@ extension AppModel {
         case "airpods":
             activity = LiveActivity(id: "demo.accessory", kind: .accessory, presentation: .compact, startedAt: now,
                                     expiresAt: until, title: "AirPods Pro", subtitle: "L 80% · R 76% · Case 99%",
-                                    symbol: "airpodspro", tintHex: AccessoryAnnouncement.ringTintHex(level: 76), progress: 0.76)
+                                    symbol: "airpodspro", tintHex: AccessoryAnnouncement.ringTintHex(level: 76), progress: 0.76,
+                                    videoName: AccessoryVideoFrames.available("airpods-pro-3"))
         case "peek":
             activity = LiveActivity(id: "demo.peek", kind: .charging, presentation: .peek, startedAt: now,
                                     expiresAt: until, title: "Charging", subtitle: "82%",

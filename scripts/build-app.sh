@@ -18,6 +18,10 @@ cp Resources/Info.plist "$APP/Contents/Info.plist"
 if [ -f "$BIN/libIslandMediaBridge.dylib" ]; then
   cp "$BIN/libIslandMediaBridge.dylib" "$APP/Contents/Frameworks/"
 fi
+# Spinning accessory videos, only on Isaac's Mac (git-ignored). Without them Island uses SF Symbols.
+if [ -d Resources/Borrowed/AccessoryVideos ]; then
+  cp -R Resources/Borrowed/AccessoryVideos "$APP/Contents/Resources/"
+fi
 
 # Prefer the stable local identity, then the Apple Development certificate (keeps permissions across rebuilds); fall back to ad-hoc.
 # `|| true` matters: under pipefail a grep with no match would abort the script.

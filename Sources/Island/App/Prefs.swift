@@ -28,6 +28,7 @@ enum PrefKey: String {
     case lowBatteryThreshold = "power.lowThreshold"
     case accessoriesEnabled = "accessories.enabled"
     case timerDefaultMinutes = "timer.defaultMinutes"
+    case airPodsMaxColor = "accessories.airPodsMaxColor"
 }
 
 enum Prefs {
@@ -42,7 +43,7 @@ enum Prefs {
             .clipboardEnabled: true, .clipboardRetentionDays: 30, .clipboardIgnoredApps: "",
             .hudEnabled: false, .hudHideSystem: false,
             .powerAlerts: true, .lowBatteryThreshold: 20, .accessoriesEnabled: true,
-            .timerDefaultMinutes: 25,
+            .timerDefaultMinutes: 25, .airPodsMaxColor: "midnight",
         ]
         UserDefaults.standard.register(defaults: Dictionary(uniqueKeysWithValues: defaults.map { ($0.key.rawValue, $0.value) }))
     }
