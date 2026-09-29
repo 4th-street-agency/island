@@ -9,7 +9,7 @@ extension Notification.Name {
 
 /// `island://debug?...` forces states so layouts can be checked without waiting for real events.
 extension AppModel {
-    static let demoIDs = ["demo.meeting", "demo.agent", "demo.agentPeek", "demo.download", "demo.hud", "demo.peek", "demo.timer"]
+    static let demoIDs = ["demo.meeting", "demo.agent", "demo.agentPeek", "demo.download", "demo.hud", "demo.peek", "demo.timer", "demo.accessory"]
     static let simulatedNotch = CGSize(width: 185, height: 32)
 
     func handleDebugURL(_ url: URL) {
@@ -69,6 +69,10 @@ extension AppModel {
         case "hud":
             activity = LiveActivity(id: "demo.hud", kind: .hud, presentation: .compactWide, startedAt: now,
                                     expiresAt: until, title: "Volume", symbol: "speaker.wave.2.fill", progress: 0.6)
+        case "airpods":
+            activity = LiveActivity(id: "demo.accessory", kind: .accessory, presentation: .compact, startedAt: now,
+                                    expiresAt: until, title: "AirPods Pro", subtitle: "L 80% · R 76% · Case 99%",
+                                    symbol: "airpodspro", tintHex: AccessoryAnnouncement.ringTintHex(level: 76), progress: 0.76)
         case "peek":
             activity = LiveActivity(id: "demo.peek", kind: .charging, presentation: .peek, startedAt: now,
                                     expiresAt: until, title: "Charging", subtitle: "82%",

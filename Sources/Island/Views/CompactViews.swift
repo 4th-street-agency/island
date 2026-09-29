@@ -13,6 +13,8 @@ struct CompactActivityView: View {
             MediaCompactView(media: model.media, height: height)
         case .hud:
             HUDCompactView(activity: activity, height: height)
+        case .accessory where activity.progress != nil:
+            AccessoryCompactView(activity: activity, height: height)
         default:
             GenericCompactView(activity: activity, height: height)
         }
@@ -71,4 +73,33 @@ struct ProgressRing: View {
         }
         .animation(IslandMotion.contentIn.animation, value: progress)
     }
+}
+
+/// A connected accessory: its visual on the left, one battery ring on the right that fills in on appear.
+struct AccessoryCompactView: View {
+    let activity: LiveActivity
+    let height: CGFloat
+    @State private var shown = 0.0
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: activity.symbol ?? "headphones")
+                .font(.system(size: height * 0.5, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: height - 7, height: height - 7)
+            Spacer(minLength: 4)
+            ProgressRing(progress: shown, tint: tint)
+                .frame(width: height * 0.62, height: height * 0.62)
+        }
+        .padding(.leading, 5)
+        .padding(.trailing, 9)
+        .frame(maxHeight: .infinity)
+        .help(activity.title.map { "\($0), \(activity.subtitle ?? "")" } ?? "")
+        .onAppear {
+            withAnimation(IslandMotion.contentIn.animation.delay(0.15)) { shown = activity.progress ?? 0 }
+        }
+        .onChange(of: activity.progress) { _, value in shown = value ?? 0 }
+    }
+
+    private var tint: Color { activity.tintHex.flatMap { Color(hex: $0) } ?? .green }
 }

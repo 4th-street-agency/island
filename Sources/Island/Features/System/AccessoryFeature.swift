@@ -99,8 +99,16 @@ final class AccessoryFeature: NSObject, IslandFeature, CBCentralManagerDelegate 
 
     private func announce(_ peek: AccessoryAnnouncement) {
         let now = Date()
-        hub.send(.upsert(LiveActivity(
-            id: "accessory", kind: .accessory, presentation: .peek, startedAt: now, expiresAt: now.addingTimeInterval(4),
-            title: peek.title, subtitle: peek.subtitle, symbol: peek.symbol, tintHex: "#FFFFFF")))
+        if let level = peek.ringLevel {
+            // Like Alcove: the accessory on the left and one battery ring on the right, no text.
+            hub.send(.upsert(LiveActivity(
+                id: "accessory", kind: .accessory, presentation: .compact, startedAt: now, expiresAt: now.addingTimeInterval(5),
+                title: peek.title, subtitle: peek.subtitle, symbol: peek.symbol,
+                tintHex: AccessoryAnnouncement.ringTintHex(level: level), progress: Double(level) / 100)))
+        } else {
+            hub.send(.upsert(LiveActivity(
+                id: "accessory", kind: .accessory, presentation: .peek, startedAt: now, expiresAt: now.addingTimeInterval(4),
+                title: peek.title, subtitle: peek.subtitle, symbol: peek.symbol, tintHex: "#FFFFFF")))
+        }
     }
 }

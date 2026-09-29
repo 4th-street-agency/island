@@ -78,4 +78,16 @@ import Testing
         #expect(AccessoryAnnouncement.make(reportedName: nil, address: "94-ea-32-77-7a-b7", profilerJSON: profiler) == nil)
         #expect(AccessoryAnnouncement.make(reportedName: nil, address: "00-00-00-00-00-00", profilerJSON: profiler) == nil)
     }
+
+    @Test func ringShowsTheLowerBudAndItsColour() throws {
+        let peek = try #require(AccessoryAnnouncement.make(reportedName: nil, address: "f8-d3-f0-68-f3-80", profilerJSON: profiler))
+        #expect(peek.ringLevel == 76)
+        #expect(AccessoryAnnouncement.ringLevel(AccessoryBattery(name: "Mouse", minorType: "Mouse", main: 64, left: nil, right: nil, caseLevel: nil)) == 64)
+        #expect(AccessoryAnnouncement.ringLevel(AccessoryBattery(name: "Pods", minorType: "Headphones", main: nil, left: nil, right: nil, caseLevel: 90)) == nil)
+        #expect(AccessoryAnnouncement.ringTintHex(level: 76) == "#30D158")
+        #expect(AccessoryAnnouncement.ringTintHex(level: 20) == "#FF9F0A")
+        #expect(AccessoryAnnouncement.ringTintHex(level: 10) == "#FF453A")
+        let trackpad = try #require(AccessoryAnnouncement.make(reportedName: nil, address: "a0-78-17-e2-4f-a7", profilerJSON: profiler))
+        #expect(trackpad.ringLevel == nil)
+    }
 }

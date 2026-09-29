@@ -88,6 +88,8 @@ public struct AccessoryAnnouncement: Equatable, Sendable {
     public var title: String
     public var subtitle: String
     public var symbol: String
+    /// 0...100 for the battery ring, nil when the device reports no battery (then it stays a text peek).
+    public var ringLevel: Int? = nil
 
     /// Kinds worth a peek. Phones, watches, HomePods and computers report no kind ("None" or missing) and
     /// connect on their own for Handoff, so they never get one.
@@ -103,7 +105,22 @@ public struct AccessoryAnnouncement: Equatable, Sendable {
         let name = device.name.isEmpty ? (reportedName ?? "") : device.name
         guard !name.isEmpty else { return nil }
         return AccessoryAnnouncement(title: name, subtitle: device.summary ?? kindLabel(minorType: kind),
-                                     symbol: AccessorySymbol.symbol(name: name, minorType: kind))
+                                     symbol: AccessorySymbol.symbol(name: name, minorType: kind),
+                                     ringLevel: ringLevel(device))
+    }
+
+    /// The level that runs out first: the lower bud for earbuds, the main battery otherwise. The case alone
+    /// does not count, because it is not what is in Isaac's ears.
+    public static func ringLevel(_ device: AccessoryBattery) -> Int? {
+        let buds = [device.left, device.right].compactMap { $0 }
+        return buds.min() ?? device.main
+    }
+
+    /// Green above 20%, amber at 20% or below, red at 10% or below (Apple's system colours).
+    public static func ringTintHex(level: Int) -> String {
+        if level <= 10 { return "#FF453A" }
+        if level <= 20 { return "#FF9F0A" }
+        return "#30D158"
     }
 
     public static func kindLabel(minorType: String?) -> String {
