@@ -82,8 +82,7 @@ struct KeepAwakeRow: View {
                     get: { utilities.keepAwakeOn },
                     set: { $0 ? utilities.keepAwake(.untilStopped) : utilities.stopKeepAwake() }))
                     .labelsHidden()
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
+                    .toggleStyle(IslandSwitchStyle())
             }
         }
     }
@@ -177,5 +176,26 @@ private struct MeterValue: View {
             .lineLimit(1)
             .fixedSize()
         }
+    }
+}
+
+/// A switch drawn in SwiftUI. The system `.switch` style is an embedded AppKit control that re-snaps to whole
+/// pixels after the panel's open spring settles, so it jumped on its own; this one moves with the panel.
+struct IslandSwitchStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button {
+            withAnimation(IslandMotion.hoverIn.animation) { configuration.isOn.toggle() }
+        } label: {
+            Capsule()
+                .fill(configuration.isOn ? Color.islandGreen : .white.opacity(0.18))
+                .frame(width: 32, height: 19)
+                .overlay(alignment: configuration.isOn ? .trailing : .leading) {
+                    Circle().fill(.white).frame(width: 15, height: 15).padding(2)
+                        .shadow(color: .black.opacity(0.25), radius: 1, y: 0.5)
+                }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(configuration.isOn ? "On" : "Off")
     }
 }

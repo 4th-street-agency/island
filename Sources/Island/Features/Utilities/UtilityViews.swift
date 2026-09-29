@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import IslandCore
 
 struct HeaderIcon: View {
@@ -19,37 +20,66 @@ struct UtilityControls: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            Menu {
+            MenuIconButton(symbol: utilities.keepAwakeOn ? "cup.and.saucer.fill" : "cup.and.saucer",
+                           active: utilities.keepAwakeOn, help: "Keep this Mac awake") {
                 if utilities.keepAwakeOn {
-                    Button("Stop keeping awake") { utilities.stopKeepAwake() }
-                } else {
-                    ForEach(KeepAwakeDuration.allCases, id: \.self) { duration in
-                        Button(duration.title) { utilities.keepAwake(duration) }
-                    }
+                    return [.item("Stop keeping awake") { utilities.stopKeepAwake() }]
                 }
-            } label: {
-                HeaderIcon(symbol: utilities.keepAwakeOn ? "cup.and.saucer.fill" : "cup.and.saucer", active: utilities.keepAwakeOn)
+                return KeepAwakeDuration.allCases.map { duration in .item(duration.title) { utilities.keepAwake(duration) } }
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help("Keep this Mac awake")
-
-            Menu {
-                if utilities.timer != nil {
-                    Button("Cancel timer") { utilities.cancelTimer() }
-                    Divider()
-                }
-                ForEach([5, 15, 25], id: \.self) { minutes in
-                    Button("\(minutes) minutes") { utilities.startTimer(minutes: minutes) }
-                }
-            } label: {
-                HeaderIcon(symbol: "timer", active: utilities.timer != nil)
+            MenuIconButton(symbol: "timer", active: utilities.timer != nil, help: "Timer") {
+                var entries: [MenuEntry] = []
+                if utilities.timer != nil { entries += [.item("Cancel timer") { utilities.cancelTimer() }, .separator] }
+                entries += [5, 15, 25].map { minutes in .item("\(minutes) minutes") { utilities.startTimer(minutes: minutes) } }
+                return entries
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help("Timer")
         }
     }
+}
+
+/// One row of a menu opened by `MenuIconButton`.
+enum MenuEntry {
+    case item(String, () -> Void)
+    case separator
+}
+
+/// A header icon that opens a menu. It is a plain SwiftUI button that pops an NSMenu on click, instead of a
+/// SwiftUI `Menu`: that one is drawn by an embedded AppKit control, which AppKit re-snaps to whole pixels after
+/// the panel's open spring settles, so the icon jumped about a point on its own.
+struct MenuIconButton: View {
+    let symbol: String
+    var active = false
+    let help: String
+    let entries: () -> [MenuEntry]
+
+    var body: some View {
+        Button {
+            let menu = NSMenu()
+            for entry in entries() {
+                switch entry {
+                case .item(let title, let action): menu.addItem(ClosureMenuItem(title: title, action: action))
+                case .separator: menu.addItem(.separator())
+                }
+            }
+            menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+        } label: {
+            HeaderIcon(symbol: symbol, active: active)
+        }
+        .buttonStyle(PressScaleStyle())
+        .help(help)
+    }
+}
+
+private final class ClosureMenuItem: NSMenuItem {
+    private let handler: () -> Void
+
+    init(title: String, action handler: @escaping () -> Void) {
+        self.handler = handler
+        super.init(title: title, action: #selector(fire), keyEquivalent: "")
+        target = self
+    }
+
+    required init(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    @objc private func fire() { handler() }
 }
