@@ -108,7 +108,7 @@ Header row: five tab icons (Now Playing, Calendar, Agents, Tray, Clipboard) on t
 - **Calendar:** the next three events in 24 h that have not started yet (a meeting in progress is skipped, as in Up next) with calendar color, time, title and a Join button for Zoom, Meet, Teams, Webex and FaceTime links. Access prompt when not allowed.
 - **Agents:** live Claude Code, Codex and Cursor sessions, newest first, each with name, source, state (working, waiting, idle, done) and time. Waiting rows show the message; clicking one brings the owning app (Terminal, iTerm, Cursor, VS Code, Claude desktop) forward. Footer: Codex 5 hour and weekly limits with reset times, and today's Claude token count. "Connect Claude Code" and "Connect Cursor" buttons when their hooks are not installed.
 - **Tray:** split into two halves. Left: an AirDrop drop target (drop files, images or links, or drag a tray card onto it, to open the AirDrop picker). Right: dropped files, images, links and text plus new screenshots, as draggable cards, with in-progress downloads first (ring and speed). Card context menu: Open, Reveal in Finder, AirDrop, Copy, Remove.
-- **Clipboard:** recent copies (text, links, images, files), click to copy again, drag out, pin, delete, clear. Password managers and Keychain Access always ignored, plus a user list. Stored encrypted on disk.
+- **Clipboard:** recent copies (text, links, images, files), click a row or its copy button to copy again (the button shows a checkmark for a moment), drag out, pin, delete, clear. Password managers and Keychain Access always ignored, plus a user list. Stored encrypted on disk.
 
 ### 4.6 Settings window (approved 2026-09-28, option A)
 

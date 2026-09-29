@@ -37,6 +37,7 @@ struct ClipRow: View {
     let entry: ClipEntry
     @ObservedObject var clipboard: ClipboardFeature
     @State private var hovering = false
+    @State private var copied = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -54,19 +55,39 @@ struct ClipRow: View {
                 .font(.system(size: 10).monospacedDigit()).foregroundStyle(.white.opacity(0.4))
                 .lineLimit(1)
                 .frame(width: 84, alignment: .trailing)
+            Button(action: copy) {
+                Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(copied ? Color.green : .white.opacity(hovering ? 0.9 : 0.55))
+                    .frame(width: 22, height: 22)
+                    .background(Circle().fill(.white.opacity(hovering ? 0.12 : 0.06)))
+                    .contentShape(Circle())
+                    .contentTransition(.symbolEffect(.replace))
+            }
+            .buttonStyle(PressScaleStyle())
+            .help("Copy")
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
         .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(.white.opacity(hovering ? 0.1 : 0.04)))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
-        .onTapGesture { clipboard.copyBack(entry) }
+        .onTapGesture(perform: copy)
         .onDrag { clipboard.dragProvider(for: entry) }
         .contextMenu {
-            Button("Copy") { clipboard.copyBack(entry) }
+            Button("Copy", action: copy)
             Button(entry.pinned ? "Unpin" : "Pin") { clipboard.togglePin(entry) }
             Divider()
             Button("Delete", role: .destructive) { clipboard.delete(entry) }
+        }
+    }
+
+    /// Puts the entry back on the pasteboard and shows a checkmark on the row's copy button for a moment.
+    private func copy() {
+        clipboard.copyBack(entry)
+        withAnimation(IslandMotion.hoverIn.animation) { copied = true }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+            withAnimation(IslandMotion.hoverOut.animation) { copied = false }
         }
     }
 
