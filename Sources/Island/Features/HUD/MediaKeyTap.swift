@@ -20,11 +20,22 @@ final class MediaKeyTap: @unchecked Sendable {
     private let onChange: @MainActor (Change) -> Void
     private let onTrustLost: @MainActor () -> Void
     private let lock = NSLock()
+    /// The current run's port and run loop; nil while stopped.
     private var tap: CFMachPort?
     private var runLoop: CFRunLoop?
     private var lastChange: (change: Change, at: Date)?
-    /// Only touched on the tap thread (reset in `start` before the thread exists).
-    private var presses = MediaKeyPresses()
+
+    /// One tap run. Created on that run's own thread, used only there and only while its run loop runs, so a
+    /// stop then start never shares press state with a callback still finishing on the old thread.
+    private final class Run {
+        let owner: MediaKeyTap
+        var port: CFMachPort?
+        var presses = MediaKeyPresses()
+
+        init(owner: MediaKeyTap) {
+            self.owner = owner
+        }
+    }
 
     init(onChange: @escaping @MainActor (Change) -> Void, onTrustLost: @escaping @MainActor () -> Void) {
         self.onChange = onChange
@@ -42,38 +53,50 @@ final class MediaKeyTap: @unchecked Sendable {
 
     var isRunning: Bool { lock.withLock { tap != nil } }
 
-    /// Creates the tap. Returns false when macOS refuses it (Accessibility not granted).
+    /// Creates the tap on a new thread, or re-enables the current one if macOS disabled it.
+    /// Returns false when macOS refuses the tap (Accessibility not granted).
     @discardableResult
     func start() -> Bool {
-        if isRunning { return true }
-        let callback: CGEventTapCallBack = { _, type, event, refcon in
-            guard let refcon else { return Unmanaged.passUnretained(event) }
-            return Unmanaged<MediaKeyTap>.fromOpaque(refcon).takeUnretainedValue().handle(type: type, event: event)
+        if let port = lock.withLock({ tap }) {
+            if !CGEvent.tapIsEnabled(tap: port) { CGEvent.tapEnable(tap: port, enable: true) }
+            return true
         }
-        guard let port = CGEvent.tapCreate(
-            tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
-            eventsOfInterest: CGEventMask(1) << CGEventMask(Self.systemDefinedType),
-            callback: callback, userInfo: Unmanaged.passUnretained(self).toOpaque())
-        else { return false }
-        guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, port, 0) else {
-            CFMachPortInvalidate(port)
-            return false
-        }
-        presses = MediaKeyPresses()
         let ready = DispatchSemaphore(value: 0)
-        let thread = Thread { [weak self] in
+        var created = false
+        let thread = Thread { [self] in
+            let run = Run(owner: self)
+            let callback: CGEventTapCallBack = { _, type, event, refcon in
+                guard let refcon else { return Unmanaged.passUnretained(event) }
+                let run = Unmanaged<Run>.fromOpaque(refcon).takeUnretainedValue()
+                return run.owner.handle(type: type, event: event, run: run)
+            }
+            guard let port = CGEvent.tapCreate(
+                tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
+                eventsOfInterest: CGEventMask(1) << CGEventMask(Self.systemDefinedType),
+                callback: callback, userInfo: Unmanaged.passUnretained(run).toOpaque())
+            else { ready.signal(); return }
+            guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, port, 0) else {
+                CFMachPortInvalidate(port)
+                ready.signal()
+                return
+            }
+            run.port = port
             let loop = CFRunLoopGetCurrent()
             CFRunLoopAddSource(loop, source, .commonModes)
-            self?.lock.withLock { self?.runLoop = loop }
+            lock.withLock {
+                tap = port
+                runLoop = loop
+            }
+            created = true
             ready.signal()
-            CFRunLoopRun()
+            // Callbacks for this run arrive only inside this call, on this thread; `run` outlives all of them.
+            withExtendedLifetime(run) { CFRunLoopRun() }
         }
         thread.name = "Island media keys"
         thread.qualityOfService = .userInteractive
-        lock.withLock { tap = port }
         thread.start()
         ready.wait()
-        return true
+        return created
     }
 
     func stop() {
@@ -89,10 +112,10 @@ final class MediaKeyTap: @unchecked Sendable {
 
     // MARK: Tap thread
 
-    private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+    private func handle(type: CGEventType, event: CGEvent, run: Run) -> Unmanaged<CGEvent>? {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             if AXIsProcessTrusted() {
-                if let port = lock.withLock({ tap }) { CGEvent.tapEnable(tap: port, enable: true) }
+                if let port = run.port, isCurrent(run) { CGEvent.tapEnable(tap: port, enable: true) }
             } else {
                 // Accessibility was revoked: leave the tap off and let HUDFeature tear it down and fall back.
                 let onTrustLost = onTrustLost
@@ -110,11 +133,11 @@ final class MediaKeyTap: @unchecked Sendable {
         let device = key.key.isVolume ? AudioOutput.defaultDevice() : nil
         let display = key.key.isVolume ? nil : Self.display(at: event.location)
         let context = MediaKeyContext(
-            tapActive: lock.withLock { tap != nil },
+            tapActive: isCurrent(run),
             volumeAvailable: device.map { key.key == .mute ? AudioOutput.canMute($0) : AudioOutput.canSetVolume($0) } ?? false,
             brightnessAvailable: display.map(DisplayBrightness.canChange) ?? false)
 
-        let consume = presses.handle(key, fine: fine, context: context) { action in
+        let consume = run.presses.handle(key, fine: fine, context: context) { action in
             guard let change = apply(action, device: device, display: display) else { return false }
             lock.withLock { lastChange = (change, Date()) }
             let onChange = onChange
@@ -122,6 +145,11 @@ final class MediaKeyTap: @unchecked Sendable {
             return true
         }
         return consume ? nil : Unmanaged.passUnretained(event)
+    }
+
+    /// False for a run that was stopped (or replaced) while one of its callbacks was still finishing.
+    private func isCurrent(_ run: Run) -> Bool {
+        lock.withLock { tap != nil && tap === run.port }
     }
 
     private func apply(_ action: MediaKeyAction, device: AudioObjectID?, display: CGDirectDisplayID?) -> Change? {
@@ -137,10 +165,10 @@ final class MediaKeyTap: @unchecked Sendable {
             let muted = !AudioOutput.isMuted(device)
             guard AudioOutput.setMuted(muted, on: device) else { return nil }
             return .volume(AudioOutput.volume(of: device) ?? 0, muted: muted)
-        case .volume:
+        case let .volume(up, fine):
             guard let device, let level = AudioOutput.volume(of: device) else { return nil }
             let muted = AudioOutput.isMuted(device)
-            let next = MediaKeyStep.apply(action, to: VolumeState(level: Double(level), muted: muted))
+            let next = MediaKeyStep.volume(up: up, fine: fine, from: VolumeState(level: Double(level), muted: muted))
             if Float(next.level) != level, !AudioOutput.setVolume(Float(next.level), on: device) { return nil }
             if next.muted != muted, AudioOutput.canMute(device) { AudioOutput.setMuted(next.muted, on: device) }
             return .volume(Float(next.level), muted: AudioOutput.isMuted(device))

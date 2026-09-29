@@ -129,14 +129,14 @@ import Testing
     }
 
     @Test func muteToggles() {
-        #expect(MediaKeyStep.apply(.toggleMute, to: VolumeState(level: 0.5, muted: false)) == VolumeState(level: 0.5, muted: true))
-        #expect(MediaKeyStep.apply(.toggleMute, to: VolumeState(level: 0.5, muted: true)) == VolumeState(level: 0.5, muted: false))
+        #expect(MediaKeyStep.toggleMute(VolumeState(level: 0.5, muted: false)) == VolumeState(level: 0.5, muted: true))
+        #expect(MediaKeyStep.toggleMute(VolumeState(level: 0.5, muted: true)) == VolumeState(level: 0.5, muted: false))
     }
 
     @Test func volumeKeysWhileMutedUnmuteFirst() {
-        #expect(MediaKeyStep.apply(.volume(up: true, fine: false), to: VolumeState(level: 0.5, muted: true)) == VolumeState(level: 0.5625, muted: false))
-        #expect(MediaKeyStep.apply(.volume(up: false, fine: false), to: VolumeState(level: 0.5, muted: true)) == VolumeState(level: 0.4375, muted: false))
-        #expect(MediaKeyStep.apply(.volume(up: true, fine: true), to: VolumeState(level: 0.5, muted: false)) == VolumeState(level: 0.515625, muted: false))
+        #expect(MediaKeyStep.volume(up: true, fine: false, from: VolumeState(level: 0.5, muted: true)) == VolumeState(level: 0.5625, muted: false))
+        #expect(MediaKeyStep.volume(up: false, fine: false, from: VolumeState(level: 0.5, muted: true)) == VolumeState(level: 0.4375, muted: false))
+        #expect(MediaKeyStep.volume(up: true, fine: true, from: VolumeState(level: 0.5, muted: false)) == VolumeState(level: 0.515625, muted: false))
     }
 
     // MARK: Presses (a press is never split, a failed action is never swallowed)

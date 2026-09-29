@@ -146,14 +146,12 @@ public enum MediaKeyStep {
         return min(1, max(0, target * step))
     }
 
-    public static func apply(_ action: MediaKeyAction, to state: VolumeState) -> VolumeState {
-        switch action {
-        case .toggleMute:
-            return VolumeState(level: state.level, muted: !state.muted)
-        case let .volume(up, fine):
-            return VolumeState(level: next(state.level, up: up, fine: fine), muted: false)
-        case .brightness:
-            return state
-        }
+    /// A volume key: unmutes first, then steps.
+    public static func volume(up: Bool, fine: Bool, from state: VolumeState) -> VolumeState {
+        VolumeState(level: next(state.level, up: up, fine: fine), muted: false)
+    }
+
+    public static func toggleMute(_ state: VolumeState) -> VolumeState {
+        VolumeState(level: state.level, muted: !state.muted)
     }
 }
