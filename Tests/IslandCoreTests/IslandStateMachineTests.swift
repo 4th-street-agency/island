@@ -94,4 +94,37 @@ import Testing
         #expect(machine.shapeKind(primary: nil) == .idle)
         #expect(machine.shapeKind(primary: meeting) == .compactWide)
     }
+
+    // A running timer: only a click on it asks for the Timer page.
+    let timer = LiveActivity(id: "timer", kind: .timer, presentation: .compact, startedAt: Date())
+
+    @Test func clickingARunningTimerOpensTheTimerPage() {
+        var machine = IslandStateMachine()
+        machine.handle(.selectTab(.clipboard), primary: nil)
+        machine.handle(.click, primary: timer)
+        #expect(machine.isExpanded)
+        #expect(machine.selectedTab == .timer)
+    }
+
+    @Test func swipingDownWithATimerKeepsTheLastTab() {
+        var machine = IslandStateMachine()
+        machine.handle(.selectTab(.clipboard), primary: nil)
+        machine.handle(.swipeDown, primary: timer)
+        #expect(machine.isExpanded)
+        #expect(machine.selectedTab == .clipboard)
+    }
+
+    @Test func hoverOpeningWithATimerKeepsTheLastTab() {
+        var machine = IslandStateMachine(expandOnHover: true)
+        machine.handle(.selectTab(.tray), primary: nil)
+        machine.handle(.pointerEntered, primary: timer)
+        #expect(machine.isExpanded)
+        #expect(machine.selectedTab == .tray)
+    }
+
+    @Test func otherActivitiesStillOpenTheirTabOnEveryEntrance() {
+        var swipe = IslandStateMachine()
+        swipe.handle(.swipeDown, primary: meeting)
+        #expect(swipe.selectedTab == .calendar)
+    }
 }

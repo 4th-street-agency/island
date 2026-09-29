@@ -42,6 +42,8 @@ private struct TimerCard: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
+        .onAppear { focus.sync(to: utilities.defaultMinutes) }
+        .onChange(of: utilities.defaultMinutes) { _, minutes in focus.sync(to: minutes) }
     }
 
     // MARK: Rows
@@ -127,10 +129,18 @@ private struct TimerCard: View {
         let to = min(TimerDial.minutes.upperBound, max(TimerDial.minutes.lowerBound, minute))
         if bump { focus.moved(to: to) }
         guard to != from else { return }
-        for _ in TimerDial.minutesCrossed(from: from, to: to) {
-            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
-        }
+        // One light tap per move, and no more than one per frame however fast the drag; none for the presets.
+        if bump { Self.tap() }
         utilities.setDefaultMinutes(to)
+    }
+
+    private static var lastTap: TimeInterval = 0
+
+    private static func tap() {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - lastTap >= 1.0 / 60 else { return }
+        lastTap = now
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
     }
 
     private func scroll(_ event: NSEvent) {
@@ -241,17 +251,31 @@ private struct MinuteRuler: View, Animatable {
 final class DialFocus: ObservableObject {
     @Published private(set) var amount = 0.0
     @Published private(set) var center = 0.0
+    /// True from the first movement until the bump has been told to settle.
+    private var active = false
     private var settle: DispatchWorkItem?
+
+    /// While nothing is moving the centre just follows the selection (no animation), so the next bump always
+    /// starts on the marker and never slides in from an old spot. Call on appear and when the selection changes.
+    func sync(to minute: Int) {
+        guard !active, center != Double(minute) else { return }
+        setWithoutAnimation { center = Double(minute) }
+    }
 
     /// The selection is at `minute` and something is moving it.
     func moved(to minute: Int) {
         let target = Double(minute)
-        if amount == 0 {
-            // Start on the marker, then grow.
-            var jump = Transaction()
-            jump.disablesAnimations = true
-            withTransaction(jump) { center = target }
-            withAnimation(IslandMotion.hoverIn.animation) { amount = 1 }
+        if !active {
+            active = true
+            // Put the centre on the marker and let that render land on its own; only then grow the bump. In one
+            // transaction the centre would be animated along with the amount, from wherever it was last drawn.
+            setWithoutAnimation { center = target }
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, self.active else { return }
+                    withAnimation(IslandMotion.hoverIn.animation) { self.amount = 1 }
+                }
+            }
         } else if center != target {
             withAnimation(IslandMotion.hoverOut.animation) { center = target }
         }
@@ -263,8 +287,15 @@ final class DialFocus: ObservableObject {
 
     private func rest() {
         settle = nil
+        active = false
         guard amount != 0 else { return }
         withAnimation(IslandMotion.hoverOut.animation) { amount = 0 }
+    }
+
+    private func setWithoutAnimation(_ change: () -> Void) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction, change)
     }
 }
 

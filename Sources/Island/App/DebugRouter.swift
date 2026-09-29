@@ -39,7 +39,10 @@ extension AppModel {
         case "resume": utilities.resumeTimer()
         case "extend": utilities.extendTimer(minutes: 5)
         case "cancel": utilities.cancelTimer()
-        default: if let minutes = Int(command), minutes > 0 { utilities.startTimer(minutes: minutes) }
+        default:
+            if let minutes = Int(command) {
+                utilities.startTimer(minutes: min(TimerDial.minutes.upperBound, max(TimerDial.minutes.lowerBound, minutes)))
+            }
         }
     }
 

@@ -150,7 +150,6 @@ import Testing
     @Test func timerPageHasNoTabBarIcon() {
         #expect(PanelTab.allCases == [.media, .timer, .calendar, .agents, .tray, .clipboard])
         #expect(PanelTab.tabBarCases == [.media, .calendar, .agents, .tray, .clipboard])
-        #expect(ActivityKind.timer.tab == .timer)
     }
 }
 

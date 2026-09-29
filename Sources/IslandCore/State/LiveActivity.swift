@@ -31,13 +31,18 @@ public enum ActivityKind: String, CaseIterable, Sendable, Codable {
     public var tab: PanelTab? {
         switch self {
         case .nowPlaying: return .media
-        case .timer: return .timer
         case .meeting: return .calendar
         case .agentWaiting, .agentDone: return .agents
         case .download, .screenshot, .trayDrop: return .tray
         default: return nil
         }
     }
+}
+
+extension ActivityKind {
+    /// The tab a click on the island opens: the activity's own tab, and for a timer the Timer page. Only a click
+    /// asks for the timer; hover and swipe keep opening on the last tab (see `IslandStateMachine`).
+    public var clickTab: PanelTab? { self == .timer ? .timer : tab }
 }
 
 public struct LiveActivity: Identifiable, Equatable, Sendable {

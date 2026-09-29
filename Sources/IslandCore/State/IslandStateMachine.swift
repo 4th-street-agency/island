@@ -21,7 +21,7 @@ public struct IslandStateMachine: Equatable, Sendable {
     public mutating func handle(_ input: IslandInput, primary: LiveActivity?) {
         switch input {
         case .click:
-            if isExpanded { isExpanded = false } else { open(for: primary) }
+            if isExpanded { isExpanded = false } else { open(for: primary, click: true) }
         case .pointerEntered:
             isHovering = true
             if expandOnHover && !isExpanded { open(for: primary) }
@@ -49,8 +49,8 @@ public struct IslandStateMachine: Equatable, Sendable {
         return primary?.shapeKind ?? .idle
     }
 
-    private mutating func open(for primary: LiveActivity?) {
-        if let tab = primary?.kind.tab { selectedTab = tab }
+    private mutating func open(for primary: LiveActivity?, click: Bool = false) {
+        if let tab = click ? primary?.kind.clickTab : primary?.kind.tab { selectedTab = tab }
         isExpanded = true
     }
 }

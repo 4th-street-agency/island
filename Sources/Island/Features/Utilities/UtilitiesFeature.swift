@@ -13,6 +13,7 @@ final class UtilitiesFeature: ObservableObject, IslandFeature {
     private let hub: ActivityHub
     private var assertion: IOPMAssertionID = 0
     private var keepAwakeSince = Date()
+    private var pendingSave: DispatchWorkItem?
 
     init(hub: ActivityHub) {
         self.hub = hub
@@ -22,6 +23,8 @@ final class UtilitiesFeature: ObservableObject, IslandFeature {
     /// Also runs on every prefs change, so this is where the remembered length is read (the prefs defaults are
     /// registered after the model is built).
     func syncWithPrefs() {
+        // A pick still waiting to be saved is newer than what the prefs hold.
+        guard pendingSave == nil else { return }
         let stored = Self.storedDefaultMinutes()
         if stored != defaultMinutes { defaultMinutes = stored }
     }
@@ -49,15 +52,26 @@ final class UtilitiesFeature: ObservableObject, IslandFeature {
 
     var isTimerPaused: Bool { timer?.isPaused ?? false }
 
-    /// The pick on the Timer tab's ruler and presets. Clamped to 1...60 and written to the prefs.
+    /// The pick on the Timer tab's ruler and presets. Clamped to 1...60. It shows at once but is written to the
+    /// prefs 0.35 s after the last change (or by `startTimer`), not on every minute crossed.
     func setDefaultMinutes(_ minutes: Int) {
         let clamped = min(TimerDial.minutes.upperBound, max(TimerDial.minutes.lowerBound, minutes))
         guard clamped != defaultMinutes else { return }
         defaultMinutes = clamped
-        Prefs.set(clamped, .timerDefaultMinutes)
+        pendingSave?.cancel()
+        let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.saveDefaultMinutes() } }
+        pendingSave = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
+    }
+
+    private func saveDefaultMinutes() {
+        pendingSave?.cancel()
+        pendingSave = nil
+        Prefs.set(defaultMinutes, .timerDefaultMinutes)
     }
 
     func startTimer(minutes: Int) {
+        if pendingSave != nil { saveDefaultMinutes() }
         timer = CountdownTimer(startedAt: Date(), duration: TimeInterval(minutes * 60))
         publish(Date())
     }

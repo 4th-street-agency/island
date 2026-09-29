@@ -13,7 +13,8 @@ struct HeaderIcon: View {
             .font(.system(size: 12, weight: .semibold))
             .foregroundStyle(active ? (Color(hex: "#FFD60A") ?? .yellow) : .white.opacity(selected ? 1 : 0.6))
             .frame(width: 26, height: 22)
-            .background(Capsule().fill(.white.opacity(selected ? 0.14 : 0)))
+            // 30 x 22 like the tab capsules, drawn past the icon's own 26 pt frame so the layout does not move.
+            .background { Capsule().fill(.white.opacity(selected ? 0.14 : 0)).frame(width: 30, height: 22) }
             .contentShape(Rectangle())
     }
 }
