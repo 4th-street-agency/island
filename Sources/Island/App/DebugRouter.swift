@@ -20,7 +20,7 @@ extension AppModel {
             notchOverride = forceNotch == "on" ? Self.simulatedNotch : nil
         }
         if let timer = query["timer"] { runTimerDebug(timer) }
-        if let command = query["breaks"] { runBreaksDebug(command) }
+        if let command = query["breaks"] { runBreaksDebug(command, seconds: query["seconds"].flatMap(Double.init)) }
         // Demos that change the drag state return that input, so it joins the batch below.
         var inputs: [IslandInput] = query["demo"].map(runDemo) ?? []
         // Open or close first: opening reselects the primary activity's tab, so the requested tab must come after.
@@ -47,12 +47,12 @@ extension AppModel {
         }
     }
 
-    /// `breaks=soon` starts the countdown in about 3 s; `now` starts a break, `end` ends it as taken, `reset` starts
-    /// the count over and clears the break activities.
-    private func runBreaksDebug(_ command: String) {
+    /// `breaks=soon` starts the countdown in about 3 s; `now` starts a break (`&seconds=8` for a short one), `end`
+    /// ends it as taken, `reset` starts the count over and clears the break activities.
+    private func runBreaksDebug(_ command: String, seconds: TimeInterval?) {
         switch command {
         case "soon": breaks.debugSoon()
-        case "now": breaks.startNow()
+        case "now": breaks.startNow(duration: seconds.map { max(1, $0) })
         case "end": breaks.debugEnd()
         case "reset": breaks.debugReset()
         default: break

@@ -341,6 +341,16 @@ private struct Rig {
         #expect(rig.scheduler.startNow(now: rig.now).isEmpty)
     }
 
+    @Test func startNowCanRunAShorterBreak() {
+        var rig = Rig()
+        #expect(rig.scheduler.startNow(now: rig.now, duration: 8) == [.breakStarted(kind: .short, duration: 8)])
+        #expect(rig.scheduler.breakStartedAt == rig.now)
+        #expect(rig.scheduler.phase == .onBreak(kind: .short, endsAt: rig.now + 8))
+        #expect(rig.run(7).isEmpty)
+        #expect(rig.run(1) == [.breakEnded(taken: true)])
+        #expect(rig.scheduler.breakStartedAt == nil)
+    }
+
     @Test func endBreakFinishesItAsTaken() {
         var rig = Rig()
         rig.runToBreak()
@@ -486,6 +496,38 @@ private struct Rig {
         rig.run(60)
         let events = rig.scheduler.postpone(60, now: rig.now) ?? []
         #expect(events.contains(.overtime(minutes: 21)))
+    }
+
+    @Test func postponingEarlyIsNotAMiss() {
+        var rig = Rig()
+        rig.run(300)
+        #expect(rig.scheduler.postpone(300, now: rig.now) == [])
+        #expect(rig.scheduler.postpone(300, now: rig.now) == [])
+        #expect(rig.scheduler.consecutiveMisses == 0)
+        // Still a snooze, and the break still moves.
+        #expect(rig.scheduler.snoozesToday == 2)
+        #expect(rig.scheduler.focusUntilBreak == 1500)
+    }
+
+    @Test func postponingWhilePausedIsNotAMiss() {
+        var rig = Rig()
+        rig.run(1195)
+        rig.run(1, paused: .meeting)
+        #expect(rig.scheduler.postpone(60, now: rig.now) == [])
+        #expect(rig.scheduler.consecutiveMisses == 0)
+    }
+
+    @Test func postponingADueBreakIsAMiss() {
+        var rig = Rig()
+        // In the countdown.
+        rig.run(1195)
+        #expect(rig.scheduler.postpone(60, now: rig.now) == [])
+        #expect(rig.scheduler.consecutiveMisses == 1)
+        // Waiting for typing, 65 s of focus later.
+        rig.run(65, typingSince: rig.now + 64)
+        #expect(rig.scheduler.phase == .waitingForTyping(since: rig.now))
+        #expect(rig.scheduler.postpone(60, now: rig.now) == [.overtime(minutes: 21)])
+        #expect(rig.scheduler.consecutiveMisses == 2)
     }
 
     // MARK: The day

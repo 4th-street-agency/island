@@ -1,0 +1,383 @@
+import AppKit
+import Combine
+import SwiftUI
+import IslandCore
+
+/// What every break screen shows: the break in progress (kept through the fade out, so the text holds still while
+/// it fades) and which screen has the pointer, the only one with the buttons.
+@MainActor
+final class BreakScreenModel: ObservableObject {
+    struct Session: Equatable {
+        let kind: BreakKind
+        let startedAt: Date
+        let endsAt: Date
+    }
+
+    @Published var session: Session?
+    @Published var controlsScreen = 0
+}
+
+/// The full-screen break (spec 5.1): one window per display, above everything, over a dark blur of the desktop.
+/// It follows `BreaksFeature.onBreak` and never owns the timing: the break starts and ends in the scheduler, and
+/// this fades the windows in and out to match.
+@MainActor
+final class BreakWindowController {
+    static let fade: TimeInterval = 0.6
+    /// Two Escapes this close together skip, when skipping is allowed.
+    static let doubleEscapeWindow: TimeInterval = 1
+
+    private let breaks: BreaksFeature
+    private let model = BreakScreenModel()
+    private var windows: [BreakPanel] = []
+    private var isFadingOut = false
+    /// Bumped each time a break shows, so a fade out that a new break interrupted does not tear it down.
+    private var generation = 0
+    private var previousApp: NSRunningApplication?
+    private var lastEscape: Date?
+    private var monitors: [Any] = []
+    private var subscription: AnyCancellable?
+    private var screenObserver: NSObjectProtocol?
+
+    init(breaks: BreaksFeature) {
+        self.breaks = breaks
+        // `@Published` sends before the property changes, so use the value it sends.
+        subscription = breaks.$onBreak.sink { [weak self] current in
+            MainActor.assumeIsolated { self?.update(current) }
+        }
+        screenObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.screensChanged() } }
+    }
+
+    private func update(_ current: (kind: BreakKind, endsAt: Date)?) {
+        guard let current else {
+            if !windows.isEmpty && !isFadingOut { hide() }
+            return
+        }
+        let session = BreakScreenModel.Session(kind: current.kind, startedAt: breaks.scheduler.breakStartedAt ?? Date(),
+                                               endsAt: current.endsAt)
+        if model.session != session { model.session = session }
+        if windows.isEmpty || isFadingOut { show() }
+    }
+
+    // MARK: Showing and hiding
+
+    private func show() {
+        generation += 1
+        isFadingOut = false
+        if windows.isEmpty {
+            let frontmost = NSWorkspace.shared.frontmostApplication
+            if previousApp == nil, frontmost != .current { previousApp = frontmost }
+            lastEscape = nil
+            buildWindows(alpha: 0)
+            installMonitors()
+        }
+        NSApp.activate()
+        windows.first?.makeKey()
+        fade(to: 1, timing: .easeOut)
+    }
+
+    private func hide() {
+        isFadingOut = true
+        let started = generation
+        // Hand the keyboard back at once rather than after the fade.
+        if let previousApp, !previousApp.isTerminated { previousApp.activate() }
+        previousApp = nil
+        fade(to: 0, timing: .easeIn) { [weak self] in
+            guard let self, self.generation == started, self.isFadingOut else { return }
+            self.tearDown()
+        }
+    }
+
+    private func fade(to alpha: CGFloat, timing: CAMediaTimingFunctionName,
+                      then done: (@MainActor @Sendable () -> Void)? = nil) {
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = Self.fade
+            context.timingFunction = CAMediaTimingFunction(name: timing)
+            for window in windows { window.animator().alphaValue = alpha }
+        }, completionHandler: { MainActor.assumeIsolated { done?() } })
+    }
+
+    private func tearDown() {
+        for window in windows { window.orderOut(nil) }
+        windows = []
+        removeMonitors()
+        isFadingOut = false
+        model.session = nil
+        lastEscape = nil
+    }
+
+    /// A display added, removed or rearranged mid-break: new windows for the new layout, fully shown.
+    private func screensChanged() {
+        guard !windows.isEmpty, !isFadingOut else { return }
+        for window in windows { window.orderOut(nil) }
+        buildWindows(alpha: 1)
+        windows.first?.makeKey()
+    }
+
+    private func buildWindows(alpha: CGFloat) {
+        let screens = NSScreen.screens
+        windows = screens.enumerated().map { index, screen in
+            let window = BreakPanel(frame: screen.frame)
+            window.contentView = Self.content(BreakScreenView(model: model, breaks: breaks, screenIndex: index),
+                                              size: screen.frame.size)
+            window.alphaValue = alpha
+            window.orderFrontRegardless()
+            return window
+        }
+        updateControlsScreen()
+    }
+
+    /// The blur, a 45% black wash over it, and the SwiftUI view on top.
+    private static func content(_ view: BreakScreenView, size: CGSize) -> NSView {
+        let bounds = NSRect(origin: .zero, size: size)
+        let blur = NSVisualEffectView(frame: bounds)
+        blur.material = .fullScreenUI
+        blur.blendingMode = .behindWindow
+        blur.state = .active
+        blur.autoresizingMask = [.width, .height]
+        let wash = NSView(frame: bounds)
+        wash.wantsLayer = true
+        wash.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.45).cgColor
+        wash.autoresizingMask = [.width, .height]
+        blur.addSubview(wash)
+        let host = FirstMouseHostingView(rootView: view)
+        host.sizingOptions = []
+        host.frame = bounds
+        host.autoresizingMask = [.width, .height]
+        blur.addSubview(host)
+        return blur
+    }
+
+    // MARK: Pointer and keyboard
+
+    private func installMonitors() {
+        let moved: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged]
+        if let local = NSEvent.addLocalMonitorForEvents(matching: moved, handler: { [weak self] event in
+            MainActor.assumeIsolated { self?.updateControlsScreen() }
+            return event
+        }) { monitors.append(local) }
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: moved, handler: { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateControlsScreen() }
+        }) { monitors.append(global) }
+        // Every key press on a break window stops here: Escape counts toward a skip, and nothing else beeps.
+        if let keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
+            let isEscape = event.keyCode == 53
+            let consumed = MainActor.assumeIsolated { () -> Bool in
+                guard let self, let window = event.window, self.windows.contains(where: { $0 === window }) else { return false }
+                if isEscape && !event.isARepeat { self.escapePressed() }
+                return true
+            }
+            return consumed ? nil : event
+        }) { monitors.append(keys) }
+    }
+
+    private func removeMonitors() {
+        for monitor in monitors { NSEvent.removeMonitor(monitor) }
+        monitors = []
+    }
+
+    private func updateControlsScreen() {
+        let pointer = NSEvent.mouseLocation
+        guard let index = NSScreen.screens.firstIndex(where: { NSMouseInRect(pointer, $0.frame, false) }),
+              index != model.controlsScreen else { return }
+        model.controlsScreen = index
+    }
+
+    private func escapePressed() {
+        guard Prefs.bool(.breaksDoubleEscapeSkips) else { return }
+        let now = Date()
+        if let last = lastEscape, now.timeIntervalSince(last) <= Self.doubleEscapeWindow, breaks.canSkip {
+            lastEscape = nil
+            breaks.skip()
+        } else {
+            lastEscape = now
+        }
+    }
+}
+
+/// Borderless and above everything, on every Space and over full screen apps. It takes clicks (so nothing behind
+/// it gets them) and the keyboard. Non-activating, so it can be key even if Island is not allowed to activate.
+final class BreakPanel: NSPanel {
+    init(frame: NSRect) {
+        super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = false
+        level = .screenSaver
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+        appearance = NSAppearance(named: .darkAqua)
+        animationBehavior = .none
+        isMovable = false
+        isReleasedWhenClosed = false
+        hidesOnDeactivate = false
+        acceptsMouseMovedEvents = true
+        setFrame(frame, display: false)
+    }
+
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
+}
+
+// MARK: The view
+
+/// One display's break screen. Every display shows the countdown; only the one with the pointer has the buttons
+/// (the others keep them laid out but invisible, so nothing moves when the pointer crosses over).
+struct BreakScreenView: View {
+    @ObservedObject var model: BreakScreenModel
+    @ObservedObject var breaks: BreaksFeature
+    let screenIndex: Int
+
+    var body: some View {
+        Group {
+            if let session = model.session {
+                // Ticks on the break's own seconds, so the readout changes exactly as each second is used up.
+                TimelineView(.periodic(from: session.startedAt, by: 1)) { context in
+                    BreakContent(session: session, now: context.date, breaks: breaks,
+                                 showsControls: model.controlsScreen == screenIndex)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+private struct BreakContent: View {
+    let session: BreakScreenModel.Session
+    let now: Date
+    @ObservedObject var breaks: BreaksFeature
+    let showsControls: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Image(systemName: "eye")
+                .font(.system(size: 40, weight: .medium))
+                .foregroundStyle(.white.opacity(0.9))
+            Text(message)
+                .font(.system(size: 24, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.9))
+                .multilineTextAlignment(.center)
+                .padding(.top, 18)
+            Text(readout)
+                .font(.system(size: 96, weight: .semibold).monospacedDigit())
+                .foregroundStyle(.white)
+                .padding(.top, 6)
+            ProgressBar(fraction: elapsedFraction)
+                .frame(width: 260, height: 4)
+            controls
+                .padding(.top, 40)
+                .opacity(showsControls ? 1 : 0)
+                .allowsHitTesting(showsControls)
+        }
+        .padding(.horizontal, 16)
+    }
+
+    private var message: String {
+        if session.kind == .long { return "Long break. Stand up and stretch." }
+        let text = Prefs.string(.breaksMessage).trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? "Look at something far away" : text
+    }
+
+    /// mm:ss of what is left. The small allowance keeps a tick that lands a hair early from reading a second high.
+    private var readout: String {
+        let left = max(0, Int((session.endsAt.timeIntervalSince(now) - 0.05).rounded(.up)))
+        return String(format: "%02d:%02d", left / 60, left % 60)
+    }
+
+    private var elapsedFraction: Double {
+        let total = session.endsAt.timeIntervalSince(session.startedAt)
+        guard total > 0 else { return 1 }
+        return min(1, max(0, now.timeIntervalSince(session.startedAt) / total))
+    }
+
+    private var controls: some View {
+        let canPostpone = breaks.scheduler.canPostpone
+        return VStack(spacing: 12) {
+            HStack(spacing: 10) {
+                switch breaks.scheduler.settings.enforcement {
+                case .casual:
+                    Button("Skip") { breaks.skip() }.buttonStyle(BreakPillStyle())
+                case .balanced:
+                    BalancedSkip(startedAt: session.startedAt, ready: breaks.scheduler.canSkip(now: now)) { breaks.skip() }
+                case .hardcore:
+                    EmptyView()
+                }
+                Button("+1m") { breaks.postpone(60) }.buttonStyle(BreakPillStyle()).disabled(!canPostpone)
+                Button("+5m") { breaks.postpone(300) }.buttonStyle(BreakPillStyle()).disabled(!canPostpone)
+            }
+            Text("No snoozes left")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.white.opacity(0.55))
+                .opacity(canPostpone ? 0 : 1)
+        }
+    }
+}
+
+/// Balanced Skip: disabled for the first seconds of the break while a ring fills around it, then usable.
+private struct BalancedSkip: View {
+    let startedAt: Date
+    let ready: Bool
+    let action: () -> Void
+    @State private var fill: CGFloat = 0
+
+    var body: some View {
+        Button("Skip", action: action)
+            .buttonStyle(BreakPillStyle())
+            .disabled(!ready)
+            .overlay {
+                Capsule()
+                    .trim(from: 0, to: fill)
+                    .stroke(.white.opacity(0.85), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                    .opacity(ready ? 0 : 1)
+                    .animation(.easeOut(duration: 0.25), value: ready)
+                    .allowsHitTesting(false)
+            }
+            .onAppear {
+                let delay = BreakScheduler.balancedSkipDelay
+                let elapsed = min(delay, max(0, Date().timeIntervalSince(startedAt)))
+                fill = elapsed / delay
+                withAnimation(.linear(duration: delay - elapsed)) { fill = 1 }
+            }
+    }
+}
+
+private struct ProgressBar: View {
+    let fraction: Double
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule().fill(.white.opacity(0.16))
+                Capsule().fill(.white.opacity(0.8))
+                    .frame(width: proxy.size.width * fraction)
+                    .animation(.linear(duration: 1), value: fraction)
+            }
+        }
+    }
+}
+
+/// A white-on-dark capsule that shrinks a little while pressed and dims when disabled.
+private struct BreakPillStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        PillLabel(configuration: configuration)
+    }
+
+    private struct PillLabel: View {
+        let configuration: ButtonStyleConfiguration
+        @Environment(\.isEnabled) private var isEnabled
+
+        var body: some View {
+            configuration.label
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .padding(.horizontal, 20)
+                .frame(height: 36)
+                .background(Capsule().fill(.white.opacity(configuration.isPressed ? 0.26 : 0.16)))
+                .contentShape(Capsule())
+                .opacity(isEnabled ? 1 : 0.4)
+                .scaleEffect(configuration.isPressed ? 0.96 : 1)
+                .animation(IslandMotion.pressRelease.animation, value: configuration.isPressed)
+        }
+    }
+}

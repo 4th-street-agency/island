@@ -128,7 +128,8 @@ public struct BreakScheduler: Equatable, Sendable {
     public private(set) var manualPauseUntil: Date?
     /// Focus at which the break is due, when postponed past `settings.interval`.
     private var postponedDue: TimeInterval?
-    private var breakStartedAt: Date?
+    /// When the current break began; nil outside a break.
+    public private(set) var breakStartedAt: Date?
     private var overtimeFired = false
     private var day: Date
     private let calendar: Calendar
@@ -216,10 +217,10 @@ public struct BreakScheduler: Equatable, Sendable {
 
     // MARK: Actions
 
-    /// Starts the upcoming break now, from any phase but a break.
+    /// Starts the upcoming break now, from any phase but a break. `duration` overrides its length (debug).
     @discardableResult
-    public mutating func startNow(now: Date) -> [BreakEvent] {
-        isOnBreak ? [] : begin(now)
+    public mutating func startNow(now: Date, duration: TimeInterval? = nil) -> [BreakEvent] {
+        isOnBreak ? [] : begin(now, duration: duration)
     }
 
     /// Ends the current break as taken (the debug route; the break normally ends on its own).
@@ -229,13 +230,15 @@ public struct BreakScheduler: Equatable, Sendable {
     }
 
     /// A snooze: ends a break in progress (not taken) and moves the break `seconds` of focus later. nil when the
-    /// day's snoozes are used up, and then nothing changes.
+    /// day's snoozes are used up, and then nothing changes. Only a break that is due or on screen (countdown,
+    /// waiting for typing, on break) counts as a miss; postponing earlier just moves the next one.
     @discardableResult
     public mutating func postpone(_ seconds: TimeInterval, now: Date) -> [BreakEvent]? {
         rollDay(now)
         guard canPostpone else { return nil }
         snoozesToday += 1
         var events: [BreakEvent] = []
+        var isMiss = true
         switch phase {
         case .onBreak:
             events.append(.breakEnded(taken: false))
@@ -243,11 +246,11 @@ public struct BreakScheduler: Equatable, Sendable {
         case .countdown, .waitingForTyping:
             phase = .focusing
         case .focusing, .paused:
-            break
+            isMiss = false
         }
         breakStartedAt = nil
         postponedDue = max(dueFocus, focusSeconds) + seconds
-        return events + missed(now)
+        return isMiss ? events + missed(now) : events
     }
 
     /// Ends the current break, not taken, when enforcement allows it. The break number advances.
@@ -297,9 +300,9 @@ public struct BreakScheduler: Equatable, Sendable {
         return begin(now)
     }
 
-    private mutating func begin(_ now: Date) -> [BreakEvent] {
+    private mutating func begin(_ now: Date, duration override: TimeInterval? = nil) -> [BreakEvent] {
         let kind = upcomingKind
-        let duration = settings.duration(of: kind)
+        let duration = override ?? settings.duration(of: kind)
         phase = .onBreak(kind: kind, endsAt: now.addingTimeInterval(duration))
         breakStartedAt = now
         cooldownUntil = nil

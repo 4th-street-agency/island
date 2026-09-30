@@ -7,6 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settings: SettingsWindowController?
     private var statusItem: StatusItemController?
     private var fullScreenWatcher: FullScreenWatcher?
+    private var breakScreen: BreakWindowController?
     private var settingsObserver: NSObjectProtocol?
     private var prefsObserver: NSObjectProtocol?
 
@@ -22,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settings = SettingsWindowController(model: model)
         statusItem = StatusItemController(model: model) { [weak self] in self?.openSettings() }
         fullScreenWatcher = FullScreenWatcher(model: model) { ScreenLocator.screen(for: Prefs.string(.display)) }
+        breakScreen = BreakWindowController(breaks: model.breaks)
         settingsObserver = NotificationCenter.default.addObserver(
             forName: .islandOpenSettings, object: nil, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.openSettings() } }
