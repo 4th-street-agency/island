@@ -95,6 +95,7 @@ Alcove's demo springs are used as-is through `Animation.interpolatingSpring(mass
 | Charging, AirPods, screenshot, agent done, welcome, track change | 70 | peek | 2.5 to 4 s |
 | Timer | 60 | compact | until done |
 | Download | 50 | compact with ring | while in progress |
+| Screen break countdown | 85 | compact | the last seconds before a break (section 5.1) |
 | Now Playing | 40 | compact | while playing, and 30 s after pause |
 | Keep awake | 30 | compact | while on |
 
