@@ -32,7 +32,7 @@ struct GlanceCard: View {
     private var widestValue: String { memoryText.count >= cpuText.count ? memoryText : cpuText }
 }
 
-private struct Hairline: View {
+struct Hairline: View {
     var body: some View {
         Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
     }

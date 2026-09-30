@@ -115,6 +115,10 @@ public struct BreakScheduler: Equatable, Sendable {
     public static let overtimeMisses = 2
     /// A longer gap between ticks means the Mac slept or stalled: the time counts as away.
     public static let tickGapAway: TimeInterval = 5
+    /// Input this recent means someone is using the Mac.
+    public static let freshInput: TimeInterval = 2
+    /// Counts restored from saved state are clamped to 0...this.
+    public static let maxRestoredCount = 10_000
     /// Away this long clears the run of missed breaks.
     public static let missesClearAway: TimeInterval = 30 * 60
     /// Shortening the interval never leaves the next break closer than this.
@@ -192,8 +196,16 @@ public struct BreakScheduler: Equatable, Sendable {
             if now >= endsAt { return finish(now) }
             return input.pausedReason == .meeting ? interruptForCall() : []
         }
-        // Asleep (the display, between `sleep` and `wake`): nothing counts and nothing starts.
-        if asleepSince != nil { return [] }
+        // Asleep (between `sleep` and `wake`): nothing counts and nothing starts. Fresh input means Isaac is back
+        // whether or not a wake notification came, so breaks can never stay stuck.
+        if let since = asleepSince {
+            guard input.secondsSinceInput < Self.freshInput else { return [] }
+            asleepSince = nil
+            cameBack(after: now.timeIntervalSince(since), now: now)
+            return []
+        }
+        // Half an hour with no input, awake or not, ends the run of missed breaks whatever the focus was.
+        if input.secondsSinceInput >= Self.missesClearAway { clearMisses(now) }
         if gap > Self.tickGapAway {
             cameBack(after: gap, now: now)
             return []
@@ -319,8 +331,8 @@ public struct BreakScheduler: Equatable, Sendable {
     /// After a relaunch: today's counts (dropped when `day` is not today) and a manual pause still to run.
     public mutating func restore(day: Date, snoozes: Int, skipped: Int, pausedUntil: Date?, now: Date) {
         if calendar.isDate(day, inSameDayAs: now) {
-            snoozesToday = max(0, snoozes)
-            skippedToday = max(0, skipped)
+            snoozesToday = min(Self.maxRestoredCount, max(0, snoozes))
+            skippedToday = min(Self.maxRestoredCount, max(0, skipped))
         }
         if let pausedUntil, pausedUntil > now, !isOnBreak { pause(until: pausedUntil, now: now) }
     }
@@ -417,11 +429,14 @@ public struct BreakScheduler: Equatable, Sendable {
             case .focusing, .onBreak, .paused: break
             }
         }
-        if away >= Self.missesClearAway {
-            consecutiveMisses = 0
-            overtimeFired = false
-            lastBreakAt = now
-        }
+        if away >= Self.missesClearAway { clearMisses(now) }
+    }
+
+    /// Ends the run of skipped or postponed breaks; the overtime clock starts over.
+    private mutating func clearMisses(_ now: Date) {
+        consecutiveMisses = 0
+        overtimeFired = false
+        lastBreakAt = now
     }
 
     private mutating func resetForNextBreak() {

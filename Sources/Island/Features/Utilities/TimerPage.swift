@@ -330,7 +330,7 @@ final class ScrollCapturingView: NSView {
 }
 
 /// A capsule button: amber or grey fill with its own text colour, dimming a little while pressed.
-private struct TimerPillStyle: ButtonStyle {
+struct TimerPillStyle: ButtonStyle {
     let fill: Color
     let foreground: Color
     let height: CGFloat

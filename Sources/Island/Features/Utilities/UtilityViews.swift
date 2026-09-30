@@ -37,6 +37,14 @@ struct UtilityControls: View {
                 }
                 return KeepAwakeDuration.allCases.map { duration in .item(duration.title) { utilities.keepAwake(duration) } }
             }
+            // The Breaks page has no tab icon on the left; this opens it, and stays lit while it shows.
+            Button {
+                withAnimation(IslandMotion.contentIn.animation) { model.send(.selectTab(.breaks)) }
+            } label: {
+                HeaderIcon(symbol: "eye", selected: model.machine.selectedTab == .breaks)
+            }
+            .buttonStyle(PressScaleStyle())
+            .help("Screen breaks")
             // A plain button that opens the Timer tab. The menu it replaced moved to the tab itself.
             Button {
                 withAnimation(IslandMotion.contentIn.animation) { model.send(.selectTab(.timer)) }

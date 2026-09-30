@@ -10,6 +10,7 @@ struct SettingsView: View {
             GeneralPane().tabItem { Label("General", systemImage: "gearshape") }
             IslandPane().tabItem { Label("Island", systemImage: "capsule") }
             ActivitiesPane(agents: model.agents, calendars: model.calendar).tabItem { Label("Activities", systemImage: "sparkles") }
+            BreaksPane().tabItem { Label("Breaks", systemImage: "eye") }
             FilesPane().tabItem { Label("Files", systemImage: "tray.full") }
             SystemPane().tabItem { Label("System", systemImage: "speaker.wave.2") }
         }
@@ -165,6 +166,101 @@ struct ActivitiesPane: View {
         }
         .formStyle(.grouped)
         .onAppear { agents.refreshHookState() }
+    }
+}
+
+/// Screen breaks (spec 5.1). Lengths are stored in seconds; the pane shows minutes where that reads better.
+struct BreaksPane: View {
+    @AppStorage(PrefKey.breaksEnabled.rawValue) private var enabled = true
+    @AppStorage(PrefKey.breaksInterval.rawValue) private var interval = 1200.0
+    @AppStorage(PrefKey.breaksShortDuration.rawValue) private var shortDuration = 45.0
+    @AppStorage(PrefKey.breaksLongEnabled.rawValue) private var longEnabled = true
+    @AppStorage(PrefKey.breaksLongEvery.rawValue) private var longEvery = 4
+    @AppStorage(PrefKey.breaksLongDuration.rawValue) private var longDuration = 180.0
+    @AppStorage(PrefKey.breaksEnforcement.rawValue) private var enforcement = BreakEnforcement.balanced.rawValue
+    @AppStorage(PrefKey.breaksSnoozesPerDay.rawValue) private var snoozes = 0
+    @AppStorage(PrefKey.breaksDoubleEscapeSkips.rawValue) private var doubleEscape = true
+    @AppStorage(PrefKey.breaksWaitForTyping.rawValue) private var waitForTyping = true
+    @AppStorage(PrefKey.breaksSmartPauseMeetings.rawValue) private var meetings = true
+    @AppStorage(PrefKey.breaksSmartPauseFullScreen.rawValue) private var fullScreen = true
+    @AppStorage(PrefKey.breaksCountdownLead.rawValue) private var lead = 10.0
+    @AppStorage(PrefKey.breaksOvertimeNudge.rawValue) private var overtime = true
+    @AppStorage(PrefKey.breaksSoundStart.rawValue) private var soundStart = false
+    @AppStorage(PrefKey.breaksSoundEnd.rawValue) private var soundEnd = false
+    @AppStorage(PrefKey.breaksMessage.rawValue) private var message = "Look at something far away"
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Screen breaks", isOn: $enabled)
+            }
+            Group {
+                Section("Schedule") {
+                    Stepper("Show breaks after \(BreakText.duration(interval))", value: minutes($interval), in: 5...90)
+                    Stepper("Break duration \(BreakText.duration(shortDuration))", value: $shortDuration, in: 15...300, step: 15)
+                }
+                Section("Long breaks") {
+                    Toggle("Take a long break now and then", isOn: $longEnabled)
+                    Stepper("Every \(ordinal(longEvery)) break", value: $longEvery, in: 2...10)
+                        .disabled(!longEnabled)
+                    Stepper("Long break duration \(BreakText.duration(longDuration))", value: minutes($longDuration), in: 1...15)
+                        .disabled(!longEnabled)
+                }
+                Section("Enforcement") {
+                    Picker("How hard to skip", selection: $enforcement) {
+                        Text("Casual").tag(BreakEnforcement.casual.rawValue)
+                        Text("Balanced").tag(BreakEnforcement.balanced.rawValue)
+                        Text("Hardcore").tag(BreakEnforcement.hardcore.rawValue)
+                    }
+                    .pickerStyle(.segmented)
+                    Text(enforcementHelp).font(.caption).foregroundStyle(.secondary)
+                    Picker("Snoozes per day", selection: $snoozes) {
+                        ForEach([1, 2, 3, 5, 10], id: \.self) { Text("\($0)").tag($0) }
+                        Text("Unlimited").tag(0)
+                    }
+                    Toggle("Press Escape twice to skip", isOn: $doubleEscape)
+                }
+                Section("Smart pause") {
+                    Toggle("Wait for me to finish typing or dragging", isOn: $waitForTyping)
+                    Toggle("Pause during meetings and calls", isOn: $meetings)
+                    Toggle("Pause while a full screen app is in front", isOn: $fullScreen)
+                }
+                Section("Before and after a break") {
+                    Picker("Countdown before a break", selection: $lead) {
+                        Text("Off").tag(0.0)
+                        ForEach([5.0, 10.0, 15.0], id: \.self) { Text("\(Int($0)) seconds").tag($0) }
+                    }
+                    Toggle("Nudge me after breaks in a row are skipped", isOn: $overtime)
+                    Toggle("Play a sound when a break starts", isOn: $soundStart)
+                    Toggle("Play a sound when a break ends", isOn: $soundEnd)
+                }
+                Section("Break message") {
+                    TextField("Message", text: $message, prompt: Text("Look at something far away"))
+                    Text("Shown on the break screen. Long breaks always ask you to stand up and stretch.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .disabled(!enabled)
+        }
+        .formStyle(.grouped)
+    }
+
+    /// Seconds stored, minutes shown.
+    private func minutes(_ seconds: Binding<Double>) -> Binding<Int> {
+        Binding(get: { Int((seconds.wrappedValue / 60).rounded()) }, set: { seconds.wrappedValue = Double($0) * 60 })
+    }
+
+    private func ordinal(_ n: Int) -> String {
+        let suffix = (11...13).contains(n % 100) ? "th" : ["th", "st", "nd", "rd", "th", "th", "th", "th", "th", "th"][n % 10]
+        return "\(n)\(suffix)"
+    }
+
+    private var enforcementHelp: String {
+        switch BreakEnforcement(rawValue: enforcement) ?? .balanced {
+        case .casual: return "Skip is there from the start."
+        case .balanced: return "Skip appears after 5 seconds."
+        case .hardcore: return "No Skip button. Snoozes still work until they run out."
+        }
     }
 }
 

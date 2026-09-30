@@ -1,0 +1,181 @@
+import SwiftUI
+import IslandCore
+
+/// The Breaks page (spec 5.1): two cards side by side in the Media page's layout. On the left the countdown to
+/// the next break with its buttons, on the right three facts about today. Plain SwiftUI controls only, like the
+/// rest of the panel.
+struct BreaksPage: View {
+    @ObservedObject var breaks: BreaksFeature
+    /// The inline "Pause for" choice row replaces the pills while it is open.
+    @State private var choosingPause: Bool
+
+    init(breaks: BreaksFeature, choosingPause: Bool = false) {
+        self.breaks = breaks
+        _choosingPause = State(initialValue: choosingPause)
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let usable = proxy.size.width - 10
+            HStack(spacing: 10) {
+                // Ticks every second for the time left in a pause or a break; the scheduler's own changes arrive
+                // through `breaks`.
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    BreakCountdownCard(breaks: breaks, now: context.date, choosingPause: $choosingPause)
+                }
+                .frame(width: usable * 0.52, height: proxy.size.height)
+                .modifier(CardBackground())
+                BreakFactsCard(breaks: breaks)
+                    .frame(width: usable * 0.48, height: proxy.size.height)
+                    .modifier(CardBackground())
+            }
+        }
+    }
+}
+
+private struct BreakCountdownCard: View {
+    @ObservedObject var breaks: BreaksFeature
+    let now: Date
+    @Binding var choosingPause: Bool
+
+    private var amber: Color { TimerPage.amber }
+    private var scheduler: BreakScheduler { breaks.scheduler }
+    private var enabled: Bool { breaks.isEnabled }
+    private var onBreak: Bool { scheduler.isOnBreak }
+    private var manuallyPaused: Bool { scheduler.manualPauseUntil != nil }
+    private var isPaused: Bool {
+        if case .paused = scheduler.phase { return true }
+        return false
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            topRow
+            Spacer(minLength: 0)
+            Text(readout)
+                .font(.system(size: 44, weight: .bold, design: .monospaced))
+                .foregroundStyle(amber.opacity(enabled && !isPaused ? 1 : 0.5))
+                .lineLimit(1).minimumScaleFactor(0.6)
+            Spacer(minLength: 0)
+            bottomRow
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
+
+    // MARK: Rows
+
+    private var topRow: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "eye")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(amber)
+                .frame(width: 28, height: 28)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(amber.opacity(0.2)))
+            Text(title)
+                .font(.system(size: 13, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
+            Spacer(minLength: 8)
+            pausePill
+        }
+        .frame(height: 28)
+    }
+
+    @ViewBuilder private var pausePill: some View {
+        if !enabled {
+            Button("Turn on") { Prefs.set(true, .breaksEnabled) }
+                .buttonStyle(TimerPillStyle(fill: amber.opacity(0.28), foreground: amber, height: 24, font: 12))
+        } else if choosingPause {
+            Button("Cancel") { choosingPause = false }
+                .buttonStyle(grey(height: 24))
+        } else if manuallyPaused {
+            Button("Resume") { breaks.resume() }
+                .buttonStyle(TimerPillStyle(fill: amber.opacity(0.28), foreground: amber, height: 24, font: 12))
+        } else {
+            Button("Pause") { choosingPause = true }
+                .buttonStyle(grey(height: 24))
+                .disabled(onBreak).opacity(onBreak ? 0.4 : 1)
+        }
+    }
+
+    @ViewBuilder private var bottomRow: some View {
+        if choosingPause {
+            HStack(spacing: 6) {
+                pauseChoice("30 min") { breaks.pause(for: 30 * 60) }
+                pauseChoice("1 h") { breaks.pause(for: 60 * 60) }
+                pauseChoice("Until tomorrow") { breaks.pauseUntilTomorrow() }
+            }
+            .frame(height: 28)
+        } else {
+            let idle = !enabled || onBreak
+            let snooze = idle || !scheduler.canPostpone
+            HStack(spacing: 6) {
+                Button("Start break") { breaks.startNow() }
+                    .buttonStyle(TimerPillStyle(fill: amber.opacity(0.28), foreground: amber, height: 28, font: 12, padding: 10))
+                    .disabled(idle).opacity(idle ? 0.4 : 1)
+                ForEach([1, 5, 15], id: \.self) { minutes in
+                    Button("+\(minutes)m") { breaks.postpone(Double(minutes) * 60) }
+                        .buttonStyle(grey(height: 28))
+                        .disabled(snooze).opacity(snooze ? 0.4 : 1)
+                        .help(!idle && snooze ? "No snoozes left today" : "")
+                }
+            }
+            .frame(height: 28)
+        }
+    }
+
+    private func pauseChoice(_ label: String, _ action: @escaping () -> Void) -> some View {
+        Button(label) {
+            action()
+            choosingPause = false
+        }
+        .buttonStyle(grey(height: 28))
+    }
+
+    private func grey(height: CGFloat) -> TimerPillStyle {
+        TimerPillStyle(fill: .white.opacity(0.12), foreground: .white.opacity(0.85), height: height, font: 12,
+                       padding: height > 24 ? 10 : 12)
+    }
+
+    // MARK: Text
+
+    private var title: String {
+        enabled ? BreakText.title(for: scheduler.phase, now: now) : "Breaks are off"
+    }
+
+    private var readout: String {
+        guard enabled else { return "Off" }
+        if case .onBreak(_, let endsAt) = scheduler.phase {
+            return ClockText.format(endsAt.timeIntervalSince(now).rounded(.up))
+        }
+        return ClockText.format(scheduler.focusUntilBreak.rounded(.up))
+    }
+}
+
+/// Current focus time, the upcoming break and breaks skipped today, in the Glance card's row style.
+private struct BreakFactsCard: View {
+    @ObservedObject var breaks: BreaksFeature
+
+    var body: some View {
+        let scheduler = breaks.scheduler
+        VStack(spacing: 0) {
+            GlanceRow(symbol: "bolt.fill", tint: Color(hex: "#FFD60A") ?? .yellow, label: "Current focus time") {
+                value(BreakText.focus(scheduler.focusSeconds))
+            }
+            Hairline()
+            GlanceRow(symbol: "leaf.fill", tint: Color(hex: "#BF5AF2") ?? .purple, label: "Upcoming break") {
+                value(BreakText.upcoming(kind: scheduler.upcomingKind, duration: scheduler.upcomingDuration))
+            }
+            Hairline()
+            GlanceRow(symbol: "chevron.forward.2", label: "Breaks skipped today") {
+                value("\(scheduler.skippedToday)")
+            }
+        }
+        .padding(.horizontal, 12)
+    }
+
+    private func value(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 12, weight: .semibold).monospacedDigit()).foregroundStyle(.white)
+            .lineLimit(1).minimumScaleFactor(0.8)
+    }
+}

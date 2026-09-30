@@ -92,14 +92,25 @@ final class BreakWindowController {
         for window in windows { window.ignoresMouseEvents = true }
         // Hand the keyboard back at once, but only if Island still has it: a call or a Cmd-Tab mid-break moved it
         // somewhere Isaac chose, and that stays.
-        if let previousApp, !previousApp.isTerminated, NSApp.isActive, windows.contains(where: \.isKeyWindow) {
-            previousApp.activate()
+        if NSApp.isActive, windows.contains(where: \.isKeyWindow) {
+            if let previousApp, !previousApp.isTerminated {
+                previousApp.activate()
+            } else if !hasOtherKeyableWindow {
+                // Island itself was frontmost with nothing to give the keyboard to: leave it inactive rather
+                // than active with no key window. (A visible Settings window keeps the keyboard.)
+                NSApp.deactivate()
+            }
         }
         previousApp = nil
         fade(to: 0, timing: .easeIn) { [weak self] in
             guard let self, self.generation == started, self.isFadingOut else { return }
             self.tearDown()
         }
+    }
+
+    /// Another Island window that can take the keyboard (Settings), apart from the break screen and the island.
+    private var hasOtherKeyableWindow: Bool {
+        NSApp.windows.contains { $0.isVisible && $0.canBecomeKey && !($0 is BreakPanel) && !($0 is IslandPanel) }
     }
 
     private func fade(to alpha: CGFloat, timing: CAMediaTimingFunctionName,

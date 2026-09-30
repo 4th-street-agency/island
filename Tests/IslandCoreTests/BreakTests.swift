@@ -743,14 +743,62 @@ private struct Rig {
         var rig = Rig()
         rig.run(900)
         rig.scheduler.sleep(now: rig.now)
-        // Display sleep: ticks keep coming, and count nothing.
-        #expect(rig.run(2000).isEmpty)
+        // Display sleep: ticks keep coming (nobody at the keyboard), and count nothing.
+        #expect(rig.run(2000, idleSince: rig.now - 10).isEmpty)
         #expect(rig.scheduler.focusSeconds == 900)
         #expect(rig.scheduler.wake(now: rig.now).isEmpty)
         #expect(rig.scheduler.focusSeconds == 0)
         #expect(rig.scheduler.breakNumber == 2)
         rig.run(5)
         #expect(rig.scheduler.focusSeconds == 5)
+    }
+
+    @Test func freshInputWhileAsleepIsAWakeEvenIfNoWakeNotificationCame() {
+        var rig = Rig()
+        rig.run(100)
+        rig.scheduler.sleep(now: rig.now)
+        // No wake() ever arrives, but the keyboard is in use again: one tick to wake, then focus counts.
+        rig.run(1)
+        #expect(rig.scheduler.focusSeconds == 100)
+        rig.run(10)
+        #expect(rig.scheduler.focusSeconds == 110)
+    }
+
+    @Test func freshInputAfterALongMissedWakeCountsTheTimeAwayAsABreak() {
+        var rig = Rig()
+        rig.run(900)
+        rig.scheduler.sleep(now: rig.now)
+        rig.jump(600)
+        rig.run(1)
+        #expect(rig.scheduler.breakNumber == 2)
+        #expect(rig.scheduler.focusSeconds == 0)
+        rig.run(5)
+        #expect(rig.scheduler.focusSeconds == 5)
+    }
+
+    @Test func idleInputWhileAsleepStaysAsleep() {
+        var rig = Rig()
+        rig.run(100)
+        rig.scheduler.sleep(now: rig.now)
+        rig.run(60, idleSince: rig.now - 5)
+        #expect(rig.scheduler.focusSeconds == 100)
+    }
+
+    @Test func halfAnHourWithNoInputClearsMissesWhateverTheFocus() {
+        var settings = BreakSettings()
+        settings.enforcement = .casual
+        var rig = Rig(settings)
+        rig.runToBreak()
+        rig.scheduler.skip(now: rig.now)
+        rig.run(60)
+        #expect(rig.scheduler.consecutiveMisses == 1)
+        // Display awake, ticks keep coming, nobody there: a short focus only resets, but the run of misses clears.
+        let away = rig.now
+        rig.run(29 * 60, idleSince: away)
+        #expect(rig.scheduler.consecutiveMisses == 1)
+        rig.run(61, idleSince: away)
+        #expect(rig.scheduler.consecutiveMisses == 0)
+        #expect(rig.scheduler.breakNumber == 2)
     }
 
     @Test func aBreakOnScreenAtSleepEndsAsTaken() {
@@ -823,6 +871,16 @@ private struct Rig {
         #expect(rig.scheduler.day == Rig.utc.startOfDay(for: rig.now))
     }
 
+    @Test func restoredCountsAreClamped() {
+        var rig = Rig()
+        rig.scheduler.restore(day: rig.now, snoozes: Int.max, skipped: -5, pausedUntil: nil, now: rig.now)
+        #expect(rig.scheduler.snoozesToday == 10_000)
+        #expect(rig.scheduler.skippedToday == 0)
+        rig.scheduler.restore(day: rig.now, snoozes: 4, skipped: 1_000_000, pausedUntil: nil, now: rig.now)
+        #expect(rig.scheduler.snoozesToday == 4)
+        #expect(rig.scheduler.skippedToday == 10_000)
+    }
+
     @Test func yesterdaysCountsAndAnEndedPauseAreDropped() {
         var rig = Rig()
         let yesterday = Rig.utc.startOfDay(for: rig.now) - 86_400
@@ -844,5 +902,61 @@ private struct Rig {
         #expect(!MicrophoneUse.isRecording([AudioProcessInput(pid: island, isRunningInput: true)], excluding: island))
         #expect(MicrophoneUse.isRecording([AudioProcessInput(pid: 200, isRunningInput: false),
                                            AudioProcessInput(pid: 300, isRunningInput: true)], excluding: island))
+    }
+}
+
+@Suite struct BreakTextTests {
+    private let now = Date(timeIntervalSince1970: 1_000_000)
+    private var utc: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        return calendar
+    }
+
+    @Test func lengthsReadInSecondsAndMinutes() {
+        #expect(BreakText.duration(45) == "45 secs")
+        #expect(BreakText.duration(1) == "1 sec")
+        #expect(BreakText.duration(60) == "1 min")
+        #expect(BreakText.duration(180) == "3 mins")
+        #expect(BreakText.duration(90) == "1 min 30 secs")
+        #expect(BreakText.duration(300) == "5 mins")
+    }
+
+    @Test func focusTimeReadsInWholeMinutes() {
+        #expect(BreakText.focus(0) == "0 mins")
+        #expect(BreakText.focus(59) == "0 mins")
+        #expect(BreakText.focus(60) == "1 min")
+        #expect(BreakText.focus(30 * 60 + 40) == "30 mins")
+        #expect(BreakText.focus(3600) == "1 h")
+        #expect(BreakText.focus(3600 + 5 * 60) == "1 h 5 mins")
+    }
+
+    @Test func theUpcomingBreakNamesItsKindAndLength() {
+        #expect(BreakText.upcoming(kind: .short, duration: 45) == "Short · 45 secs")
+        #expect(BreakText.upcoming(kind: .long, duration: 180) == "Long · 3 mins")
+    }
+
+    @Test func theTitleFollowsThePhase() {
+        #expect(BreakText.title(for: .focusing, now: now, calendar: utc) == "Break starts in")
+        #expect(BreakText.title(for: .countdown(until: now + 5), now: now, calendar: utc) == "Break starts in")
+        #expect(BreakText.title(for: .waitingForTyping(since: now), now: now, calendar: utc) == "Break is due")
+        #expect(BreakText.title(for: .onBreak(kind: .short, endsAt: now + 30), now: now, calendar: utc) == "On a break")
+        #expect(BreakText.title(for: .paused(.meeting), now: now, calendar: utc) == "Paused: in a meeting")
+        #expect(BreakText.title(for: .paused(.fullScreen), now: now, calendar: utc) == "Paused: full screen app")
+    }
+
+    @Test func aManualPauseNamesWhatIsLeft() {
+        func title(_ seconds: TimeInterval) -> String {
+            BreakText.title(for: .paused(.manual(until: now + seconds)), now: now, calendar: utc)
+        }
+        #expect(title(30 * 60) == "Paused for 30 min")
+        #expect(title(29 * 60 + 10) == "Paused for 30 min")
+        #expect(title(3600) == "Paused for 1 h")
+        #expect(title(3600 + 5 * 60) == "Paused for 1 h 5 min")
+    }
+
+    @Test func pausingUntilTomorrowSaysSo() {
+        let midnight = utc.startOfDay(for: now) + 86_400
+        #expect(BreakText.title(for: .paused(.manual(until: midnight)), now: now, calendar: utc) == "Paused until tomorrow")
     }
 }

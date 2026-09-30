@@ -103,11 +103,7 @@ struct PanelPage: View {
         case .timer:
             TimerPage(utilities: model.utilities)
         case .breaks:
-            // Task 3 builds the Breaks page.
-            Text("Breaks")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            BreaksPage(breaks: model.breaks)
         case .calendar:
             CalendarPage(calendar: model.calendar)
         case .agents:
