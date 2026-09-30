@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: StatusItemController?
     private var fullScreenWatcher: FullScreenWatcher?
     private var settingsObserver: NSObjectProtocol?
+    private var prefsObserver: NSObjectProtocol?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         Prefs.registerDefaults()
@@ -24,12 +25,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settingsObserver = NotificationCenter.default.addObserver(
             forName: .islandOpenSettings, object: nil, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.openSettings() } }
+        prefsObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.statusItem?.sync() } }
         model.start()
     }
 
     func openSettings() {
         model.send(.escape)
         settings?.show()
+    }
+
+    /// With no menu bar icon, opening Island again (Spotlight, Finder, Launchpad) is how Settings is reached.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        openSettings()
+        return false
     }
 
     @objc private func handleURL(_ event: NSAppleEventDescriptor, withReply reply: NSAppleEventDescriptor) {

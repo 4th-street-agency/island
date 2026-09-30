@@ -2,7 +2,7 @@ import AppKit
 
 @MainActor
 final class StatusItemController: NSObject, NSMenuDelegate {
-    private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    private var item: NSStatusItem?
     private let model: AppModel
     private let openSettings: () -> Void
     private var hideItem: NSMenuItem?
@@ -11,8 +11,21 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         self.model = model
         self.openSettings = openSettings
         super.init()
-        item.button?.image = NSImage(systemSymbolName: "capsule.fill", accessibilityDescription: "Island")
-        item.menu = buildMenu()
+        sync()
+    }
+
+    /// Shows or removes the menu bar icon to match Settings, General (off by default).
+    func sync() {
+        let wanted = Prefs.bool(.menuBarIcon)
+        if wanted, item == nil {
+            let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+            item.button?.image = NSImage(systemSymbolName: "capsule.fill", accessibilityDescription: "Island")
+            item.menu = buildMenu()
+            self.item = item
+        } else if !wanted, let item {
+            NSStatusBar.system.removeStatusItem(item)
+            self.item = nil
+        }
     }
 
     private func buildMenu() -> NSMenu {

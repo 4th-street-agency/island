@@ -141,7 +141,7 @@ The menu bar icon (SF Symbol `capsule.fill`) menu: Open Island, Hide Island / Sh
 11. Accessories: AirPods and other Bluetooth audio battery per bud and case on connect.
 12. Keep awake (15 min, 1 h, 2 h, until stopped) and a countdown timer from 1 to 60 min with pause, resume and +5 min (Timer tab, section 4.5).
 13. Welcome peek on launch and unlock.
-14. Settings window (section 4.6), menu bar item, launch at login, hide in full screen, hide from screen capture, glass mode, contrast outline.
+14. Settings window (section 4.6), an optional menu bar icon (off by default; Settings, General has the toggle and Quit Island, and opening Island again opens Settings), launch at login, hide in full screen, hide from screen capture, glass mode, contrast outline.
 15. Notch style on screens with a physical notch (section 4.1).
 
 ## 6. Architecture

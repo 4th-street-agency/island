@@ -24,6 +24,7 @@ struct GeneralPane: View {
     @AppStorage(PrefKey.hideInFullScreen.rawValue) private var hideInFullScreen = true
     @AppStorage(PrefKey.hideFromScreenCapture.rawValue) private var hideFromCapture = false
     @AppStorage(PrefKey.welcome.rawValue) private var welcome = true
+    @AppStorage(PrefKey.menuBarIcon.rawValue) private var menuBarIcon = false
 
     var body: some View {
         Form {
@@ -52,6 +53,15 @@ struct GeneralPane: View {
             Toggle("Hide in full screen apps", isOn: $hideInFullScreen)
             Toggle("Hide from screenshots and screen sharing", isOn: $hideFromCapture)
             Toggle("Say hello at login and unlock", isOn: $welcome)
+            Section {
+                Toggle("Show Island in the menu bar", isOn: $menuBarIcon)
+                Text("Without the icon, open Settings from the gear in the island, or by opening Island again from Spotlight or Applications.")
+                    .font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    Spacer()
+                    Button("Quit Island") { NSApp.terminate(nil) }
+                }
+            }
         }
         .formStyle(.grouped)
         .onAppear { refreshLaunchAtLogin() }
