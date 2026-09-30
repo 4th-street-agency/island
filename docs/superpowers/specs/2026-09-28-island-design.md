@@ -143,6 +143,19 @@ The menu bar icon (SF Symbol `capsule.fill`) menu: Open Island, Hide Island / Sh
 13. Welcome peek on launch and unlock.
 14. Settings window (section 4.6), an optional menu bar icon (off by default; Settings, General has the toggle and Quit Island, and opening Island again opens Settings), launch at login, hide in full screen, hide from screen capture, glass mode, contrast outline.
 15. Notch style on screens with a physical notch (section 4.1).
+16. Screen breaks (approved 2026-09-30; replaces LookAway, section 5.1).
+
+### 5.1 Screen breaks
+
+Isaac's setup, and the defaults: a 45 second break after every 20 minutes of focused screen time, and every 4th break is a long one of 3 minutes.
+
+- **Focused screen time** counts only while Isaac is using the Mac. No input for 2 minutes stops the count. Being away at least as long as the upcoming break counts as having taken it: the count resets and the break number advances as if the break happened.
+- **Before a break:** 10 seconds before it, the island shows a compact countdown ("Break in 10", eye symbol, amber) that ticks down; clicking it opens the Breaks page. If Isaac is typing or dragging when the break is due, it waits until 2 seconds pass with no key or drag input (at most 60 seconds).
+- **Smart pause:** the count stops and a due break waits while (a) any app is using the microphone (meetings and calls), (b) a full-screen app is frontmost (video and games), or (c) Isaac paused breaks from the Breaks page (for 30 minutes, 1 hour, or until tomorrow). When a smart pause ends, a due break waits 1 more minute.
+- **The break:** a full-screen window on every display fades in over 0.6 s above everything, over a dark blurred view of the desktop. Center: an eye symbol, the message ("Look at something far away"; "Long break. Stand up and stretch." for long breaks), a large countdown (mm:ss, monospaced), and pill buttons: Skip, +1m, +5m. Skip depends on enforcement: Casual shows it at once; Balanced (default) shows it after 5 seconds, filling in as a ring; Hardcore hides it. +1m and +5m postpone the break (they count as snoozes, limited per day; unlimited by default). Pressing Escape twice within 1 second skips when skipping is allowed. When the countdown ends the window fades out over 0.6 s, the count resets, and a "Break done" peek shows briefly.
+- **Overtime nudge:** after 2 skipped or postponed breaks in a row, a peek says "N minutes without a break".
+- **Breaks page** (panel, reached from an eye icon in the header next to the timer icon, no tab icon on the left; clicking the pre-break countdown also opens it). Same card style as the Timer page: eye icon, "Break starts in" (or "Paused: in a meeting", "Paused: full screen app", "Paused for 1 h"), a big countdown to the next break, pill buttons Start break, +1m, +5m, +15m, and three rows: Current focus time ("30 mins"), Upcoming break ("Short · 45 secs" or "Long · 3 mins"), Breaks skipped today. A Pause or Resume pill (Pause offers 30 min, 1 h, until tomorrow).
+- **Settings, Breaks tab:** Screen breaks on/off; Show breaks after (5 to 90 min, 20); Break duration (15 s to 5 min, 45 s); Long breaks on/off, every Nth break (2 to 10, 4), long break duration (1 to 15 min, 3); Enforcement Casual / Balanced / Hardcore (Balanced); Snoozes per day (1, 2, 3, 5, 10, Unlimited); Double Escape skips (on); Smart pause: wait for typing to finish (on), meetings and calls (on), full-screen apps (on); Countdown before a break (0, 5, 10, 15 s; 10); Overtime nudge (on); Sounds on break start and end (off, system sounds); Break message (text, default "Look at something far away").
 
 ## 6. Architecture
 
