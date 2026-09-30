@@ -9,7 +9,7 @@ struct SettingsView: View {
         TabView {
             GeneralPane().tabItem { Label("General", systemImage: "gearshape") }
             IslandPane().tabItem { Label("Island", systemImage: "capsule") }
-            ActivitiesPane(agents: model.agents).tabItem { Label("Activities", systemImage: "sparkles") }
+            ActivitiesPane(agents: model.agents, calendars: model.calendar).tabItem { Label("Activities", systemImage: "sparkles") }
             FilesPane().tabItem { Label("Files", systemImage: "tray.full") }
             SystemPane().tabItem { Label("System", systemImage: "speaker.wave.2") }
         }
@@ -97,6 +97,7 @@ struct IslandPane: View {
 
 struct ActivitiesPane: View {
     @ObservedObject var agents: AgentsFeature
+    @ObservedObject var calendars: CalendarFeature
     @AppStorage(PrefKey.mediaEnabled.rawValue) private var media = true
     @AppStorage(PrefKey.mediaPeekOnChange.rawValue) private var peekOnChange = true
     @AppStorage(PrefKey.calendarEnabled.rawValue) private var calendar = true
@@ -114,6 +115,22 @@ struct ActivitiesPane: View {
             Section("Calendar") {
                 Toggle("Count down to meetings", isOn: $calendar)
                 Stepper("Start \(lead) minutes before", value: $lead, in: 1...30)
+            }
+            if calendars.access == .granted, !calendars.calendarGroups.isEmpty {
+                ForEach(calendars.calendarGroups) { group in
+                    Section(group.account) {
+                        ForEach(group.calendars) { choice in
+                            Toggle(isOn: Binding(get: { choice.shown }, set: { calendars.setShown(choice.id, $0) })) {
+                                HStack(spacing: 8) {
+                                    Circle().fill(Color(nsColor: choice.color)).frame(width: 9, height: 9)
+                                    Text(choice.title)
+                                }
+                            }
+                        }
+                    }
+                }
+                Text("Island only reads the calendars that are on, for Up next, the Calendar tab and the meeting countdown. Calendars you add later are on until you turn them off.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Section("Coding agents") {
                 Toggle("Claude Code sessions", isOn: $claude)

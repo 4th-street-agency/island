@@ -8,12 +8,28 @@ final class CalendarFeature: ObservableObject, IslandFeature {
 
     @Published private(set) var events: [CalendarItem] = []
     @Published private(set) var access: Access = .unknown
+    /// Every event calendar, grouped by account, for the Settings filter.
+    @Published private(set) var calendarGroups: [CalendarGroup] = []
+
+    struct CalendarChoice: Identifiable {
+        let id: String
+        let title: String
+        let color: NSColor
+        let shown: Bool
+    }
+
+    struct CalendarGroup: Identifiable {
+        let id: String
+        let account: String
+        let calendars: [CalendarChoice]
+    }
 
     private let hub: ActivityHub
     private let store = EKEventStore()
     private var running = false
     private var changeObserver: NSObjectProtocol?
     private var lastFetch = Date.distantPast
+    private var appliedHidden: String?
 
     init(hub: ActivityHub) {
         self.hub = hub
@@ -27,6 +43,8 @@ final class CalendarFeature: ObservableObject, IslandFeature {
         if enabled, !running {
             running = true
             requestAccess()
+        } else if enabled, running, appliedHidden != Prefs.string(.calendarHidden) {
+            reload()
         } else if !enabled, running {
             running = false
             events = []
@@ -57,6 +75,12 @@ final class CalendarFeature: ObservableObject, IslandFeature {
         if let url = item.meetingLink?.url { NSWorkspace.shared.open(url) }
     }
 
+    /// Shows or hides one calendar everywhere Island reads events (Up next, Calendar tab, meeting countdown).
+    func setShown(_ id: String, _ shown: Bool) {
+        let hidden = CalendarFilter.setting(id, shown: shown, in: CalendarFilter.decode(Prefs.string(.calendarHidden)))
+        Prefs.set(CalendarFilter.encode(hidden), .calendarHidden)
+    }
+
     func openCalendarApp() {
         NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Calendar.app"))
     }
@@ -74,9 +98,28 @@ final class CalendarFeature: ObservableObject, IslandFeature {
     private func reload() {
         guard running, access == .granted else { return }
         let now = Date()
-        let predicate = store.predicateForEvents(withStart: now.addingTimeInterval(-3600),
-                                                 end: now.addingTimeInterval(36 * 3600), calendars: nil)
-        events = store.events(matching: predicate).map(Self.item(from:))
+        let storedHidden = Prefs.string(.calendarHidden)
+        let hidden = CalendarFilter.decode(storedHidden)
+        let all = store.calendars(for: .event)
+        let shownIDs = Set(CalendarFilter.visible(all.map(\.calendarIdentifier), hidden: hidden))
+        let shown = all.filter { shownIDs.contains($0.calendarIdentifier) }
+        calendarGroups = Dictionary(grouping: all) { $0.source?.title ?? "Other" }
+            .map { account, calendars in
+                CalendarGroup(id: account, account: account, calendars: calendars
+                    .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+                    .map { CalendarChoice(id: $0.calendarIdentifier, title: $0.title, color: $0.color,
+                                          shown: !hidden.contains($0.calendarIdentifier)) })
+            }
+            .sorted { $0.account.localizedCaseInsensitiveCompare($1.account) == .orderedAscending }
+        if shown.isEmpty {
+            // Passing an empty list to EventKit would mean "every calendar", the opposite of what was asked.
+            events = []
+        } else {
+            let predicate = store.predicateForEvents(withStart: now.addingTimeInterval(-3600),
+                                                     end: now.addingTimeInterval(36 * 3600), calendars: shown)
+            events = store.events(matching: predicate).map(Self.item(from:))
+        }
+        appliedHidden = storedHidden
         lastFetch = now
         tick(now)
     }

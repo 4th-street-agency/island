@@ -59,3 +59,23 @@ import Testing
         #expect(CountdownText.until(now + 5400, now: now) == "in 1 hr 30 min")
     }
 }
+
+@Suite struct CalendarFilterTests {
+    @Test func newCalendarsAreShownUntilTurnedOff() {
+        let hidden = CalendarFilter.decode("work-id")
+        #expect(CalendarFilter.visible(["personal-id", "work-id", "new-id"], hidden: hidden) == ["personal-id", "new-id"])
+    }
+
+    @Test func togglingUpdatesTheStoredList() {
+        var hidden = CalendarFilter.decode("")
+        hidden = CalendarFilter.setting("work-id", shown: false, in: hidden)
+        hidden = CalendarFilter.setting("family-id", shown: false, in: hidden)
+        hidden = CalendarFilter.setting("work-id", shown: true, in: hidden)
+        #expect(CalendarFilter.encode(hidden) == "family-id")
+        #expect(CalendarFilter.decode(CalendarFilter.encode(["b", "a"])) == ["a", "b"])
+    }
+
+    @Test func hidingEveryCalendarLeavesNothing() {
+        #expect(CalendarFilter.visible(["a", "b"], hidden: ["a", "b"]).isEmpty)
+    }
+}

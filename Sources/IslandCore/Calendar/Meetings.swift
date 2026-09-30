@@ -107,3 +107,25 @@ public enum CountdownText {
         return rest == 0 ? "in \(hours) hr" : "in \(hours) hr \(rest) min"
     }
 }
+
+/// Which calendars Island reads. Isaac turns calendars off, so a calendar added later is shown until he hides it.
+public enum CalendarFilter {
+    public static func decode(_ stored: String) -> Set<String> {
+        Set(stored.split(separator: "\n").map(String.init).filter { !$0.isEmpty })
+    }
+
+    /// Sorted so the stored value is stable.
+    public static func encode(_ hidden: Set<String>) -> String {
+        hidden.sorted().joined(separator: "\n")
+    }
+
+    public static func visible(_ all: [String], hidden: Set<String>) -> [String] {
+        all.filter { !hidden.contains($0) }
+    }
+
+    public static func setting(_ id: String, shown: Bool, in hidden: Set<String>) -> Set<String> {
+        var next = hidden
+        if shown { next.remove(id) } else { next.insert(id) }
+        return next
+    }
+}
