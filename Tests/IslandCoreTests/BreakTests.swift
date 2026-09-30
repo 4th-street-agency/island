@@ -366,6 +366,32 @@ private struct Rig {
         #expect(rig.scheduler.endBreak(now: rig.now).isEmpty)
     }
 
+    @Test func aCallDuringABreakEndsItAndBringsItBackAfter() {
+        var rig = Rig()
+        rig.runToBreak()
+        rig.run(10)
+        // The meeting signal turns on mid-break: the break ends at once, neither taken nor skipped.
+        #expect(rig.run(1, paused: .meeting) == [.breakEnded(taken: false)])
+        #expect(rig.scheduler.phase == .paused(.meeting))
+        #expect(rig.scheduler.breakNumber == 1)
+        #expect(rig.scheduler.breakStartedAt == nil)
+        #expect(rig.scheduler.skippedToday == 0)
+        #expect(rig.scheduler.consecutiveMisses == 0)
+        #expect(rig.run(600, paused: .meeting).isEmpty)
+        // After the call: the one-minute cooldown, its countdown, then the same break.
+        #expect(rig.run(50).isEmpty)
+        #expect(rig.run(1) == [.countdownStarted(secondsLeft: 10)])
+        #expect(rig.run(9).isEmpty)
+        #expect(rig.run(1) == [.breakStarted(kind: .short, duration: 45)])
+    }
+
+    @Test func aFullScreenAppDuringABreakDoesNotEndIt() {
+        var rig = Rig()
+        rig.runToBreak()
+        #expect(rig.run(44, paused: .fullScreen).isEmpty)
+        #expect(rig.run(1, paused: .fullScreen) == [.breakEnded(taken: true)])
+    }
+
     // MARK: Postpone
 
     @Test func postponingEndsTheBreakAndPushesItLater() {

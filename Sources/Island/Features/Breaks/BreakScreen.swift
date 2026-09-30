@@ -29,6 +29,9 @@ final class BreakWindowController {
     private let breaks: BreaksFeature
     private let model = BreakScreenModel()
     private var windows: [BreakPanel] = []
+    /// From a break's start until its fade out finishes. Kept apart from `windows`, which can be briefly empty
+    /// while the displays change.
+    private var isShowing = false
     private var isFadingOut = false
     /// Bumped each time a break shows, so a fade out that a new break interrupted does not tear it down.
     private var generation = 0
@@ -51,13 +54,13 @@ final class BreakWindowController {
 
     private func update(_ current: (kind: BreakKind, endsAt: Date)?) {
         guard let current else {
-            if !windows.isEmpty && !isFadingOut { hide() }
+            if isShowing && !isFadingOut { hide() }
             return
         }
         let session = BreakScreenModel.Session(kind: current.kind, startedAt: breaks.scheduler.breakStartedAt ?? Date(),
                                                endsAt: current.endsAt)
         if model.session != session { model.session = session }
-        if windows.isEmpty || isFadingOut { show() }
+        if !isShowing || isFadingOut { show() }
     }
 
     // MARK: Showing and hiding
@@ -65,13 +68,18 @@ final class BreakWindowController {
     private func show() {
         generation += 1
         isFadingOut = false
-        if windows.isEmpty {
-            let frontmost = NSWorkspace.shared.frontmostApplication
-            if previousApp == nil, frontmost != .current { previousApp = frontmost }
+        // The app to hand the keyboard back to afterwards: a regular app, not Island or the login window.
+        if previousApp == nil, let frontmost = NSWorkspace.shared.frontmostApplication, frontmost != .current,
+           frontmost.activationPolicy == .regular {
+            previousApp = frontmost
+        }
+        if !isShowing {
+            isShowing = true
             lastEscape = nil
             buildWindows(alpha: 0)
             installMonitors()
         }
+        for window in windows { window.ignoresMouseEvents = false }
         NSApp.activate()
         windows.first?.makeKey()
         fade(to: 1, timing: .easeOut)
@@ -80,8 +88,13 @@ final class BreakWindowController {
     private func hide() {
         isFadingOut = true
         let started = generation
-        // Hand the keyboard back at once rather than after the fade.
-        if let previousApp, !previousApp.isTerminated { previousApp.activate() }
+        // Clicks go through at once, rather than being eaten for the length of the fade.
+        for window in windows { window.ignoresMouseEvents = true }
+        // Hand the keyboard back at once, but only if Island still has it: a call or a Cmd-Tab mid-break moved it
+        // somewhere Isaac chose, and that stays.
+        if let previousApp, !previousApp.isTerminated, NSApp.isActive, windows.contains(where: \.isKeyWindow) {
+            previousApp.activate()
+        }
         previousApp = nil
         fade(to: 0, timing: .easeIn) { [weak self] in
             guard let self, self.generation == started, self.isFadingOut else { return }
@@ -102,14 +115,16 @@ final class BreakWindowController {
         for window in windows { window.orderOut(nil) }
         windows = []
         removeMonitors()
+        isShowing = false
         isFadingOut = false
         model.session = nil
         lastEscape = nil
     }
 
-    /// A display added, removed or rearranged mid-break: new windows for the new layout, fully shown.
+    /// A display added, removed or rearranged mid-break: new windows for the new layout, fully shown. A moment with
+    /// no screens at all (sleep, wake, a display dropping out) keeps the old windows until the screens come back.
     private func screensChanged() {
-        guard !windows.isEmpty, !isFadingOut else { return }
+        guard isShowing, !isFadingOut, !NSScreen.screens.isEmpty else { return }
         for window in windows { window.orderOut(nil) }
         buildWindows(alpha: 1)
         windows.first?.makeKey()
@@ -128,7 +143,8 @@ final class BreakWindowController {
         updateControlsScreen()
     }
 
-    /// The blur, a 45% black wash over it, and the SwiftUI view on top.
+    /// The blur, a 68% black wash over it (dark over light windows too, and with Reduce transparency), and the
+    /// SwiftUI view on top.
     private static func content(_ view: BreakScreenView, size: CGSize) -> NSView {
         let bounds = NSRect(origin: .zero, size: size)
         let blur = NSVisualEffectView(frame: bounds)
@@ -138,7 +154,7 @@ final class BreakWindowController {
         blur.autoresizingMask = [.width, .height]
         let wash = NSView(frame: bounds)
         wash.wantsLayer = true
-        wash.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.45).cgColor
+        wash.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.68).cgColor
         wash.autoresizingMask = [.width, .height]
         blur.addSubview(wash)
         let host = FirstMouseHostingView(rootView: view)
@@ -152,6 +168,8 @@ final class BreakWindowController {
     // MARK: Pointer and keyboard
 
     private func installMonitors() {
+        // Never two of each: a second keyDown monitor would count one Escape press twice and skip.
+        removeMonitors()
         let moved: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged]
         if let local = NSEvent.addLocalMonitorForEvents(matching: moved, handler: { [weak self] event in
             MainActor.assumeIsolated { self?.updateControlsScreen() }
@@ -236,6 +254,8 @@ struct BreakScreenView: View {
                     BreakContent(session: session, now: context.date, breaks: breaks,
                                  showsControls: model.controlsScreen == screenIndex)
                 }
+                // A new break gets fresh view state (the Balanced ring), even in reused windows.
+                .id(session.startedAt)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -350,7 +370,8 @@ private struct ProgressBar: View {
                 Capsule().fill(.white.opacity(0.16))
                 Capsule().fill(.white.opacity(0.8))
                     .frame(width: proxy.size.width * fraction)
-                    .animation(.linear(duration: 1), value: fraction)
+                    // One short step a second, in time with the readout; idle in between (no per-frame redraw).
+                    .animation(.easeOut(duration: 0.25), value: fraction)
             }
         }
     }

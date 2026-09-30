@@ -47,12 +47,12 @@ extension AppModel {
         }
     }
 
-    /// `breaks=soon` starts the countdown in about 3 s; `now` starts a break (`&seconds=8` for a short one), `end`
-    /// ends it as taken, `reset` starts the count over and clears the break activities.
+    /// `breaks=soon` starts the countdown in about 3 s; `now` starts a break (`&seconds=8` for a short one, 3 to
+    /// 60), `end` ends it as taken, `reset` starts the count over and clears the break activities.
     private func runBreaksDebug(_ command: String, seconds: TimeInterval?) {
         switch command {
         case "soon": breaks.debugSoon()
-        case "now": breaks.startNow(duration: seconds.map { max(1, $0) })
+        case "now": breaks.startNow(duration: seconds.map { min(60, max(3, $0)) })
         case "end": breaks.debugEnd()
         case "reset": breaks.debugReset()
         default: break

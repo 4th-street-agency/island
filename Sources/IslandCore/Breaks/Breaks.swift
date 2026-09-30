@@ -189,7 +189,8 @@ public struct BreakScheduler: Equatable, Sendable {
         lastTickAt = now
         // A break on screen ends on time whatever else happened; one that ran out during sleep ends as taken.
         if case .onBreak(_, let endsAt) = phase {
-            return now >= endsAt ? finish(now) : []
+            if now >= endsAt { return finish(now) }
+            return input.pausedReason == .meeting ? interruptForCall() : []
         }
         // Asleep (the display, between `sleep` and `wake`): nothing counts and nothing starts.
         if asleepSince != nil { return [] }
@@ -368,6 +369,14 @@ public struct BreakScheduler: Equatable, Sendable {
         breakStartedAt = now
         cooldownUntil = nil
         return [.breakStarted(kind: kind, duration: duration)]
+    }
+
+    /// A call started mid-break: the break ends at once, neither taken nor skipped nor a miss, and waits in the
+    /// meeting pause. Focus and the break number stay, so the same break comes back after the call and the cooldown.
+    private mutating func interruptForCall() -> [BreakEvent] {
+        phase = .paused(.meeting)
+        breakStartedAt = nil
+        return [.breakEnded(taken: false)]
     }
 
     private mutating func finish(_ now: Date) -> [BreakEvent] {
