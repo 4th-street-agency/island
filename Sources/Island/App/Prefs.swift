@@ -1,4 +1,5 @@
 import Foundation
+import IslandCore
 
 enum PrefKey: String {
     case expandOnHover = "island.expandOnHover"
@@ -31,6 +32,28 @@ enum PrefKey: String {
     case airPodsMaxColor = "accessories.airPodsMaxColor"
     case menuBarIcon = "general.menuBarIcon"
     case calendarHidden = "calendar.hidden"
+    // Screen breaks (spec 5.1). Lengths are in seconds; snoozes per day 0 is unlimited.
+    case breaksEnabled = "breaks.enabled"
+    case breaksInterval = "breaks.interval"
+    case breaksShortDuration = "breaks.shortDuration"
+    case breaksLongEnabled = "breaks.longEnabled"
+    case breaksLongEvery = "breaks.longEvery"
+    case breaksLongDuration = "breaks.longDuration"
+    case breaksEnforcement = "breaks.enforcement"
+    case breaksSnoozesPerDay = "breaks.snoozesPerDay"
+    case breaksCountdownLead = "breaks.countdownLead"
+    case breaksIdleStop = "breaks.idleStop"
+    case breaksWaitForTyping = "breaks.waitForTyping"
+    case breaksTypingQuiet = "breaks.typingQuiet"
+    case breaksTypingMaxWait = "breaks.typingMaxWait"
+    case breaksSmartPauseCooldown = "breaks.smartPauseCooldown"
+    case breaksSmartPauseMeetings = "breaks.smartPauseMeetings"
+    case breaksSmartPauseFullScreen = "breaks.smartPauseFullScreen"
+    case breaksMessage = "breaks.message"
+    case breaksSoundStart = "breaks.soundStart"
+    case breaksSoundEnd = "breaks.soundEnd"
+    case breaksDoubleEscapeSkips = "breaks.doubleEscapeSkips"
+    case breaksOvertimeNudge = "breaks.overtimeNudge"
 }
 
 enum Prefs {
@@ -46,6 +69,13 @@ enum Prefs {
             .hudEnabled: false, .hudHideSystem: false,
             .powerAlerts: true, .lowBatteryThreshold: 20, .accessoriesEnabled: true,
             .timerDefaultMinutes: 25, .airPodsMaxColor: "midnight", .menuBarIcon: false, .calendarHidden: "",
+            .breaksEnabled: true, .breaksInterval: 1200, .breaksShortDuration: 45, .breaksLongEnabled: true,
+            .breaksLongEvery: 4, .breaksLongDuration: 180, .breaksEnforcement: BreakEnforcement.balanced.rawValue,
+            .breaksSnoozesPerDay: 0, .breaksCountdownLead: 10, .breaksIdleStop: 120, .breaksWaitForTyping: true,
+            .breaksTypingQuiet: 2, .breaksTypingMaxWait: 60, .breaksSmartPauseCooldown: 60,
+            .breaksSmartPauseMeetings: true, .breaksSmartPauseFullScreen: true,
+            .breaksMessage: "Look at something far away", .breaksSoundStart: false, .breaksSoundEnd: false,
+            .breaksDoubleEscapeSkips: true, .breaksOvertimeNudge: true,
         ]
         UserDefaults.standard.register(defaults: Dictionary(uniqueKeysWithValues: defaults.map { ($0.key.rawValue, $0.value) }))
     }

@@ -48,9 +48,10 @@ import Testing
     }
 
     @Test func priorityOrderMatchesTheSpec() {
-        let order: [ActivityKind] = [.hud, .trayDrop, .agentWaiting, .meeting, .notice, .timer, .download, .nowPlaying, .keepAwake]
+        let order: [ActivityKind] = [.hud, .trayDrop, .agentWaiting, .screenBreak, .meeting, .notice, .timer, .download, .nowPlaying, .keepAwake]
         let priorities = order.map(\.defaultPriority)
         #expect(priorities == priorities.sorted(by: >))
+        #expect(ActivityKind.screenBreak.defaultPriority == 85)
     }
 
     @Test func swipesFollowTheFingersEitherWay() {

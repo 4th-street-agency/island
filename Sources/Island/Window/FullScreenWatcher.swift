@@ -2,7 +2,8 @@ import AppKit
 import SwiftUI
 import IslandCore
 
-/// Fades the island out while the frontmost app fills the island's screen.
+/// Fades the island out while the frontmost app fills the island's screen, and tells the model whether it fills
+/// any screen (screen breaks pause for that).
 @MainActor
 final class FullScreenWatcher {
     private let model: AppModel
@@ -33,22 +34,26 @@ final class FullScreenWatcher {
     }
 
     func check() {
-        let hide = Prefs.bool(.hideInFullScreen) && screen().map(Self.frontmostIsFullScreen(on:)) == true
+        let sizes = Self.frontmostWindowSizes()
+        // Screen breaks pause for a full screen app on any display, whatever the hide setting.
+        model.frontmostIsFullScreen = NSScreen.screens.contains { sizes.contains($0.frame.size) }
+        let hide = Prefs.bool(.hideInFullScreen) && screen().map { sizes.contains($0.frame.size) } == true
         guard model.isHiddenForFullScreen != hide else { return }
         withAnimation(IslandMotion.contentOut.animation) { model.isHiddenForFullScreen = hide }
     }
 
-    static func frontmostIsFullScreen(on screen: NSScreen) -> Bool {
+    /// The sizes of the frontmost app's normal (layer 0) windows on screen. A window as large as a screen means
+    /// the app is full screen there.
+    private static func frontmostWindowSizes() -> [CGSize] {
         guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
               let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-                as? [[String: Any]] else { return false }
-        let size = screen.frame.size
-        return windows.contains { window in
+                as? [[String: Any]] else { return [] }
+        return windows.compactMap { window in
             guard (window[kCGWindowOwnerPID as String] as? Int32) == pid,
                   (window[kCGWindowLayer as String] as? Int) == 0,
                   let bounds = window[kCGWindowBounds as String] as? NSDictionary,
-                  let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { return false }
-            return rect.size == size
+                  let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { return nil }
+            return rect.size
         }
     }
 }

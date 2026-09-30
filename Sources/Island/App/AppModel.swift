@@ -14,6 +14,8 @@ final class AppModel: ObservableObject {
     @Published var isUserHidden = false {
         didSet { if isUserHidden != oldValue { hiddenChanged() } }
     }
+    /// Whether the frontmost app fills any screen, kept by `FullScreenWatcher`. Screen breaks pause for it.
+    var frontmostIsFullScreen = false
     @Published var isHiddenForFullScreen = false {
         didSet { if isHiddenForFullScreen != oldValue { hiddenChanged() } }
     }
@@ -41,6 +43,7 @@ final class AppModel: ObservableObject {
     let accessories: AccessoryFeature
     let welcome: WelcomeFeature
     let utilities: UtilitiesFeature
+    let breaks: BreaksFeature
     /// CPU and memory for the Now Playing glance card; samples only while that tab is open.
     let stats = SystemStatsSampler()
     private var arbiter = ActivityArbiter()
@@ -68,6 +71,7 @@ final class AppModel: ObservableObject {
         self.accessories = AccessoryFeature(hub: hub)
         self.welcome = WelcomeFeature(hub: hub)
         self.utilities = UtilitiesFeature(hub: hub)
+        self.breaks = BreaksFeature(hub: hub)
         hub.onUpdate = { [weak self] update in self?.apply(update) }
         // Features: register
         register(media)
@@ -82,6 +86,8 @@ final class AppModel: ObservableObject {
         register(accessories)
         register(welcome)
         register(utilities)
+        register(breaks)
+        breaks.frontmostIsFullScreen = { [weak self] in self?.frontmostIsFullScreen ?? false }
         tray.collapseIsland = { [weak self] in
             guard let self, self.machine.isExpanded else { return }
             self.send(.escape)

@@ -148,7 +148,7 @@ import Testing
     }
 
     @Test func timerPageHasNoTabBarIcon() {
-        #expect(PanelTab.allCases == [.media, .timer, .calendar, .agents, .tray, .clipboard])
+        #expect(PanelTab.allCases == [.media, .timer, .breaks, .calendar, .agents, .tray, .clipboard])
         #expect(PanelTab.tabBarCases == [.media, .calendar, .agents, .tray, .clipboard])
     }
 }

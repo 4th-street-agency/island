@@ -6,6 +6,7 @@ extension PanelTab {
         switch self {
         case .media: return "music.note"
         case .timer: return "timer"
+        case .breaks: return "eye"
         case .calendar: return "calendar"
         case .agents: return "sparkles"
         case .tray: return "tray.full"
@@ -17,6 +18,7 @@ extension PanelTab {
         switch self {
         case .media: return "Now Playing"
         case .timer: return "Timer"
+        case .breaks: return "Breaks"
         case .calendar: return "Calendar"
         case .agents: return "Agents"
         case .tray: return "Tray"
@@ -100,6 +102,12 @@ struct PanelPage: View {
             MediaPage(media: model.media, utilities: model.utilities, calendar: model.calendar, stats: model.stats)
         case .timer:
             TimerPage(utilities: model.utilities)
+        case .breaks:
+            // Task 3 builds the Breaks page.
+            Text("Breaks")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .calendar:
             CalendarPage(calendar: model.calendar)
         case .agents:

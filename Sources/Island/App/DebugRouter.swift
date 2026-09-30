@@ -20,6 +20,7 @@ extension AppModel {
             notchOverride = forceNotch == "on" ? Self.simulatedNotch : nil
         }
         if let timer = query["timer"] { runTimerDebug(timer) }
+        if let command = query["breaks"] { runBreaksDebug(command) }
         // Demos that change the drag state return that input, so it joins the batch below.
         var inputs: [IslandInput] = query["demo"].map(runDemo) ?? []
         // Open or close first: opening reselects the primary activity's tab, so the requested tab must come after.
@@ -43,6 +44,18 @@ extension AppModel {
             if let minutes = Int(command) {
                 utilities.startTimer(minutes: min(TimerDial.minutes.upperBound, max(TimerDial.minutes.lowerBound, minutes)))
             }
+        }
+    }
+
+    /// `breaks=soon` starts the countdown in about 3 s; `now` starts a break, `end` ends it as taken, `reset` starts
+    /// the count over and clears the break activities.
+    private func runBreaksDebug(_ command: String) {
+        switch command {
+        case "soon": breaks.debugSoon()
+        case "now": breaks.startNow()
+        case "end": breaks.debugEnd()
+        case "reset": breaks.debugReset()
+        default: break
         }
     }
 

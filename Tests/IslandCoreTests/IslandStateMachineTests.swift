@@ -106,6 +106,24 @@ import Testing
         #expect(machine.selectedTab == .timer)
     }
 
+    // The pre-break countdown: a click opens the Breaks page, which has no tab icon either.
+    let breakCountdown = LiveActivity(id: "break.countdown", kind: .screenBreak, presentation: .compact, startedAt: Date())
+
+    @Test func clickingTheBreakCountdownOpensTheBreaksPage() {
+        var machine = IslandStateMachine()
+        machine.handle(.selectTab(.clipboard), primary: nil)
+        machine.handle(.click, primary: breakCountdown)
+        #expect(machine.isExpanded)
+        #expect(machine.selectedTab == .breaks)
+    }
+
+    @Test func swipingDownWithABreakCountdownKeepsTheLastTab() {
+        var machine = IslandStateMachine()
+        machine.handle(.selectTab(.clipboard), primary: nil)
+        machine.handle(.swipeDown, primary: breakCountdown)
+        #expect(machine.selectedTab == .clipboard)
+    }
+
     @Test func swipingDownWithATimerKeepsTheLastTab() {
         var machine = IslandStateMachine()
         machine.handle(.selectTab(.clipboard), primary: nil)

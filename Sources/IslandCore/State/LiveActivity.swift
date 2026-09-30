@@ -1,15 +1,15 @@
 import Foundation
 
 public enum PanelTab: String, CaseIterable, Sendable, Codable {
-    case media, timer, calendar, agents, tray, clipboard
+    case media, timer, breaks, calendar, agents, tray, clipboard
 
-    /// The tabs shown as icons on the left of the panel header. The Timer page has none: it opens only from the
-    /// header's timer icon on the right.
-    public static let tabBarCases: [PanelTab] = allCases.filter { $0 != .timer }
+    /// The tabs shown as icons on the left of the panel header. The Timer and Breaks pages have none: they open
+    /// from their icons on the right of the header (and from their activities in the island).
+    public static let tabBarCases: [PanelTab] = allCases.filter { $0 != .timer && $0 != .breaks }
 }
 
 public enum ActivityKind: String, CaseIterable, Sendable, Codable {
-    case hud, trayDrop, agentWaiting, meeting, notice, charging, accessory, screenshot, agentDone
+    case hud, trayDrop, agentWaiting, screenBreak, meeting, notice, charging, accessory, screenshot, agentDone
     case timer, download, nowPlaying, keepAwake
 
     /// Higher wins. Transient peeks outrank what they interrupt, then expire and give the island back.
@@ -18,6 +18,7 @@ public enum ActivityKind: String, CaseIterable, Sendable, Codable {
         case .hud: return 100
         case .trayDrop: return 95
         case .agentWaiting: return 90
+        case .screenBreak: return 85
         case .meeting: return 80
         case .notice, .charging, .accessory, .screenshot, .agentDone: return 70
         case .timer: return 60
@@ -40,9 +41,16 @@ public enum ActivityKind: String, CaseIterable, Sendable, Codable {
 }
 
 extension ActivityKind {
-    /// The tab a click on the island opens: the activity's own tab, and for a timer the Timer page. Only a click
-    /// asks for the timer; hover and swipe keep opening on the last tab (see `IslandStateMachine`).
-    public var clickTab: PanelTab? { self == .timer ? .timer : tab }
+    /// The tab a click on the island opens: the activity's own tab, the Timer page for a timer and the Breaks page
+    /// for a screen break. Only a click asks for those; hover and swipe keep opening on the last tab (see
+    /// `IslandStateMachine`).
+    public var clickTab: PanelTab? {
+        switch self {
+        case .timer: return .timer
+        case .screenBreak: return .breaks
+        default: return tab
+        }
+    }
 }
 
 public struct LiveActivity: Identifiable, Equatable, Sendable {
