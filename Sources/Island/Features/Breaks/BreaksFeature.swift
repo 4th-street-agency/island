@@ -12,7 +12,11 @@ final class BreaksFeature: ObservableObject, IslandFeature {
     static let peekID = "break.peek"
     static let tintHex = "#FF9F0A"
 
-    @Published private(set) var scheduler = BreakScheduler(now: Date())
+    /// Views are told about a change only when something they show changes (see `Display`), not every tick.
+    private(set) var scheduler = BreakScheduler(now: Date()) {
+        willSet { if Display(newValue) != Display(scheduler) { objectWillChange.send() } }
+        didSet { saveStateIfChanged() }
+    }
     /// The break in progress, for the break screen.
     @Published private(set) var onBreak: (kind: BreakKind, endsAt: Date)?
     @Published private(set) var isEnabled = true
@@ -20,13 +24,27 @@ final class BreaksFeature: ObservableObject, IslandFeature {
     var frontmostIsFullScreen: () -> Bool = { false }
 
     private let hub: ActivityHub
+    private let microphone = MicrophoneMonitor()
     private var pauseForMeetings = true
     private var pauseForFullScreen = true
     private var shownCountdown: String?
+    private var restored = false
+    private var sleepObservers: [NSObjectProtocol] = []
 
     init(hub: ActivityHub) {
         self.hub = hub
         hub.everySecond { [weak self] now in self?.tick(now) }
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification] {
+            sleepObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.act { $0.sleep(now: $1); return [] } }
+            })
+        }
+        for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
+            sleepObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.act { $0.wake(now: $1) } }
+            })
+        }
     }
 
     func syncWithPrefs() {
@@ -34,13 +52,19 @@ final class BreaksFeature: ObservableObject, IslandFeature {
         pauseForFullScreen = Prefs.bool(.breaksSmartPauseFullScreen)
         let settings = Self.storedSettings()
         let enabled = Prefs.bool(.breaksEnabled)
-        if enabled != isEnabled {
+        if !restored {
+            // The first sync runs after the prefs defaults are registered, so this is where saved state is read.
+            restored = true
             isEnabled = enabled
-            // Off drops any break in progress; on starts counting afresh.
-            reset(settings: settings)
+            reset(settings: settings, keepToday: true)
+        } else if enabled != isEnabled {
+            isEnabled = enabled
+            // Off drops any break in progress; on starts counting afresh. Today's counts stay.
+            reset(settings: settings, keepToday: true)
         } else if settings != scheduler.settings {
-            scheduler.settings = settings
+            scheduler.updateSettings(settings)
         }
+        if isEnabled && pauseForMeetings { microphone.start() } else { microphone.stop() }
     }
 
     // MARK: Actions (break screen and Breaks page)
@@ -71,7 +95,7 @@ final class BreaksFeature: ObservableObject, IslandFeature {
 
     func pauseUntilTomorrow() {
         act { scheduler, now in
-            let calendar = Calendar.current
+            let calendar = Calendar.autoupdatingCurrent
             let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now))
                 ?? now.addingTimeInterval(86_400)
             scheduler.pause(until: tomorrow, now: now)
@@ -98,23 +122,29 @@ final class BreaksFeature: ObservableObject, IslandFeature {
 
     func debugEnd() { act { $0.endBreak(now: $1) } }
 
-    func debugReset() { reset(settings: scheduler.settings) }
+    /// Starts over completely, today's counts included.
+    func debugReset() { reset(settings: scheduler.settings, keepToday: false) }
 
     // MARK: Private
 
-    private func reset(settings: BreakSettings) {
-        scheduler = BreakScheduler(settings: settings, now: Date())
+    private func reset(settings: BreakSettings, keepToday: Bool) {
+        let now = Date()
+        var fresh = BreakScheduler(settings: settings, now: now)
+        if keepToday { restoreSavedState(into: &fresh, now: now) }
+        scheduler = fresh
         hub.send(.remove(id: Self.countdownID))
         hub.send(.remove(id: Self.peekID))
         shownCountdown = nil
         syncOnBreak()
+        publishCountdown(now)
     }
 
     private func act(_ body: (inout BreakScheduler, Date) -> [BreakEvent]) {
+        guard isEnabled else { return }
         let now = Date()
         var next = scheduler
         let events = body(&next, now)
-        scheduler = next
+        if next != scheduler { scheduler = next }
         handle(events, now: now)
     }
 
@@ -130,7 +160,7 @@ final class BreaksFeature: ObservableObject, IslandFeature {
     }
 
     private func smartPause() -> BreakPauseReason {
-        if pauseForMeetings && InputSensing.microphoneInUse() { return .meeting }
+        if pauseForMeetings && microphone.isInUse { return .meeting }
         if pauseForFullScreen && frontmostIsFullScreen() { return .fullScreen }
         return .none
     }
@@ -193,6 +223,70 @@ final class BreaksFeature: ObservableObject, IslandFeature {
                                       startedAt: startedAt, subtitle: text, symbol: "eye", tintHex: Self.tintHex)))
     }
 
+    // MARK: Saved state (breaks.state.*)
+
+    private struct SavedState: Equatable {
+        var day: Date
+        var snoozes: Int
+        var skipped: Int
+        var pausedUntil: Date?
+
+        init(_ scheduler: BreakScheduler) {
+            day = scheduler.day
+            snoozes = scheduler.snoozesToday
+            skipped = scheduler.skippedToday
+            pausedUntil = scheduler.manualPauseUntil
+        }
+    }
+
+    private var savedState: SavedState?
+
+    /// Writes today's counts and a manual pause only when they change (a snooze, a skip, a pause, a new day).
+    private func saveStateIfChanged() {
+        guard restored else { return }
+        let state = SavedState(scheduler)
+        guard state != savedState else { return }
+        savedState = state
+        Prefs.set(state.day.timeIntervalSince1970, .breaksStateDay)
+        Prefs.set(state.snoozes, .breaksStateSnoozes)
+        Prefs.set(state.skipped, .breaksStateSkipped)
+        Prefs.set(state.pausedUntil?.timeIntervalSince1970 ?? 0, .breaksStatePausedUntil)
+    }
+
+    private func restoreSavedState(into scheduler: inout BreakScheduler, now: Date) {
+        let day = Prefs.double(.breaksStateDay)
+        let pausedUntil = Prefs.double(.breaksStatePausedUntil)
+        scheduler.restore(day: Date(timeIntervalSince1970: day), snoozes: Prefs.int(.breaksStateSnoozes),
+                          skipped: Prefs.int(.breaksStateSkipped),
+                          pausedUntil: pausedUntil > 0 ? Date(timeIntervalSince1970: pausedUntil) : nil, now: now)
+    }
+
+    /// What the Breaks page and break screen show: phase, counts, the countdown to the next break to the second,
+    /// focus to the minute, and the settings they read.
+    private struct Display: Equatable {
+        var phase: BreakPhase
+        var breakNumber: Int
+        var skipped: Int
+        var snoozes: Int
+        var secondsUntilBreak: Int
+        var focusMinutes: Int
+        var pausedUntil: Date?
+        var breakStartedAt: Date?
+        var settings: BreakSettings
+
+        init(_ scheduler: BreakScheduler) {
+            phase = scheduler.phase
+            breakNumber = scheduler.breakNumber
+            skipped = scheduler.skippedToday
+            snoozes = scheduler.snoozesToday
+            secondsUntilBreak = Int(scheduler.focusUntilBreak.rounded(.up))
+            focusMinutes = Int(scheduler.focusSeconds / 60)
+            pausedUntil = scheduler.manualPauseUntil
+            breakStartedAt = scheduler.breakStartedAt
+            settings = scheduler.settings
+        }
+    }
+
     private static func storedSettings() -> BreakSettings {
         let snoozes = Prefs.int(.breaksSnoozesPerDay)
         return BreakSettings(
@@ -212,7 +306,7 @@ final class BreaksFeature: ObservableObject, IslandFeature {
     }
 }
 
-/// What the Mac knows about the person at it, without any permission prompt.
+/// Input timing, without any permission prompt.
 enum InputSensing {
     /// `kCGAnyInputEventType`.
     private static let anyInput = CGEventType(rawValue: ~0) ?? .mouseMoved
@@ -226,19 +320,132 @@ enum InputSensing {
         min(CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown),
             CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .leftMouseDragged))
     }
+}
 
-    /// True while any app records from the default input device: calls and meetings.
-    static func microphoneInUse() -> Bool {
-        var address = AudioObjectPropertyAddress(
-            mSelector: kAudioHardwarePropertyDefaultInputDevice, mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain)
-        var device = AudioObjectID(0)
-        var size = UInt32(MemoryLayout<AudioObjectID>.size)
-        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device) == noErr,
-              device != 0 else { return false }
-        address.mSelector = kAudioDevicePropertyDeviceIsRunningSomewhere
-        var running = UInt32(0)
-        size = UInt32(MemoryLayout<UInt32>.size)
-        return AudioObjectGetPropertyData(device, &address, 0, nil, &size, &running) == noErr && running != 0
+/// Whether another app is recording from any input (a call or meeting), kept current by CoreAudio listeners on
+/// the process list and on each process's `kAudioProcessPropertyIsRunningInput` (macOS 14+). The listeners run on
+/// a private queue; the tick only reads `isInUse`, so it makes no CoreAudio calls. Playing audio, even through a
+/// headset whose mic is the default input, does not count.
+@MainActor
+final class MicrophoneMonitor {
+    private(set) var isInUse = false
+    private var watcher: AudioProcessWatcher?
+
+    func start() {
+        guard watcher == nil else { return }
+        let watcher = AudioProcessWatcher { [weak self] recording in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.isInUse = recording } }
+        }
+        self.watcher = watcher
+        watcher.start()
+    }
+
+    func stop() {
+        watcher?.stop()
+        watcher = nil
+        isInUse = false
+    }
+}
+
+/// The CoreAudio side of `MicrophoneMonitor`. Every call and listener runs on `queue`.
+private final class AudioProcessWatcher: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "island.breaks.microphone")
+    private let onChange: @Sendable (Bool) -> Void
+    private let ownPID = ProcessInfo.processInfo.processIdentifier
+    private var listListener: AudioObjectPropertyListenerBlock?
+    private var inputListeners: [AudioObjectID: AudioObjectPropertyListenerBlock] = [:]
+    private var pids: [AudioObjectID: pid_t] = [:]
+    private var last: Bool?
+
+    private static var listAddress = AudioObjectPropertyAddress(
+        mSelector: kAudioHardwarePropertyProcessObjectList, mScope: kAudioObjectPropertyScopeGlobal,
+        mElement: kAudioObjectPropertyElementMain)
+    private static var inputAddress = AudioObjectPropertyAddress(
+        mSelector: kAudioProcessPropertyIsRunningInput, mScope: kAudioObjectPropertyScopeGlobal,
+        mElement: kAudioObjectPropertyElementMain)
+
+    init(onChange: @escaping @Sendable (Bool) -> Void) {
+        self.onChange = onChange
+    }
+
+    func start() {
+        queue.async { [self] in
+            let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.refresh() }
+            listListener = listener
+            var address = Self.listAddress
+            AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, queue, listener)
+            refresh()
+        }
+    }
+
+    func stop() {
+        queue.async { [self] in
+            if let listListener {
+                var address = Self.listAddress
+                AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, queue, listListener)
+            }
+            listListener = nil
+            for (process, listener) in inputListeners {
+                var address = Self.inputAddress
+                AudioObjectRemovePropertyListenerBlock(process, &address, queue, listener)
+            }
+            inputListeners = [:]
+            pids = [:]
+        }
+    }
+
+    /// Re-reads the process list, listens to newcomers, drops the gone, and reports when the answer changes.
+    private func refresh() {
+        guard listListener != nil else { return }
+        let processes = Set(Self.processObjects())
+        for gone in Set(inputListeners.keys).subtracting(processes) {
+            var address = Self.inputAddress
+            if let listener = inputListeners[gone] {
+                AudioObjectRemovePropertyListenerBlock(gone, &address, queue, listener)
+            }
+            inputListeners[gone] = nil
+            pids[gone] = nil
+        }
+        for process in processes where inputListeners[process] == nil {
+            let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.report() }
+            var address = Self.inputAddress
+            if AudioObjectAddPropertyListenerBlock(process, &address, queue, listener) == noErr {
+                inputListeners[process] = listener
+            }
+            pids[process] = Self.read(process, kAudioProcessPropertyPID, as: pid_t.self) ?? 0
+        }
+        report()
+    }
+
+    private func report() {
+        let states = pids.map { process, pid in
+            AudioProcessInput(pid: pid, isRunningInput: (Self.read(process, kAudioProcessPropertyIsRunningInput,
+                                                                   as: UInt32.self) ?? 0) != 0)
+        }
+        let recording = MicrophoneUse.isRecording(states, excluding: ownPID)
+        guard recording != last else { return }
+        last = recording
+        onChange(recording)
+    }
+
+    private static func processObjects() -> [AudioObjectID] {
+        var address = listAddress
+        var size = UInt32(0)
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        guard AudioObjectGetPropertyDataSize(system, &address, 0, nil, &size) == noErr, size > 0 else { return [] }
+        var objects = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+        guard AudioObjectGetPropertyData(system, &address, 0, nil, &size, &objects) == noErr else { return [] }
+        return Array(objects.prefix(Int(size) / MemoryLayout<AudioObjectID>.size))
+    }
+
+    private static func read<T: BitwiseCopyable>(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector,
+                                                 as type: T.Type) -> T? {
+        var address = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var size = UInt32(MemoryLayout<T>.size)
+        let value = UnsafeMutableRawPointer.allocate(byteCount: MemoryLayout<T>.size, alignment: MemoryLayout<T>.alignment)
+        defer { value.deallocate() }
+        guard AudioObjectGetPropertyData(object, &address, 0, nil, &size, value) == noErr else { return nil }
+        return value.load(as: T.self)
     }
 }

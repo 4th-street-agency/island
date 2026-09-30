@@ -14,9 +14,14 @@ private struct Rig {
     var scheduler: BreakScheduler
     var now: Date
 
-    init(_ settings: BreakSettings = BreakSettings(), now: Date = Rig.t0) {
+    init(_ settings: BreakSettings = BreakSettings(), now: Date = Rig.t0, calendar: Calendar = Rig.utc) {
         self.now = now
-        scheduler = BreakScheduler(settings: settings, now: now, calendar: Rig.utc)
+        scheduler = BreakScheduler(settings: settings, now: now, calendar: calendar)
+    }
+
+    /// Moves the clock with no ticks in between, as when the Mac sleeps.
+    mutating func jump(_ seconds: TimeInterval) {
+        now += seconds
     }
 
     /// `idleSince` and `typingSince` are when the last input and the last key or drag happened; nil means input
@@ -523,10 +528,10 @@ private struct Rig {
         rig.run(1195)
         #expect(rig.scheduler.postpone(60, now: rig.now) == [])
         #expect(rig.scheduler.consecutiveMisses == 1)
-        // Waiting for typing, 65 s of focus later.
-        rig.run(65, typingSince: rig.now + 64)
+        // Waiting for typing, 60 s of focus later (a due break comes back `seconds` after the postpone).
+        rig.run(60, typingSince: rig.now + 59)
         #expect(rig.scheduler.phase == .waitingForTyping(since: rig.now))
-        #expect(rig.scheduler.postpone(60, now: rig.now) == [.overtime(minutes: 21)])
+        #expect(rig.scheduler.postpone(60, now: rig.now) == [.overtime(minutes: 20)])
         #expect(rig.scheduler.consecutiveMisses == 2)
     }
 
@@ -549,5 +554,269 @@ private struct Rig {
         #expect(rig.scheduler.skippedToday == 0)
         #expect(rig.scheduler.snoozesToday == 0)
         #expect(rig.scheduler.canPostpone)
+    }
+
+    @Test func midnightIsLocal() {
+        var chicago = Calendar(identifier: .gregorian)
+        chicago.timeZone = TimeZone(identifier: "America/Chicago")!
+        var settings = BreakSettings()
+        settings.enforcement = .casual
+        // 23:30 in Chicago is 04:30 UTC, well past UTC midnight.
+        let evening = chicago.date(from: DateComponents(year: 2026, month: 9, day: 30, hour: 23, minute: 30))!
+        var rig = Rig(settings, now: evening, calendar: chicago)
+        rig.runToBreak()
+        rig.scheduler.skip(now: rig.now)
+        rig.run(300)
+        #expect(rig.scheduler.skippedToday == 1)
+        // 00:05 in Chicago.
+        rig.run(600)
+        #expect(rig.scheduler.skippedToday == 0)
+    }
+
+    // MARK: More pauses and away time
+
+    @Test func aPauseWhileWaitingForTypingCancelsTheWait() {
+        var rig = Rig()
+        rig.run(1199)
+        rig.run(1, typingSince: rig.now)
+        guard case .waitingForTyping = rig.scheduler.phase else {
+            Issue.record("expected to wait for typing")
+            return
+        }
+        #expect(rig.run(30, paused: .meeting).isEmpty)
+        #expect(rig.scheduler.phase == .paused(.meeting))
+    }
+
+    @Test func beingAwayDuringTheCountdownIsANaturalBreak() {
+        var rig = Rig()
+        rig.run(1150)
+        // Reading with no input: the countdown starts, then the away time reaches the break length.
+        let away = rig.now
+        let events = rig.run(45, idleSince: away)
+        #expect(events == [.countdownStarted(secondsLeft: 10)])
+        #expect(rig.scheduler.phase == .focusing)
+        #expect(rig.scheduler.breakNumber == 2)
+        #expect(rig.scheduler.focusSeconds == 0)
+    }
+
+    @Test func resumingDelaysADueBreakByTheCooldown() {
+        var rig = Rig()
+        rig.run(1195)
+        rig.scheduler.pause(until: rig.now + 3600, now: rig.now)
+        rig.run(10)
+        rig.scheduler.resume(now: rig.now)
+        #expect(rig.run(49).isEmpty)
+        #expect(rig.run(1) == [.countdownStarted(secondsLeft: 10)])
+        #expect(rig.run(10) == [.breakStarted(kind: .short, duration: 45)])
+    }
+
+    // MARK: Natural break rule (half the interval)
+
+    @Test func aShortFocusThenAwayOnlyResetsFocus() {
+        var rig = Rig()
+        rig.run(300)
+        let away = rig.now
+        #expect(rig.run(45, idleSince: away).isEmpty)
+        #expect(rig.scheduler.focusSeconds == 0)
+        #expect(rig.scheduler.breakNumber == 1)
+        // Once, not again every second of the same absence.
+        rig.run(60, idleSince: away)
+        #expect(rig.scheduler.focusSeconds == 0)
+        rig.run(10)
+        #expect(rig.scheduler.focusSeconds == 10)
+    }
+
+    @Test func halfTheIntervalOfFocusMakesAnAbsenceABreak() {
+        var rig = Rig()
+        rig.run(556)
+        let away = rig.now
+        // 44 more seconds count while idle, reaching 600 (half of 1200) as the absence reaches 45 s.
+        rig.run(45, idleSince: away)
+        #expect(rig.scheduler.breakNumber == 2)
+    }
+
+    @Test func readingPausesAfterALongBreakDoNotMakeTheNextBreakLong() {
+        var rig = Rig()
+        rig.scheduler.setFocus(1199, breakNumber: 4)
+        #expect(rig.run(11).contains(.breakStarted(kind: .long, duration: 180)))
+        #expect(rig.run(180) == [.breakEnded(taken: true)])
+        #expect(rig.scheduler.breakNumber == 5)
+        for _ in 0..<3 {
+            rig.run(180)
+            let away = rig.now
+            rig.run(45, idleSince: away)
+        }
+        #expect(rig.scheduler.breakNumber == 5)
+        #expect(rig.runToBreak().contains(.breakStarted(kind: .short, duration: 45)))
+    }
+
+    // MARK: Sleep
+
+    @Test func aLongSleepIsANaturalBreak() {
+        var rig = Rig()
+        rig.runToBreak()
+        rig.scheduler.postpone(60, now: rig.now)
+        rig.run(30)
+        #expect(rig.scheduler.consecutiveMisses == 1)
+        rig.jump(8 * 3600)
+        // The key press that wakes the Mac: input this very second.
+        #expect(rig.run(1).isEmpty)
+        #expect(rig.scheduler.focusSeconds == 0)
+        #expect(rig.scheduler.breakNumber == 2)
+        #expect(rig.scheduler.consecutiveMisses == 0)
+        #expect(rig.scheduler.phase == .focusing)
+    }
+
+    @Test func aShortSleepDuringTheCountdownRunsItAgain() {
+        var rig = Rig()
+        rig.run(1195)
+        rig.jump(30)
+        #expect(rig.run(1).isEmpty)
+        #expect(rig.scheduler.phase == .focusing)
+        #expect(rig.run(1) == [.countdownStarted(secondsLeft: 10)])
+        #expect(rig.run(9).isEmpty)
+        #expect(rig.run(1) == [.breakStarted(kind: .short, duration: 45)])
+    }
+
+    @Test func aShortSleepWhileWaitingForTypingGoesBackToFocusing() {
+        var rig = Rig()
+        rig.run(1199)
+        rig.run(1, typingSince: rig.now)
+        rig.jump(20)
+        #expect(rig.run(1, typingSince: rig.now).isEmpty)
+        #expect(rig.scheduler.phase == .focusing)
+    }
+
+    @Test func aSleepAfterLittleFocusOnlyResetsFocus() {
+        var rig = Rig()
+        rig.run(300)
+        rig.jump(60)
+        rig.run(1)
+        #expect(rig.scheduler.focusSeconds == 0)
+        #expect(rig.scheduler.breakNumber == 1)
+    }
+
+    @Test func halfAnHourAwayClearsMisses() {
+        var settings = BreakSettings()
+        settings.enforcement = .casual
+        var rig = Rig(settings)
+        rig.runToBreak()
+        rig.scheduler.skip(now: rig.now)
+        rig.run(60)
+        rig.jump(20 * 60)
+        rig.run(1)
+        #expect(rig.scheduler.consecutiveMisses == 1)
+        rig.run(60)
+        rig.jump(30 * 60)
+        rig.run(1)
+        #expect(rig.scheduler.consecutiveMisses == 0)
+        #expect(rig.scheduler.breakNumber == 2)
+    }
+
+    @Test func noTicksAreCountedWhileAsleep() {
+        var rig = Rig()
+        rig.run(900)
+        rig.scheduler.sleep(now: rig.now)
+        // Display sleep: ticks keep coming, and count nothing.
+        #expect(rig.run(2000).isEmpty)
+        #expect(rig.scheduler.focusSeconds == 900)
+        #expect(rig.scheduler.wake(now: rig.now).isEmpty)
+        #expect(rig.scheduler.focusSeconds == 0)
+        #expect(rig.scheduler.breakNumber == 2)
+        rig.run(5)
+        #expect(rig.scheduler.focusSeconds == 5)
+    }
+
+    @Test func aBreakOnScreenAtSleepEndsAsTaken() {
+        var rig = Rig()
+        rig.runToBreak()
+        rig.scheduler.sleep(now: rig.now)
+        #expect(rig.run(45) == [.breakEnded(taken: true)])
+        #expect(rig.scheduler.breakNumber == 2)
+    }
+
+    // MARK: Postponing a break started early
+
+    @Test func postponingABreakStartedEarlyBringsItBackThatMuchLater() {
+        var rig = Rig()
+        rig.run(300)
+        rig.scheduler.startNow(now: rig.now)
+        #expect(rig.scheduler.postpone(60, now: rig.now) == [.breakEnded(taken: false)])
+        #expect(rig.scheduler.focusUntilBreak == 60)
+        #expect(rig.run(49).isEmpty)
+        #expect(rig.run(1) == [.countdownStarted(secondsLeft: 10)])
+        #expect(rig.run(10) == [.breakStarted(kind: .short, duration: 45)])
+    }
+
+    // MARK: Settings, overtime floor, persistence
+
+    @Test func shorteningTheIntervalLeavesAtLeastAMinute() {
+        var rig = Rig()
+        rig.run(1100)
+        var settings = rig.scheduler.settings
+        settings.interval = 600
+        rig.scheduler.updateSettings(settings)
+        #expect(rig.scheduler.focusUntilBreak == 60)
+        #expect(rig.run(49).isEmpty)
+        #expect(rig.run(1) == [.countdownStarted(secondsLeft: 10)])
+        // Lengthening it leaves focus alone.
+        var longer = Rig()
+        longer.run(500)
+        settings.interval = 2400
+        longer.scheduler.updateSettings(settings)
+        #expect(longer.scheduler.focusSeconds == 500)
+        #expect(longer.scheduler.focusUntilBreak == 1900)
+    }
+
+    @Test func noOvertimeNudgeUnderAMinute() {
+        var settings = BreakSettings()
+        settings.enforcement = .casual
+        var rig = Rig(settings)
+        rig.run(10)
+        rig.scheduler.startNow(now: rig.now)
+        rig.scheduler.skip(now: rig.now)
+        rig.scheduler.startNow(now: rig.now)
+        #expect(rig.scheduler.skip(now: rig.now) == [.breakEnded(taken: false)])
+        #expect(rig.scheduler.consecutiveMisses == 2)
+        rig.run(120)
+        rig.scheduler.startNow(now: rig.now)
+        #expect(rig.scheduler.skip(now: rig.now) == [.breakEnded(taken: false), .overtime(minutes: 2)])
+    }
+
+    @Test func todaysCountsAndAManualPauseSurviveARelaunch() {
+        var settings = BreakSettings()
+        settings.snoozesPerDay = 3
+        var rig = Rig(settings)
+        let until = rig.now + 3600
+        rig.scheduler.restore(day: Rig.utc.startOfDay(for: rig.now), snoozes: 2, skipped: 1, pausedUntil: until,
+                              now: rig.now)
+        #expect(rig.scheduler.snoozesToday == 2)
+        #expect(rig.scheduler.skippedToday == 1)
+        #expect(rig.scheduler.snoozesLeft == 1)
+        #expect(rig.scheduler.phase == .paused(.manual(until: until)))
+        #expect(rig.scheduler.day == Rig.utc.startOfDay(for: rig.now))
+    }
+
+    @Test func yesterdaysCountsAndAnEndedPauseAreDropped() {
+        var rig = Rig()
+        let yesterday = Rig.utc.startOfDay(for: rig.now) - 86_400
+        rig.scheduler.restore(day: yesterday, snoozes: 4, skipped: 3, pausedUntil: rig.now - 10, now: rig.now)
+        #expect(rig.scheduler.snoozesToday == 0)
+        #expect(rig.scheduler.skippedToday == 0)
+        #expect(rig.scheduler.phase == .focusing)
+        #expect(rig.scheduler.manualPauseUntil == nil)
+    }
+}
+
+@Suite struct MicrophoneUseTests {
+    @Test func onlyAnotherAppRecordingCounts() {
+        let island: Int32 = 100
+        #expect(!MicrophoneUse.isRecording([], excluding: island))
+        // Music playing, nothing recording.
+        #expect(!MicrophoneUse.isRecording([AudioProcessInput(pid: 200, isRunningInput: false)], excluding: island))
+        // Island itself never counts.
+        #expect(!MicrophoneUse.isRecording([AudioProcessInput(pid: island, isRunningInput: true)], excluding: island))
+        #expect(MicrophoneUse.isRecording([AudioProcessInput(pid: 200, isRunningInput: false),
+                                           AudioProcessInput(pid: 300, isRunningInput: true)], excluding: island))
     }
 }

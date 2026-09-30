@@ -54,6 +54,12 @@ enum PrefKey: String {
     case breaksSoundEnd = "breaks.soundEnd"
     case breaksDoubleEscapeSkips = "breaks.doubleEscapeSkips"
     case breaksOvertimeNudge = "breaks.overtimeNudge"
+    // Screen break state kept across relaunches: the day (start of day, seconds since 1970) the counts belong to,
+    // today's snoozes and skips, and a manual pause's end (0 when none).
+    case breaksStateDay = "breaks.state.day"
+    case breaksStateSnoozes = "breaks.state.snoozes"
+    case breaksStateSkipped = "breaks.state.skipped"
+    case breaksStatePausedUntil = "breaks.state.pausedUntil"
 }
 
 enum Prefs {

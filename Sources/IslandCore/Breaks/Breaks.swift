@@ -104,16 +104,23 @@ public enum BreakPhase: Equatable, Sendable {
 /// the events returned; the actions (start, postpone, skip, pause) return events the same way.
 ///
 /// Focus counts one second per tick while Isaac is using the Mac. The break is due at `interval` of focus (later
-/// when postponed); a countdown runs for `countdownLead` before it. Being away at least as long as the upcoming
-/// break counts as taking it. Break numbers count from 1 and pick short or long (`BreakSettings.kind(ofBreak:)`);
+/// when postponed); a countdown runs for `countdownLead` before it. Being away (no input, a gap between ticks, or
+/// sleep) at least as long as the upcoming break resets focus; it counts as taking the break only after at least
+/// half the interval of focus. Break numbers count from 1 and pick short or long (`BreakSettings.kind(ofBreak:)`);
 /// a taken, skipped or naturally taken break advances the number, a postponed one does not.
 public struct BreakScheduler: Equatable, Sendable {
     /// How long a Balanced break runs before Skip is allowed.
     public static let balancedSkipDelay: TimeInterval = 5
     /// Skipped or postponed breaks in a row before the overtime nudge.
     public static let overtimeMisses = 2
+    /// A longer gap between ticks means the Mac slept or stalled: the time counts as away.
+    public static let tickGapAway: TimeInterval = 5
+    /// Away this long clears the run of missed breaks.
+    public static let missesClearAway: TimeInterval = 30 * 60
+    /// Shortening the interval never leaves the next break closer than this.
+    public static let minimumLeadAfterSettings: TimeInterval = 60
 
-    public var settings: BreakSettings
+    public private(set) var settings: BreakSettings
     public private(set) var focusSeconds: TimeInterval = 0
     /// The upcoming (or current) break's number, from 1.
     public private(set) var breakNumber = 1
@@ -126,18 +133,25 @@ public struct BreakScheduler: Equatable, Sendable {
     /// The last break taken, naturally or not. Starts at creation, so overtime counts from launch.
     public private(set) var lastBreakAt: Date
     public private(set) var manualPauseUntil: Date?
+    /// When focus last went back to 0 (a break, or time away). Idle time from before it never counts again.
+    private var focusResetAt: Date
+    private var lastTickAt: Date
+    /// Set between `sleep(now:)` and `wake(now:)`.
+    private var asleepSince: Date?
     /// Focus at which the break is due, when postponed past `settings.interval`.
     private var postponedDue: TimeInterval?
     /// When the current break began; nil outside a break.
     public private(set) var breakStartedAt: Date?
     private var overtimeFired = false
-    private var day: Date
+    public private(set) var day: Date
     private let calendar: Calendar
 
-    public init(settings: BreakSettings = BreakSettings(), now: Date, calendar: Calendar = .current) {
+    public init(settings: BreakSettings = BreakSettings(), now: Date, calendar: Calendar = .autoupdatingCurrent) {
         self.settings = settings
         self.calendar = calendar
         lastBreakAt = now
+        focusResetAt = now
+        lastTickAt = now
         day = calendar.startOfDay(for: now)
     }
 
@@ -171,8 +185,17 @@ public struct BreakScheduler: Equatable, Sendable {
 
     public mutating func tick(now: Date, input: BreakInput) -> [BreakEvent] {
         rollDay(now)
+        let gap = now.timeIntervalSince(lastTickAt)
+        lastTickAt = now
+        // A break on screen ends on time whatever else happened; one that ran out during sleep ends as taken.
         if case .onBreak(_, let endsAt) = phase {
             return now >= endsAt ? finish(now) : []
+        }
+        // Asleep (the display, between `sleep` and `wake`): nothing counts and nothing starts.
+        if asleepSince != nil { return [] }
+        if gap > Self.tickGapAway {
+            cameBack(after: gap, now: now)
+            return []
         }
 
         let reason = pauseReason(now: now, input: input)
@@ -188,10 +211,9 @@ public struct BreakScheduler: Equatable, Sendable {
 
         // Away time only counts once per absence, and never the idle time that ran through a break.
         let idleSince = now.addingTimeInterval(-input.secondsSinceInput)
-        let freshIdle = idleSince >= lastBreakAt
+        let freshIdle = idleSince >= focusResetAt
         if freshIdle && input.secondsSinceInput >= upcomingDuration {
-            // Away long enough: as if the break happened, without an event.
-            taken(now)
+            wasAway(now)
             return []
         }
         if freshIdle && input.secondsSinceInput < settings.idleStop { focusSeconds += 1 }
@@ -249,7 +271,9 @@ public struct BreakScheduler: Equatable, Sendable {
             isMiss = false
         }
         breakStartedAt = nil
-        postponedDue = max(dueFocus, focusSeconds) + seconds
+        // A break that is due or on screen comes back `seconds` of focus from now, even one started early; an
+        // earlier postpone adds to what is left.
+        postponedDue = (isMiss ? focusSeconds : max(dueFocus, focusSeconds)) + seconds
         return isMiss ? events + missed(now) : events
     }
 
@@ -273,6 +297,43 @@ public struct BreakScheduler: Equatable, Sendable {
         if case .paused(.manual) = phase {
             phase = .focusing
             cooldownUntil = now.addingTimeInterval(settings.smartPauseCooldown)
+        }
+    }
+
+    /// The Mac or its displays went to sleep. Ticks until `wake` count nothing; a break on screen still ends.
+    public mutating func sleep(now: Date) {
+        if asleepSince == nil { asleepSince = now }
+    }
+
+    /// Back from sleep: the time asleep counts as away. A break that ends meanwhile is ended by `tick`.
+    @discardableResult
+    public mutating func wake(now: Date) -> [BreakEvent] {
+        guard let since = asleepSince else { return [] }
+        asleepSince = nil
+        lastTickAt = now
+        if !isOnBreak { cameBack(after: now.timeIntervalSince(since), now: now) }
+        return []
+    }
+
+    /// After a relaunch: today's counts (dropped when `day` is not today) and a manual pause still to run.
+    public mutating func restore(day: Date, snoozes: Int, skipped: Int, pausedUntil: Date?, now: Date) {
+        if calendar.isDate(day, inSameDayAs: now) {
+            snoozesToday = max(0, snoozes)
+            skippedToday = max(0, skipped)
+        }
+        if let pausedUntil, pausedUntil > now, !isOnBreak { pause(until: pausedUntil, now: now) }
+    }
+
+    /// New settings. Shortening the interval never brings the next break closer than a minute.
+    public mutating func updateSettings(_ new: BreakSettings) {
+        let shorter = new.interval < settings.interval
+        settings = new
+        guard shorter, focusUntilBreak < Self.minimumLeadAfterSettings else { return }
+        switch phase {
+        case .focusing, .paused:
+            focusSeconds = max(0, dueFocus - Self.minimumLeadAfterSettings)
+        case .countdown, .waitingForTyping, .onBreak:
+            break
         }
     }
 
@@ -319,6 +380,39 @@ public struct BreakScheduler: Equatable, Sendable {
         consecutiveMisses = 0
         overtimeFired = false
         lastBreakAt = now
+        focusResetAt = now
+    }
+
+    /// Away at least as long as the upcoming break: a natural break once half the interval of focus has built
+    /// up (no event), otherwise focus just starts over.
+    private mutating func wasAway(_ now: Date) {
+        if focusSeconds >= settings.interval / 2 {
+            taken(now)
+        } else {
+            phase = .focusing
+            focusSeconds = 0
+            postponedDue = nil
+            cooldownUntil = nil
+            focusResetAt = now
+        }
+    }
+
+    /// A gap between ticks, or sleep, of `away` seconds.
+    private mutating func cameBack(after away: TimeInterval, now: Date) {
+        if away >= upcomingDuration {
+            wasAway(now)
+        } else {
+            // Too short to be a break, but a countdown or typing wait has lost its warning: run it again.
+            switch phase {
+            case .countdown, .waitingForTyping: phase = .focusing
+            case .focusing, .onBreak, .paused: break
+            }
+        }
+        if away >= Self.missesClearAway {
+            consecutiveMisses = 0
+            overtimeFired = false
+            lastBreakAt = now
+        }
     }
 
     private mutating func resetForNextBreak() {
@@ -330,11 +424,14 @@ public struct BreakScheduler: Equatable, Sendable {
         cooldownUntil = nil
     }
 
+    /// Counts a miss; the second in a row gives the overtime nudge once, when at least a minute has passed since
+    /// the last break (a quick start and skip is not overtime).
     private mutating func missed(_ now: Date) -> [BreakEvent] {
         consecutiveMisses += 1
-        guard consecutiveMisses >= Self.overtimeMisses, !overtimeFired else { return [] }
+        let minutes = Int(now.timeIntervalSince(lastBreakAt) / 60)
+        guard consecutiveMisses >= Self.overtimeMisses, !overtimeFired, minutes >= 1 else { return [] }
         overtimeFired = true
-        return [.overtime(minutes: Int(now.timeIntervalSince(lastBreakAt) / 60))]
+        return [.overtime(minutes: minutes)]
     }
 
     private mutating func rollDay(_ now: Date) {
@@ -343,5 +440,25 @@ public struct BreakScheduler: Equatable, Sendable {
         day = today
         skippedToday = 0
         snoozesToday = 0
+    }
+}
+
+/// One CoreAudio process object as the meeting check sees it.
+public struct AudioProcessInput: Equatable, Sendable {
+    public var pid: Int32
+    /// `kAudioProcessPropertyIsRunningInput`: recording from any input device. Playing audio (music on AirPods)
+    /// does not set it.
+    public var isRunningInput: Bool
+
+    public init(pid: Int32, isRunningInput: Bool) {
+        self.pid = pid
+        self.isRunningInput = isRunningInput
+    }
+}
+
+public enum MicrophoneUse {
+    /// True when any process but `ownPID` records from an input: a call or meeting for the smart pause.
+    public static func isRecording(_ processes: [AudioProcessInput], excluding ownPID: Int32) -> Bool {
+        processes.contains { $0.isRunningInput && $0.pid != ownPID }
     }
 }
