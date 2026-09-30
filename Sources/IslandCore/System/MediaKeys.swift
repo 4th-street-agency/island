@@ -139,11 +139,14 @@ public enum MediaKeyStep {
     public static let fine = 1.0 / 64
 
     /// Moves to the next grid point in the key's direction, so an off-grid level lands back on the grid. Clamped to 0...1.
+    /// Outputs round what they are given (Studio Display Speakers read 0.5625 back as 0.5596), so a level within a
+    /// quarter step of a grid point counts as on it; otherwise a key would keep landing on the point it just left.
     public static func next(_ level: Double, up: Bool, fine: Bool) -> Double {
         let step = fine ? Self.fine : coarse
         let position = level / step
-        let target = up ? (position + 1e-6).rounded(.down) + 1 : (position - 1e-6).rounded(.up) - 1
-        return min(1, max(0, target * step))
+        let nearest = position.rounded()
+        let base = abs(position - nearest) < 0.25 ? nearest : (up ? position.rounded(.down) : position.rounded(.up))
+        return min(1, max(0, (base + (up ? 1 : -1)) * step))
     }
 
     /// A volume key: unmutes first, then steps.

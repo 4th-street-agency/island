@@ -120,6 +120,22 @@ import Testing
         #expect(MediaKeyStep.next(0.52, up: false, fine: false) == 0.5)
     }
 
+    @Test func levelsTheDeviceRoundedStillCountAsOnTheGrid() {
+        // Read-backs measured on Isaac's Studio Display Speakers after setting 0.5625, 0.375 and 0.4375.
+        #expect(MediaKeyStep.next(0.5595511, up: true, fine: false) == 0.625)
+        #expect(MediaKeyStep.next(0.37720877, up: false, fine: false) == 0.3125)
+        #expect(MediaKeyStep.next(0.37720877, up: true, fine: false) == 0.4375)
+        #expect(MediaKeyStep.next(0.43747285, up: false, fine: false) == 0.375)
+    }
+
+    @Test func aRoundingDeviceCanStillBeTurnedAllTheWayUpAndDown() {
+        var level = 0.0
+        for press in 0..<16 { level = MediaKeyStep.next(level, up: true, fine: false) - (press.isMultiple(of: 2) ? 0.003 : 0) }
+        #expect(level > 0.99)
+        for press in 0..<16 { level = MediaKeyStep.next(level, up: false, fine: false) + (press.isMultiple(of: 2) ? 0.003 : 0) }
+        #expect(level < 0.01)
+    }
+
     @Test func clampsToZeroAndOne() {
         #expect(MediaKeyStep.next(1, up: true, fine: false) == 1)
         #expect(MediaKeyStep.next(0.98, up: true, fine: false) == 1)
