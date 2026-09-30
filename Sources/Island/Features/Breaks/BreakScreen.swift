@@ -102,10 +102,21 @@ final class BreakWindowController {
             }
         }
         previousApp = nil
-        fade(to: 0, timing: .easeIn) { [weak self] in
-            guard let self, self.generation == started, self.isFadingOut else { return }
-            self.tearDown()
+        // With no windows there is nothing to animate, and the completion may never run (displays asleep).
+        if windows.isEmpty { finishFadeOut(started); return }
+        fade(to: 0, timing: .easeIn) { [weak self] in self?.finishFadeOut(started) }
+        // Safety net: if the completion never runs, the break screen must still reset, or the next break would
+        // find it "showing" and build nothing. Guarded like the completion, so a second run does nothing.
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.fade + 2) { [weak self] in
+            MainActor.assumeIsolated { self?.finishFadeOut(started) }
         }
+    }
+
+    /// Tears the windows down once the fade out that began at `started` is over, unless a new break has shown
+    /// since (`generation`) or it was already torn down.
+    private func finishFadeOut(_ started: Int) {
+        guard generation == started, isFadingOut else { return }
+        tearDown()
     }
 
     /// Another Island window that can take the keyboard (Settings), apart from the break screen and the island.

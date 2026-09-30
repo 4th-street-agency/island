@@ -20,9 +20,13 @@ public enum BreakText {
         return rest == 0 ? "\(hours) h" : "\(hours) h \(unit(rest, "min"))"
     }
 
-    /// "Short · 45 secs".
+    /// "Short · 45 secs", "Long · 3 mins". Minutes plus seconds would not fit the Breaks page's row, so that
+    /// reads "Short · 1:15".
     public static func upcoming(kind: BreakKind, duration seconds: TimeInterval) -> String {
-        "\(kind == .long ? "Long" : "Short") · \(duration(seconds))"
+        let total = max(0, Int(seconds.rounded()))
+        let length = total >= 60 && total % 60 != 0
+            ? "\(total / 60):\(String(format: "%02d", total % 60))" : duration(seconds)
+        return "\(kind == .long ? "Long" : "Short") · \(length)"
     }
 
     /// The line above the big countdown: "Break starts in", or why the count is stopped.

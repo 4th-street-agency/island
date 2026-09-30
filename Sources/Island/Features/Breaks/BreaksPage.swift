@@ -19,8 +19,8 @@ struct BreaksPage: View {
             let usable = proxy.size.width - 10
             HStack(spacing: 10) {
                 // Ticks every second for the time left in a pause or a break; the scheduler's own changes arrive
-                // through `breaks`.
-                TimelineView(.periodic(from: .now, by: 1)) { context in
+                // through `breaks`. A fixed anchor, so a re-render does not restart the schedule.
+                TimelineView(.periodic(from: Date(timeIntervalSinceReferenceDate: 0), by: 1)) { context in
                     BreakCountdownCard(breaks: breaks, now: context.date, choosingPause: $choosingPause)
                 }
                 .frame(width: usable * 0.52, height: proxy.size.height)
@@ -61,21 +61,28 @@ private struct BreakCountdownCard: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
+        // A break starting, or breaks being turned off, closes the choices rather than leaving live buttons.
+        .onChange(of: onBreak) { _, isOn in if isOn { choosingPause = false } }
+        .onChange(of: enabled) { _, isOn in if !isOn { choosingPause = false } }
     }
 
     // MARK: Rows
 
     private var topRow: some View {
-        HStack(spacing: 10) {
+        // No HStack spacing and explicit padding instead: it would also apply around the Spacer and cost the
+        // title 20 pt, which the longest pause titles ("Paused: full screen app") need.
+        HStack(spacing: 0) {
             Image(systemName: "eye")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(amber)
                 .frame(width: 28, height: 28)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(amber.opacity(0.2)))
             Text(title)
-                .font(.system(size: 13, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
-            Spacer(minLength: 8)
-            pausePill
+                .font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+                .lineLimit(1).minimumScaleFactor(0.8)
+                .padding(.leading, 10)
+            Spacer(minLength: 0)
+            pausePill.padding(.leading, 8)
         }
         .frame(height: 28)
     }
@@ -105,6 +112,7 @@ private struct BreakCountdownCard: View {
                 pauseChoice("Until tomorrow") { breaks.pauseUntilTomorrow() }
             }
             .frame(height: 28)
+            .disabled(!enabled || onBreak)
         } else {
             let idle = !enabled || onBreak
             let snooze = idle || !scheduler.canPostpone

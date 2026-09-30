@@ -392,6 +392,64 @@ private struct Rig {
         #expect(rig.run(1, paused: .fullScreen) == [.breakEnded(taken: true)])
     }
 
+    @Test func aBreakStartedByHandIsNotEndedByACall() {
+        var rig = Rig()
+        rig.run(100)
+        #expect(rig.scheduler.startNow(now: rig.now) == [.breakStarted(kind: .short, duration: 45)])
+        // The call starts mid-break: a break Isaac asked for stays, and ends on time as taken.
+        #expect(rig.run(40, paused: .meeting).isEmpty)
+        #expect(rig.scheduler.isOnBreak)
+        #expect(rig.run(5, paused: .meeting) == [.breakEnded(taken: true)])
+        #expect(rig.scheduler.breakNumber == 2)
+    }
+
+    @Test func onlyTheBreakStartedByHandIgnoresCalls() {
+        var rig = Rig()
+        rig.run(100)
+        rig.scheduler.startNow(now: rig.now)
+        rig.scheduler.endBreak(now: rig.now)
+        // The next break is a scheduled one, and yields to a call again.
+        rig.runToBreak()
+        #expect(rig.scheduler.isOnBreak)
+        #expect(rig.run(1, paused: .meeting) == [.breakEnded(taken: false)])
+    }
+
+    @Test(arguments: [BreakPauseReason.meeting, .fullScreen])
+    func idleTimeDuringASmartPauseIsNotABreak(reason: BreakPauseReason) {
+        var rig = Rig()
+        // One skipped break on the books, to see the half hour of quiet not clear it.
+        rig.runToBreak()
+        rig.run(6)
+        rig.scheduler.skip(now: rig.now)
+        #expect(rig.scheduler.consecutiveMisses == 1)
+        rig.run(700)
+        let number = rig.scheduler.breakNumber
+        let focus = rig.scheduler.focusSeconds
+        // A call or full screen video with nobody touching the Mac for 35 minutes (past every away rule)...
+        let quietSince = rig.now
+        rig.run(35 * 60, idleSince: quietSince, paused: reason)
+        // ...and the moment it ends, still no input: none of that quiet counts as time away.
+        let events = rig.run(5, idleSince: quietSince)
+        #expect(events.isEmpty)
+        #expect(rig.scheduler.breakNumber == number)
+        #expect(rig.scheduler.focusSeconds == focus)
+        #expect(rig.scheduler.consecutiveMisses == 1)
+        #expect(rig.scheduler.phase == .focusing)
+        // Back at the keyboard, the count carries on from where it was.
+        rig.run(1)
+        #expect(rig.scheduler.focusSeconds == focus + 1)
+    }
+
+    @Test func idleTimeAfterASmartPauseStillCountsFromWhenItEnded() {
+        var rig = Rig()
+        rig.run(700)
+        rig.run(10 * 60, paused: .meeting)
+        // The call ends and Isaac leaves the Mac: from then on the quiet is real time away.
+        let leftAt = rig.now
+        rig.run(60, idleSince: leftAt)
+        #expect(rig.scheduler.breakNumber == 2)
+    }
+
     // MARK: Postpone
 
     @Test func postponingEndsTheBreakAndPushesItLater() {
@@ -934,6 +992,13 @@ private struct Rig {
     @Test func theUpcomingBreakNamesItsKindAndLength() {
         #expect(BreakText.upcoming(kind: .short, duration: 45) == "Short · 45 secs")
         #expect(BreakText.upcoming(kind: .long, duration: 180) == "Long · 3 mins")
+    }
+
+    @Test func aCompoundBreakLengthUsesTheShortForm() {
+        #expect(BreakText.upcoming(kind: .short, duration: 75) == "Short · 1:15")
+        #expect(BreakText.upcoming(kind: .long, duration: 90) == "Long · 1:30")
+        #expect(BreakText.upcoming(kind: .long, duration: 300 - 15) == "Long · 4:45")
+        #expect(BreakText.upcoming(kind: .short, duration: 60) == "Short · 1 min")
     }
 
     @Test func theTitleFollowsThePhase() {

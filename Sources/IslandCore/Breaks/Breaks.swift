@@ -139,6 +139,9 @@ public struct BreakScheduler: Equatable, Sendable {
     public private(set) var manualPauseUntil: Date?
     /// When focus last went back to 0 (a break, or time away). Idle time from before it never counts again.
     private var focusResetAt: Date
+    /// The last tick a meeting or full screen app held the count. Idle time from before it never counts as away:
+    /// a call with nobody touching the Mac is not a break.
+    private var smartPausedAt: Date
     private var lastTickAt: Date
     /// Set between `sleep(now:)` and `wake(now:)`.
     private var asleepSince: Date?
@@ -146,6 +149,8 @@ public struct BreakScheduler: Equatable, Sendable {
     private var postponedDue: TimeInterval?
     /// When the current break began; nil outside a break.
     public private(set) var breakStartedAt: Date?
+    /// The break on screen was started by hand (`startNow`): a call does not end it.
+    private var breakStartedByHand = false
     private var overtimeFired = false
     public private(set) var day: Date
     private let calendar: Calendar
@@ -155,6 +160,7 @@ public struct BreakScheduler: Equatable, Sendable {
         self.calendar = calendar
         lastBreakAt = now
         focusResetAt = now
+        smartPausedAt = now
         lastTickAt = now
         day = calendar.startOfDay(for: now)
     }
@@ -191,10 +197,13 @@ public struct BreakScheduler: Equatable, Sendable {
         rollDay(now)
         let gap = now.timeIntervalSince(lastTickAt)
         lastTickAt = now
+        let smartPaused = input.pausedReason == .meeting || input.pausedReason == .fullScreen
+        if smartPaused { smartPausedAt = now }
         // A break on screen ends on time whatever else happened; one that ran out during sleep ends as taken.
+        // A scheduled break yields to a call; one Isaac started by hand stays.
         if case .onBreak(_, let endsAt) = phase {
             if now >= endsAt { return finish(now) }
-            return input.pausedReason == .meeting ? interruptForCall() : []
+            return input.pausedReason == .meeting && !breakStartedByHand ? interruptForCall() : []
         }
         // Asleep (between `sleep` and `wake`): nothing counts and nothing starts. Fresh input means Isaac is back
         // whether or not a wake notification came, so breaks can never stay stuck.
@@ -204,8 +213,9 @@ public struct BreakScheduler: Equatable, Sendable {
             cameBack(after: now.timeIntervalSince(since), now: now)
             return []
         }
-        // Half an hour with no input, awake or not, ends the run of missed breaks whatever the focus was.
-        if input.secondsSinceInput >= Self.missesClearAway { clearMisses(now) }
+        // Half an hour with no input, awake or not, ends the run of missed breaks whatever the focus was. Quiet
+        // that ran through a call or a full screen app is not being away, so it is measured from where that ended.
+        if min(input.secondsSinceInput, now.timeIntervalSince(smartPausedAt)) >= Self.missesClearAway { clearMisses(now) }
         if gap > Self.tickGapAway {
             cameBack(after: gap, now: now)
             return []
@@ -224,7 +234,7 @@ public struct BreakScheduler: Equatable, Sendable {
 
         // Away time only counts once per absence, and never the idle time that ran through a break.
         let idleSince = now.addingTimeInterval(-input.secondsSinceInput)
-        let freshIdle = idleSince >= focusResetAt
+        let freshIdle = idleSince >= max(focusResetAt, smartPausedAt)
         if freshIdle && input.secondsSinceInput >= upcomingDuration {
             wasAway(now)
             return []
@@ -255,7 +265,10 @@ public struct BreakScheduler: Equatable, Sendable {
     /// Starts the upcoming break now, from any phase but a break. `duration` overrides its length (debug).
     @discardableResult
     public mutating func startNow(now: Date, duration: TimeInterval? = nil) -> [BreakEvent] {
-        isOnBreak ? [] : begin(now, duration: duration)
+        guard !isOnBreak else { return [] }
+        let events = begin(now, duration: duration)
+        breakStartedByHand = true
+        return events
     }
 
     /// Ends the current break as taken (the debug route; the break normally ends on its own).
@@ -284,6 +297,7 @@ public struct BreakScheduler: Equatable, Sendable {
             isMiss = false
         }
         breakStartedAt = nil
+        breakStartedByHand = false
         // A break that is due or on screen comes back `seconds` of focus from now, even one started early; an
         // earlier postpone adds to what is left.
         postponedDue = (isMiss ? focusSeconds : max(dueFocus, focusSeconds)) + seconds
@@ -379,6 +393,7 @@ public struct BreakScheduler: Equatable, Sendable {
         let duration = override ?? settings.duration(of: kind)
         phase = .onBreak(kind: kind, endsAt: now.addingTimeInterval(duration))
         breakStartedAt = now
+        breakStartedByHand = false
         cooldownUntil = nil
         return [.breakStarted(kind: kind, duration: duration)]
     }
@@ -388,6 +403,7 @@ public struct BreakScheduler: Equatable, Sendable {
     private mutating func interruptForCall() -> [BreakEvent] {
         phase = .paused(.meeting)
         breakStartedAt = nil
+        breakStartedByHand = false
         return [.breakEnded(taken: false)]
     }
 
@@ -445,6 +461,7 @@ public struct BreakScheduler: Equatable, Sendable {
         breakNumber += 1
         postponedDue = nil
         breakStartedAt = nil
+        breakStartedByHand = false
         cooldownUntil = nil
     }
 
