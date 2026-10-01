@@ -96,6 +96,8 @@ public struct AccessoryAnnouncement: Equatable, Sendable {
     /// 0...100 for the battery ring, nil when the device reports no battery (then it stays a text peek).
     public var ringLevel: Int? = nil
     public var productID: String? = nil
+    /// The device's normalised address, so repeats can be told apart.
+    public var address: String? = nil
 
     /// Kinds worth a peek. Phones, watches, HomePods and computers report no kind ("None" or missing) and
     /// connect on their own for Handoff, so they never get one.
@@ -112,7 +114,7 @@ public struct AccessoryAnnouncement: Equatable, Sendable {
         guard !name.isEmpty else { return nil }
         return AccessoryAnnouncement(title: name, subtitle: device.summary ?? kindLabel(minorType: kind),
                                      symbol: AccessorySymbol.symbol(name: name, minorType: kind),
-                                     ringLevel: ringLevel(device), productID: device.productID)
+                                     ringLevel: ringLevel(device), productID: device.productID, address: device.address)
     }
 
     /// The level that runs out first: the lower bud for earbuds, the main battery otherwise. The case alone
@@ -186,5 +188,45 @@ public enum AccessoryVideo {
         if lower.contains("airpods pro") { return "airpods-pro-3" }
         if lower.contains("airpods") { return "airpods-4" }
         return nil
+    }
+}
+
+/// Finds accessories that just connected by comparing system_profiler's connected list with the last one seen.
+/// macOS 27 delivers AirPods connect notifications with no name or address, so the notification is only a
+/// trigger; this list is the source of truth.
+public enum AccessoryArrivals {
+    public static func connectedAddresses(profilerJSON: Data) -> Set<String> {
+        Set(BluetoothProfilerParser.connectedAccessories(fromJSON: profilerJSON).compactMap(\.address))
+    }
+
+    /// Names in `current` that were not in `previous`, in a stable order.
+    public static func newNames(_ current: Set<String>, previous: Set<String>) -> [String] {
+        current.subtracting(previous).sorted()
+    }
+
+    /// A Bluetooth audio output that just appeared (AirPods and other headphones): matched to system_profiler's
+    /// listing by name for battery and model; when it is not listed, still announced by name as headphones.
+    public static func announcement(forAudioDevice name: String, profilerJSON: Data) -> AccessoryAnnouncement? {
+        let key = matchKey(name)
+        if let device = BluetoothProfilerParser.connectedAccessories(fromJSON: profilerJSON).first(where: { matchKey($0.name) == key }),
+           let address = device.address,
+           let peek = AccessoryAnnouncement.make(reportedName: name, address: address, profilerJSON: profilerJSON) {
+            return peek
+        }
+        guard !name.isEmpty else { return nil }
+        return AccessoryAnnouncement(title: name, subtitle: AccessoryAnnouncement.kindLabel(minorType: "Headphones"),
+                                     symbol: AccessorySymbol.symbol(name: name, minorType: "Headphones"))
+    }
+
+    private static func matchKey(_ name: String) -> String {
+        name.replacingOccurrences(of: "\u{2019}", with: "'").lowercased().trimmingCharacters(in: .whitespaces)
+    }
+
+    /// Announcements for every connected accessory whose address was not connected before, in listing order.
+    public static func newlyConnected(profilerJSON: Data, previouslyConnected: Set<String>) -> [AccessoryAnnouncement] {
+        BluetoothProfilerParser.connectedAccessories(fromJSON: profilerJSON)
+            .compactMap(\.address)
+            .filter { !previouslyConnected.contains($0) }
+            .compactMap { AccessoryAnnouncement.make(reportedName: nil, address: $0, profilerJSON: profilerJSON) }
     }
 }

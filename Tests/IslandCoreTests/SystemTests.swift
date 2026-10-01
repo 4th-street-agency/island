@@ -154,3 +154,61 @@ import Testing
         }
     }
 }
+
+/// macOS 27 sends AirPods connect notifications with no name or address, so Island finds what is new by comparing
+/// the connected list with the one it last saw.
+@Suite struct AccessoryArrivalTests {
+    private func profiler(_ devices: [(String, String, String?)]) -> Data {
+        let rows = devices.map { name, address, battery in
+            let level = battery.map { #","device_batteryLevelLeft":"\#($0)","device_batteryLevelRight":"\#($0)""# } ?? ""
+            return #"{"\#(name)":{"device_address":"\#(address)","device_minorType":"Headphones"\#(level)}}"#
+        }
+        return Data(#"{"SPBluetoothDataType":[{"device_connected":[\#(rows.joined(separator: ","))]}]}"#.utf8)
+    }
+
+    @Test func newlyConnectedDevicesAreTheOnesNotSeenBefore() {
+        let before: Set<String> = ["E9:63:46:6C:71:8E"]
+        let now = profiler([("MX Master 3", "E9:63:46:6C:71:8E", nil), ("Isaac’s AirPods Pro", "F8:D3:F0:68:F3:80", "64%")])
+        let arrivals = AccessoryArrivals.newlyConnected(profilerJSON: now, previouslyConnected: before)
+        #expect(arrivals.map(\.title) == ["Isaac’s AirPods Pro"])
+        #expect(arrivals.first?.ringLevel == 64)
+    }
+
+    @Test func connectedAddressesNormalise() {
+        let now = profiler([("Isaac’s AirPods Pro", "F8:D3:F0:68:F3:80", nil)])
+        #expect(AccessoryArrivals.connectedAddresses(profilerJSON: now) == ["F8:D3:F0:68:F3:80"])
+    }
+
+    @Test func nothingNewMeansNoAnnouncement() {
+        let now = profiler([("Isaac’s AirPods Pro", "F8:D3:F0:68:F3:80", "64%")])
+        #expect(AccessoryArrivals.newlyConnected(profilerJSON: now, previouslyConnected: ["F8:D3:F0:68:F3:80"]).isEmpty)
+    }
+}
+
+/// AirPods stay listed as connected in system_profiler while in their case, so their arrival is read from the
+/// Bluetooth audio output appearing, matched to the listing by name.
+@Suite struct AudioArrivalTests {
+    private let profiler = Data(#"{"SPBluetoothDataType":[{"device_connected":[{"Isaac’s AirPods Pro":{"device_address":"F8:D3:F0:68:F3:80","device_minorType":"Headphones","device_productID":"0x2027","device_batteryLevelLeft":"64%","device_batteryLevelRight":"63%","device_batteryLevelCase":"91%"}}]}]}"#.utf8)
+
+    @Test func anAudioOutputIsMatchedToItsAccessoryByName() throws {
+        let peek = try #require(AccessoryArrivals.announcement(forAudioDevice: "Isaac’s AirPods Pro", profilerJSON: profiler))
+        #expect(peek.title == "Isaac’s AirPods Pro")
+        #expect(peek.ringLevel == 63)
+        #expect(peek.productID == "0x2027")
+    }
+
+    @Test func straightAndCurlyApostrophesMatch() {
+        #expect(AccessoryArrivals.announcement(forAudioDevice: "Isaac's AirPods Pro", profilerJSON: profiler) != nil)
+    }
+
+    @Test func anUnlistedOutputStillAnnouncesItsName() throws {
+        let peek = try #require(AccessoryArrivals.announcement(forAudioDevice: "WH-1000XM5", profilerJSON: Data()))
+        #expect(peek.title == "WH-1000XM5")
+        #expect(peek.subtitle == "Headphones connected")
+        #expect(peek.ringLevel == nil)
+    }
+
+    @Test func newAudioNamesAreTheOnesNotPresentBefore() {
+        #expect(AccessoryArrivals.newNames(["Isaac’s AirPods Pro", "MacBook Air Speakers"], previous: ["MacBook Air Speakers"]) == ["Isaac’s AirPods Pro"])
+    }
+}
