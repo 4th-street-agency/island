@@ -130,7 +130,7 @@ final class AccessoryFeature: NSObject, IslandFeature, CBCentralManagerDelegate 
         guard now.timeIntervalSince(recentlyAnnounced[key] ?? .distantPast) > 3 else { return }
         recentlyAnnounced[key] = now
         if let peek = AccessoryArrivals.announcement(forAudioDevice: name, profilerJSON: lastProfiler) {
-            announce(peek)
+            announce(peek, asCapsule: true)
         }
         DispatchQueue.global(qos: .userInitiated).async {
             let data = AccessoryFeature.profilerJSON()
@@ -138,7 +138,7 @@ final class AccessoryFeature: NSObject, IslandFeature, CBCentralManagerDelegate 
                 MainActor.assumeIsolated {
                     self.lastProfiler = data
                     guard let peek = AccessoryArrivals.announcement(forAudioDevice: name, profilerJSON: data) else { return }
-                    self.announce(peek, refreshOnly: true)
+                    self.announce(peek, refreshOnly: true, asCapsule: true)
                 }
             }
         }
@@ -226,7 +226,9 @@ final class AccessoryFeature: NSObject, IslandFeature, CBCentralManagerDelegate 
 
     /// `refreshOnly` updates an accessory capsule that is still showing (fresh battery levels) and never brings it back
     /// once it has gone.
-    private func announce(_ peek: AccessoryAnnouncement, refreshOnly: Bool = false) {
+    /// `asCapsule` is for headphones arriving through their audio output: always the art and ring capsule (Isaac
+    /// 2026-10-01: icon only, no title), with the ring left out until the battery level is known.
+    private func announce(_ peek: AccessoryAnnouncement, refreshOnly: Bool = false, asCapsule: Bool = false) {
         let now = Date()
         if refreshOnly {
             guard let shownAt = lastAnnouncedAt, now.timeIntervalSince(shownAt) < 4.5 else { return }
@@ -235,12 +237,13 @@ final class AccessoryFeature: NSObject, IslandFeature, CBCentralManagerDelegate 
         }
         // A refresh keeps the first showing's timing, so the capsule neither restarts nor lingers.
         let shownAt = refreshOnly ? (lastAnnouncedAt ?? now) : now
-        if let level = peek.ringLevel {
+        if peek.ringLevel != nil || asCapsule {
+            let level = peek.ringLevel
             // Like Alcove: the accessory on the left and one battery ring on the right, no text.
             hub.send(.upsert(LiveActivity(
                 id: "accessory", kind: .accessory, presentation: .compact, startedAt: shownAt, expiresAt: shownAt.addingTimeInterval(5),
                 title: peek.title, subtitle: peek.subtitle, symbol: peek.symbol,
-                tintHex: AccessoryAnnouncement.ringTintHex(level: level), progress: Double(level) / 100,
+                tintHex: level.map(AccessoryAnnouncement.ringTintHex(level:)), progress: level.map { Double($0) / 100 },
                 videoName: AccessoryVideoFrames.video(productID: peek.productID, name: peek.title,
                                                       maxColor: Prefs.string(.airPodsMaxColor)))))
         } else {

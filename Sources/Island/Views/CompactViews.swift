@@ -13,7 +13,7 @@ struct CompactActivityView: View {
             MediaCompactView(media: model.media, height: height, tile: model.metrics.capsuleArtwork)
         case .hud:
             HUDCompactView(activity: activity, height: height)
-        case .accessory where activity.progress != nil:
+        case .accessory where activity.presentation == .compact:
             AccessoryCompactView(activity: activity, height: height)
         default:
             GenericCompactView(activity: activity, height: height)
@@ -100,8 +100,19 @@ struct AccessoryCompactView: View {
                     .frame(width: height - 7, height: height - 7)
             }
         } right: {
-            ProgressRing(progress: shown, tint: tint)
+            // The ring waits for the battery level; once known it fills in with the percentage inside it.
+            if let progress = activity.progress {
+                ZStack {
+                    ProgressRing(progress: shown, tint: tint)
+                    Text("\(Int((progress * 100).rounded()))")
+                        .font(.system(size: height * 0.62 * 0.4, weight: .bold).monospacedDigit())
+                        .foregroundStyle(tint)
+                        .minimumScaleFactor(0.7)
+                        .lineLimit(1)
+                }
                 .frame(width: height * 0.62, height: height * 0.62)
+                .transition(.opacity)
+            }
         }
         .frame(maxHeight: .infinity)
         .help(activity.title.map { "\($0), \(activity.subtitle ?? "")" } ?? "")
