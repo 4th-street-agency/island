@@ -58,10 +58,11 @@ To make a tester build:
 
 ## AirPods renders
 
-    swift tools/airpods-renders/render.swift Resources/AccessoryVideos            # all 15 files (about 0.8 MB)
-    swift tools/airpods-renders/render.swift --sheet build/snaps/own-airpods Resources/AccessoryVideos   # contact sheet
+    swift -O tools/airpods-renders/render.swift Resources/AccessoryVideos            # all 15 files (about 1.4 MB)
+    swift -O tools/airpods-renders/render.swift --sheet build/snaps/better-airpods Resources/AccessoryVideos   # contact sheet at 4x
+    swift -O tools/airpods-renders/render.swift --stills build/snaps/better-airpods      # one 512 px still per model
 
-Stylized models built from SceneKit primitives, lit on pure black, one turn in 6 s at 30 fps, 96 x 96 px H.264.
+Our own models, built as distance fields from real AirPods proportions (an asymmetric teardrop head, a silicone tip about 30 degrees off the body, a long flattened stem; the open ear bud with its grille; the Max cups, cushions, arms and canopy), meshed smoothly with ambient occlusion baked in, lit by a procedural studio on pure black. One turn in 6 s at 30 fps, 96 x 96 px H.264 drawn at 2x. `-O` matters: meshing takes about 50 s for all 15 files with it.
 
 ## Force a state (for checking layouts)
 
