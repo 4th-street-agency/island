@@ -142,8 +142,11 @@ public struct IslandMetrics: Equatable, Sendable {
     public func childFrameInCanvas(for kind: IslandShapeKind) -> CGRect? {
         switch kind {
         case .compact, .compactWide, .peek:
+            // 85% of the capsule height, centred on the island's capsule band, so it never touches the screen's top.
             let island = frameInCanvas(for: kind)
-            return CGRect(x: island.maxX + Self.childGap, y: island.minY, width: capsuleHeight, height: capsuleHeight)
+            let diameter = capsuleHeight * Self.childScale
+            return CGRect(x: island.maxX + Self.childGap, y: island.minY + (capsuleHeight - diameter) / 2,
+                          width: diameter, height: diameter)
         case .idle, .expanded, .dropZone:
             return nil
         }
@@ -155,6 +158,9 @@ public struct IslandMetrics: Equatable, Sendable {
         let width = size(for: kind).width
         return width / (width + Self.childGap)
     }
+
+    /// The child circle's diameter as a share of the capsule height (Isaac, 2026-10-01: 15% smaller, with a gap above).
+    public static let childScale: CGFloat = 0.85
 
     /// What is left of the gap while the island is hovered beside its child.
     public static let childHoverClearance: CGFloat = 2
@@ -180,10 +186,11 @@ public struct IslandMetrics: Equatable, Sendable {
         if t == 0 { return start }
         if t == 1 { return end }
         let sizeT = min(1, max(0, t))
-        let width = start.width + (end.width - start.width) * sizeT
-        let height = start.height + (end.height - start.height) * sizeT
+        // Size and vertical position follow the clamped value, so spring overshoot only moves the circle sideways.
+        let width = sizeT == 1 ? end.width : start.width + (end.width - start.width) * sizeT
+        let height = sizeT == 1 ? end.height : start.height + (end.height - start.height) * sizeT
         let maxX = start.maxX + (end.maxX - start.maxX) * t
-        let minY = start.minY + (end.minY - start.minY) * t
+        let minY = sizeT == 1 ? end.minY : start.minY + (end.minY - start.minY) * sizeT
         return CGRect(x: maxX - width, y: minY, width: width, height: height)
     }
 }

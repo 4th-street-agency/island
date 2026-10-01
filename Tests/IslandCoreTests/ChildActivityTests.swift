@@ -159,22 +159,23 @@ import Testing
     let floating = IslandMetrics(menuBarHeight: 30)
     let notched = IslandMetrics(menuBarHeight: 38, notch: CGSize(width: 185, height: 32))
 
-    @Test func floatingChildIsACapsuleHeightCircleSixPointsRightOfTheIsland() throws {
+    @Test func floatingChildIsAnEightyFivePercentCircleCenteredOnTheIsland() throws {
         let island = floating.frameInCanvas(for: .compact)
         let child = try #require(floating.childFrameInCanvas(for: .compact))
-        #expect(child.width == 24.5)
-        #expect(child.height == 24.5)
+        #expect(abs(child.width - 24.5 * 0.85) < 0.001)
+        #expect(child.height == child.width)
         #expect(child.minX == island.maxX + 6)
-        #expect(child.minY == island.minY)
-        #expect(child.minY == 2.5)
+        #expect(abs(child.midY - island.midY) < 0.001)
     }
 
-    @Test func notchChildSitsFlushWithTheTopRightOfTheIsland() throws {
+    @Test func notchChildLeavesAGapBelowTheTopOfTheScreen() throws {
         let island = notched.frameInCanvas(for: .compact)
         let child = try #require(notched.childFrameInCanvas(for: .compact))
-        #expect(child.size == CGSize(width: 32, height: 32))
+        #expect(abs(child.width - 32 * 0.85) < 0.001)
+        #expect(child.height == child.width)
         #expect(child.minX == island.maxX + 6)
-        #expect(child.minY == 0)
+        #expect(abs(child.minY - 32 * 0.075) < 0.001)
+        #expect(abs(child.midY - island.midY) < 0.001)
         // It never reaches into the notch band or the island's flared shoulder.
         let flareTip = island.maxX + notched.corners(for: .compact).topFlare
         #expect(child.minX >= flareTip)
@@ -259,8 +260,8 @@ import Testing
         let mid = floating.childFrame(for: .compact, split: 0.5)
         #expect(abs(mid.minX - (start.minX + end.minX) / 2) < 0.001)
         #expect(abs(mid.maxX - (start.maxX + end.maxX) / 2) < 0.001)
-        #expect(mid.minY == start.minY)
-        #expect(mid.height == 24.5)
+        #expect(abs(mid.minY - (start.minY + end.minY) / 2) < 0.001)
+        #expect(abs(mid.height - (start.height + end.height) / 2) < 0.001)
         // Halfway the bubble still overlaps the island's right end, so the two read as one shape stretching.
         #expect(mid.minX < start.maxX)
         #expect(mid.maxX > start.maxX)
@@ -270,6 +271,7 @@ import Testing
         let end = floating.childFrameInCanvas(for: .compact)!
         let over = floating.childFrame(for: .compact, split: 1.15)
         #expect(over.size == end.size)
+        #expect(over.minY == end.minY)
         #expect(over.minX > end.minX)
         let under = floating.childFrame(for: .compact, split: -0.1)
         #expect(under.width <= floating.frameInCanvas(for: .compact).width)
