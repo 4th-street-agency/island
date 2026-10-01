@@ -87,10 +87,16 @@ public enum EventPicker {
         upcoming(items, now: now, horizon: horizon).filter { $0.start > now }
     }
 
-    /// The Calendar tab's rows: meetings in progress first (so they can still be joined), then the ones to come,
-    /// soonest first, at most `limit`. Up next uses `next` instead and skips the meeting in progress.
+    /// The Calendar tab's rows: meetings in progress first (so they can still be joined), the ones with a meeting
+    /// link before those without (Isaac 2026-10-01), then by start time; then the ones to come, soonest first, at
+    /// most `limit`. Up next uses `next` instead and skips the meeting in progress.
     public static func calendarTab(_ items: [CalendarItem], now: Date, limit: Int) -> [CalendarItem] {
-        Array(upcoming(items, now: now).prefix(limit))
+        let rows = upcoming(items, now: now)
+        // `upcoming` is in start order, and a stable partition keeps that order inside each group.
+        let inProgress = rows.filter { $0.start <= now }
+        let joinable = inProgress.filter { $0.meetingLink != nil }
+        let other = inProgress.filter { $0.meetingLink == nil }
+        return Array((joinable + other + rows.filter { $0.start > now }).prefix(limit))
     }
 
     /// How much of a meeting in progress has passed, 0 to 1; nil before it starts or once it has ended.

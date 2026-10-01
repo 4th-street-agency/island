@@ -5,9 +5,11 @@ import Testing
 @Suite struct MeetingTests {
     let now = Date(timeIntervalSince1970: 1_790_000_000)
 
-    func item(_ id: String, start: TimeInterval, length: TimeInterval = 1800, allDay: Bool = false) -> CalendarItem {
-        CalendarItem(id: id, title: id, start: now + start, end: now + start + length, isAllDay: allDay,
-                     colorHex: nil, meetingLink: nil, location: nil)
+    func item(_ id: String, start: TimeInterval, length: TimeInterval = 1800, allDay: Bool = false,
+              joinable: Bool = false) -> CalendarItem {
+        CalendarItem(id: id, title: id, start: now + start, end: now + start + length, isAllDay: allDay, colorHex: nil,
+                     meetingLink: joinable ? MeetingLink(url: URL(string: "https://zoom.us/j/\(id)")!, provider: .zoom) : nil,
+                     location: nil)
     }
 
     @Test func findsZoomInsideHTMLNotes() throws {
@@ -55,6 +57,16 @@ import Testing
     @Test func twoMeetingsInProgressBothStayEarliestFirst() {
         let items = [item("b", start: -120), item("a", start: -900), item("c", start: 900)]
         #expect(EventPicker.calendarTab(items, now: now, limit: 3).map(\.id) == ["a", "b", "c"])
+    }
+
+    /// Isaac 2026-10-01: among meetings in progress, the ones that can be joined come first, then by start time.
+    /// Meetings still to come keep start time order, link or not.
+    @Test func joinableMeetingsInProgressComeFirst() {
+        let items = [item("early", start: -1500), item("zoom", start: -300, joinable: true),
+                     item("meet", start: -900, joinable: true), item("next", start: 600),
+                     item("nextZoom", start: 1200, joinable: true)]
+        #expect(EventPicker.calendarTab(items, now: now, limit: 5).map(\.id) == ["meet", "zoom", "early", "next", "nextZoom"])
+        #expect(EventPicker.calendarTab(items, now: now, limit: 2).map(\.id) == ["meet", "zoom"])
     }
 
     @Test func aMeetingLeavesTheTabWhenItEnds() {
