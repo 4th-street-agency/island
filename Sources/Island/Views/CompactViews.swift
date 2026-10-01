@@ -77,6 +77,8 @@ struct ProgressRing: View {
 
 /// A connected accessory: its visual on the left, one battery ring on the right that fills in on appear.
 struct AccessoryCompactView: View {
+    /// Isaac 2026-10-01: the art fits inside the capsule with a 15% inset, not edge to edge.
+    static let artInset: CGFloat = 0.15
     let activity: LiveActivity
     let height: CGFloat
     /// Settings previews hold the spin still while their page is not on screen.
@@ -86,9 +88,11 @@ struct AccessoryCompactView: View {
     var body: some View {
         NotchEars(spacing: 6, minGap: 4, leading: 5, trailing: 9) {
             if let video = activity.videoName {
-                // Like iOS: the art fills the capsule's height edge to edge at the leading end, on the island's black
-                // with no tile (banners keep their alpha; renders are cropped to the device).
-                AccessoryVideoView(name: video, fallbackSymbol: activity.symbol ?? "headphones", height: height, paused: paused)
+                // Like iOS: the art sits at the leading end on the island's black with no tile, inset 15% from the
+                // capsule's top, bottom and leading edge (banners keep their alpha; renders are cropped to the device).
+                AccessoryVideoView(name: video, fallbackSymbol: activity.symbol ?? "headphones",
+                                   height: height * (1 - 2 * Self.artInset), paused: paused)
+                    .padding(.leading, height * Self.artInset)
             } else {
                 Image(systemName: activity.symbol ?? "headphones")
                     .font(.system(size: height * 0.5, weight: .semibold))
