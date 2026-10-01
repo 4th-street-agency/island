@@ -21,8 +21,8 @@ struct NotchEars<Left: View, Right: View>: View {
     /// Padding at the island's outer edges, in both styles unless a notch-style value is given.
     var leading: CGFloat = 0
     var trailing: CGFloat = 0
-    /// Notch style only: a tighter outer edge where an ear is short (a compact ear is 44 pt), so a value such as
-    /// "24:59" still fits beside the notch.
+    /// Notch style only: a tighter outer edge for the right ear, where the bottom corner leaves room for it, so a
+    /// value such as "Break in 12" fits whole in a compact ear (80 pt).
     var notchTrailing: CGFloat? = nil
     @ViewBuilder var left: Left
     @ViewBuilder var right: Right

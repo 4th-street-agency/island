@@ -44,23 +44,28 @@ public struct IslandMetrics: Equatable, Sendable {
 
     public var capsuleHeight: CGFloat {
         if let notch { return notch.height }
-        return max(20, menuBarHeight - 5.5)
+        return floatingCapsuleHeight
     }
+
+    /// The capsule height a floating island would have on this menu bar. Tall shapes size their content area from
+    /// it in both styles, so a notch only adds the band above the content, never a bigger peek or drop zone.
+    private var floatingCapsuleHeight: CGFloat { max(20, menuBarHeight - 5.5) }
 
     public func size(for kind: IslandShapeKind) -> CGSize {
         let height = capsuleHeight
         let notchWidth = notch?.width ?? 0
-        // Tall shapes grow down by the notch height in notch style, so their content area below the notch
-        // keeps the size it has without one.
+        // Tall shapes are the floating shape's height plus, in notch style, the notch height above their content.
         let inset = contentTopInset(for: kind)
         switch kind {
         case .idle: return CGSize(width: max(84, notchWidth), height: height)
-        case .compact: return CGSize(width: max(136, notchWidth + 88), height: height)
-        // 100 pt ears either side of the notch: the symbol and title (or level bar) on the left, the value on the right.
+        // Ears either side of the notch: 80 pt for compact, so a value such as "Break in 12" fits whole, and 100 pt
+        // for compactWide (symbol and title or level bar on the left, the value on the right).
+        case .compact: return CGSize(width: isNotchStyle ? notchWidth + 160 : 136, height: height)
         case .compactWide: return CGSize(width: isNotchStyle ? notchWidth + 200 : 220, height: height)
-        case .peek: return CGSize(width: max(240, notchWidth + 120), height: (height * 1.8).rounded() + inset)
+        case .peek: return CGSize(width: max(240, notchWidth + 120), height: (floatingCapsuleHeight * 1.8).rounded() + inset)
         case .expanded: return CGSize(width: 580, height: 204 + inset)
-        case .dropZone: return CGSize(width: max(360, notchWidth + 176), height: (height * 3.6).rounded() + inset)
+        case .dropZone:
+            return CGSize(width: max(360, notchWidth + 176), height: (floatingCapsuleHeight * 3.6).rounded() + inset)
         }
     }
 

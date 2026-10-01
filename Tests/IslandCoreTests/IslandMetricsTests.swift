@@ -40,7 +40,7 @@ import Testing
         #expect(macBook.topInset == 0)
         #expect(macBook.isNotchStyle)
         #expect(macBook.size(for: .idle) == CGSize(width: 185, height: 32))
-        #expect(macBook.size(for: .compact).width == 273)
+        #expect(macBook.size(for: .compact).width == 345)
     }
 
     @Test func notchedCornersFlareInsteadOfRounding() {
@@ -88,12 +88,12 @@ import Testing
 
     @Test func notchBandIsTheCenteredNotchInIslandCoordinates() {
         #expect(macBook.notchBand(for: .idle) == CGRect(x: 0, y: 0, width: 185, height: 32))
-        #expect(macBook.notchBand(for: .compact) == CGRect(x: 44, y: 0, width: 185, height: 32))
+        #expect(macBook.notchBand(for: .compact) == CGRect(x: 80, y: 0, width: 185, height: 32))
         #expect(macBook.notchBand(for: .compactWide) == CGRect(x: 100, y: 0, width: 185, height: 32))
         #expect(macBook.notchBand(for: .peek) == CGRect(x: 60, y: 0, width: 185, height: 32))
         #expect(macBook.notchBand(for: .expanded) == CGRect(x: 197.5, y: 0, width: 185, height: 32))
         #expect(macBook.notchBand(for: .dropZone) == CGRect(x: 88, y: 0, width: 185, height: 32))
-        #expect(realNotch.notchBand(for: .compact) == CGRect(x: 44, y: 0, width: 185, height: 33.5))
+        #expect(realNotch.notchBand(for: .compact) == CGRect(x: 80, y: 0, width: 185, height: 33.5))
     }
 
     @Test func floatingIslandHasNoNotchBand() {
@@ -126,16 +126,23 @@ import Testing
         }
     }
 
-    @Test func tallNotchShapesGrowByTheNotchHeight() {
-        #expect(macBook.size(for: .peek) == CGSize(width: 305, height: 58 + 32))
-        #expect(macBook.size(for: .expanded) == CGSize(width: 580, height: 204 + 32))
-        #expect(macBook.size(for: .dropZone) == CGSize(width: 361, height: 115 + 32))
+    /// Fix round 1 ruling: below the notch, a tall shape's content area is exactly the floating shape's height for
+    /// the same menu bar (peek round(capsule x 1.8), drop zone round(capsule x 3.6), expanded 204).
+    @Test func tallNotchShapesAreTheFloatingSizePlusTheNotch() {
+        let onThirty = IslandMetrics(menuBarHeight: 30, notch: CGSize(width: 185, height: 32))
+        #expect(onThirty.size(for: .peek) == CGSize(width: 305, height: 44 + 32))
+        #expect(onThirty.size(for: .expanded) == CGSize(width: 580, height: 204 + 32))
+        #expect(onThirty.size(for: .dropZone) == CGSize(width: 361, height: 88 + 32))
+        // This Mac: 34 pt menu bar, so the floating capsule would be 28.5 (peek 51, drop zone 103).
+        #expect(realNotch.size(for: .peek) == CGSize(width: 305, height: 51 + 33.5))
         #expect(realNotch.size(for: .expanded) == CGSize(width: 580, height: 204 + 33.5))
+        #expect(realNotch.size(for: .dropZone) == CGSize(width: 361, height: 103 + 33.5))
     }
 
     @Test func notchCapsulesHaveEarsBesideTheNotch() {
         #expect(macBook.size(for: .idle) == CGSize(width: 185, height: 32))
-        #expect(macBook.size(for: .compact) == CGSize(width: 185 + 88, height: 32))
+        // 80 pt ears for compact, so "Break in 12" or "Needs you" fits beside the notch; 100 pt for compactWide.
+        #expect(macBook.size(for: .compact) == CGSize(width: 185 + 160, height: 32))
         #expect(macBook.size(for: .compactWide) == CGSize(width: 185 + 200, height: 32))
     }
 
