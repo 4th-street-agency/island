@@ -18,11 +18,15 @@ struct IslandStage<Content: View>: View {
     /// (a notch-style island is the notch plus both ears, far wider than the floating capsule).
     var scale: CGFloat = 1
     var fits: IslandShapeKind = .compactWide
+    /// Points of menu bar kept clear at each end of `fits`, so a narrow stage still shows the menu bar's items (the
+    /// clock) beside the island, at the island's real size relative to them, as on screen.
+    var menuRoom: CGFloat = 0
     @ViewBuilder var content: Content
 
     var body: some View {
         GeometryReader { proxy in
-            let scale = min(scale, 0.86 * proxy.size.width / metrics.size(for: fits).width)
+            let widest = metrics.size(for: fits).width
+            let scale = min(scale, 0.86 * proxy.size.width / widest, proxy.size.width / (widest + 2 * menuRoom))
             IslandStageCanvas(metrics: metrics, kind: kind, outline: outline, glass: glass, glow: glow,
                               width: proxy.size.width / scale, height: height, content: content)
                 .scaleEffect(scale, anchor: .topLeading)
@@ -311,8 +315,9 @@ struct BreaksSettingsPreview: View {
                 screen
                     .frame(width: 256, height: 160)
                 VStack(alignment: .leading, spacing: 8) {
+                    // Half a card wide: a notch-style capsule would otherwise cover the menu bar's app name and clock.
                     IslandStage(metrics: metrics, kind: capsule == nil ? .idle : .compact, height: 60, scale: 1.2,
-                                fits: .compact) {
+                                fits: .compact, menuRoom: 90) {
                         if let capsule { GenericCompactView(activity: capsule, height: metrics.capsuleHeight) }
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
