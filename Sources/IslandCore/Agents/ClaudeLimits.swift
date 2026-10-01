@@ -63,7 +63,7 @@ public enum ClaudeStatusLine {
 }
 
 /// Adds or removes Island's `statusLine` entry in `~/.claude/settings.json`.
-/// A status line Isaac configured himself is never replaced or removed.
+/// A status line the user configured themselves is never replaced or removed.
 public enum ClaudeStatusLineInstaller {
     public enum State: Equatable, Sendable {
         case notInstalled

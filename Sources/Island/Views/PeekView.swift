@@ -1,7 +1,7 @@
 import SwiftUI
 import IslandCore
 
-/// A notification for a moment, as a one-line extended pill at capsule height (Isaac 2026-10-01: drop-downs reached
+/// A notification for a moment, as a one-line extended pill at capsule height (2026-10-01: drop-downs reached
 /// too far down). Floating: tinted symbol, title, then the subtitle in 60% white, the subtitle truncating before the
 /// title. Notch style: symbol and title in the left ear, subtitle in the right ear (`NotchEars`).
 struct PeekView: View {

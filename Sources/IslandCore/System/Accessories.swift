@@ -116,7 +116,7 @@ public struct AccessoryAnnouncement: Equatable, Sendable {
     }
 
     /// The level that runs out first: the lower bud for earbuds, the main battery otherwise. The case alone
-    /// does not count, because it is not what is in Isaac's ears.
+    /// does not count, because it is not what is in the user's ears.
     public static func ringLevel(_ device: AccessoryBattery) -> Int? {
         let buds = [device.left, device.right].compactMap { $0 }
         return buds.min() ?? device.main
@@ -142,7 +142,7 @@ public struct AccessoryAnnouncement: Equatable, Sendable {
     }
 }
 
-/// Which spinning video (bundled under Resources/AccessoryVideos on Isaac's Mac) shows a connected accessory.
+/// Which spinning video (bundled under Resources/AccessoryVideos on the developer's Mac only) shows a connected accessory.
 public enum AccessoryVideo {
     /// Apple product IDs for AirPods, from system_profiler's device_productID.
     static let byProductID: [String: String] = [

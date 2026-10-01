@@ -11,6 +11,8 @@ final class ScreenshotFeature: IslandFeature {
     /// True while the folder is being opened off main (possibly behind a permission prompt), so repeated
     /// `syncWithPrefs` calls do not start another attempt.
     private var opening = false
+    /// Whether the screenshot folder opened last time it was tried (nil before the first try), for the tour.
+    private(set) var folderAccess: Bool?
 
     init(hub: ActivityHub, tray: TrayFeature) {
         self.hub = hub
@@ -19,9 +21,9 @@ final class ScreenshotFeature: IslandFeature {
 
     func syncWithPrefs() {
         let enabled = Prefs.bool(.screenshotsToTray)
-        if enabled, watcher == nil, !opening {
-            let value = UserDefaults(suiteName: "com.apple.screencapture")?.string(forKey: "location")
-            let folder = ScreenshotFiles.directory(fromDefaultsValue: value, home: FileManager.default.homeDirectoryForCurrentUser)
+        // Held on a fresh install until the tour's Grant button: opening the folder is what asks macOS.
+        if enabled, watcher == nil, !opening, !PermissionGate.holds(.files) {
+            let folder = Self.folder()
             opening = true
             DirectoryWatcher.open(url: folder, onChange: { [weak self] in
                 MainActor.assumeIsolated { self?.scan() }
@@ -29,6 +31,7 @@ final class ScreenshotFeature: IslandFeature {
                 MainActor.assumeIsolated {
                     guard let self else { return }
                     self.opening = false
+                    self.folderAccess = watcher != nil
                     // Turned off while the folder was opening: let the watcher go.
                     guard Prefs.bool(.screenshotsToTray) else { return }
                     self.directory = folder
@@ -39,6 +42,20 @@ final class ScreenshotFeature: IslandFeature {
         } else if !enabled {
             watcher = nil
         }
+    }
+
+    /// The tour's Grant button: opens the folder the same way, off main, even with screenshots turned off.
+    func askForAccess() {
+        PermissionGate.release(.files)
+        guard !Prefs.bool(.screenshotsToTray), !opening else { return }
+        DirectoryWatcher.open(url: Self.folder(), onChange: {}, completion: { [weak self] watcher, _ in
+            MainActor.assumeIsolated { self?.folderAccess = watcher != nil }
+        })
+    }
+
+    private static func folder() -> URL {
+        let value = UserDefaults(suiteName: "com.apple.screencapture")?.string(forKey: "location")
+        return ScreenshotFiles.directory(fromDefaultsValue: value, home: FileManager.default.homeDirectoryForCurrentUser)
     }
 
     private func scan() {

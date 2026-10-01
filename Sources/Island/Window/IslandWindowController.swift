@@ -69,7 +69,7 @@ final class IslandWindowController {
     }
 
     /// Escape (keyCode 53) can only reach the panel while it is key. A non-activating panel becomes key without
-    /// activating Island, so the app Isaac was in stays frontmost. Ordering the panel out and straight back in
+    /// activating Island, so the app the user was in stays frontmost. Ordering the panel out and straight back in
     /// is the reliable way for a non-activating panel to give keyboard focus back to that app on collapse.
     private func expandedChanged(_ expanded: Bool, explicit: Bool) {
         // A click on the child opens the panel under a pointer that has not moved: it is over the panel now.

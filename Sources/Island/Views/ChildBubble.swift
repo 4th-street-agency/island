@@ -59,7 +59,7 @@ private struct SplitPlacement: ViewModifier, Animatable {
 
 /// What the circle holds: the activity's symbol (or the artwork for Now Playing) and, when it has progress, a thin
 /// ring around it (break: focus toward the next break, timer: time elapsed, download: received). The break live
-/// activity is the one with text instead of a symbol (Isaac 2026-10-01): its time left, "12" with a small "m" (or
+/// activity is the one with text instead of a symbol (2026-10-01): its time left, "12" with a small "m" (or
 /// "45" with a small "s" in the last minute), white, amber in the last minute.
 struct ChildGlyph: View {
     let activity: LiveActivity

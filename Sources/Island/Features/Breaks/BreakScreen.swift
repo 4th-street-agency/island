@@ -91,7 +91,7 @@ final class BreakWindowController {
         // Clicks go through at once, rather than being eaten for the length of the fade.
         for window in windows { window.ignoresMouseEvents = true }
         // Hand the keyboard back at once, but only if Island still has it: a call or a Cmd-Tab mid-break moved it
-        // somewhere Isaac chose, and that stays.
+        // somewhere the user chose, and that stays.
         if NSApp.isActive, windows.contains(where: \.isKeyWindow) {
             if let previousApp, !previousApp.isTerminated {
                 previousApp.activate()

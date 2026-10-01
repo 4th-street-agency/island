@@ -9,7 +9,7 @@ struct CalendarPage: View {
         case .unknown:
             EmptyPanelState(symbol: "calendar", title: "See your next meeting",
                             detail: "Island reads your calendar and never changes it.",
-                            action: ("Allow calendar access", { calendar.requestAccess() }))
+                            action: ("Allow calendar access", { calendar.askForAccess() }))
         case .denied:
             EmptyPanelState(symbol: "calendar.badge.exclamationmark", title: "Calendar access is off",
                             detail: "Turn it on in System Settings, Privacy and Security, Calendars.",

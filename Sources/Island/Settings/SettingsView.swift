@@ -2,17 +2,28 @@ import SwiftUI
 import UniformTypeIdentifiers
 import IslandCore
 
+enum SettingsTab: String {
+    case general, island, activities, breaks, files, system
+}
+
+/// Which Settings tab shows, so other windows (the tour's "Change" link) can open a specific one.
+final class SettingsSelection: ObservableObject {
+    @Published var tab: SettingsTab = .general
+}
+
 struct SettingsView: View {
     @ObservedObject var model: AppModel
+    @ObservedObject var selection: SettingsSelection
 
     var body: some View {
-        TabView {
-            GeneralPane().tabItem { Label("General", systemImage: "gearshape") }
-            IslandPane().tabItem { Label("Island", systemImage: "capsule") }
+        TabView(selection: $selection.tab) {
+            GeneralPane().tabItem { Label("General", systemImage: "gearshape") }.tag(SettingsTab.general)
+            IslandPane().tabItem { Label("Island", systemImage: "capsule") }.tag(SettingsTab.island)
             ActivitiesPane(agents: model.agents, calendars: model.calendar).tabItem { Label("Activities", systemImage: "sparkles") }
-            BreaksPane().tabItem { Label("Breaks", systemImage: IslandSymbols.screenBreak) }
-            FilesPane().tabItem { Label("Files", systemImage: "tray.full") }
-            SystemPane().tabItem { Label("System", systemImage: "speaker.wave.2") }
+                .tag(SettingsTab.activities)
+            BreaksPane().tabItem { Label("Breaks", systemImage: IslandSymbols.screenBreak) }.tag(SettingsTab.breaks)
+            FilesPane().tabItem { Label("Files", systemImage: "tray.full") }.tag(SettingsTab.files)
+            SystemPane().tabItem { Label("System", systemImage: "speaker.wave.2") }.tag(SettingsTab.system)
         }
         .frame(width: 580, height: 480)
     }
@@ -59,6 +70,9 @@ struct GeneralPane: View {
                 Text("Without the icon, open Settings from the gear in the island, or by opening Island again from Spotlight or Applications.")
                     .font(.caption).foregroundStyle(.secondary)
                 HStack {
+                    Button("Show the welcome tour again") {
+                        NotificationCenter.default.post(name: .islandShowOnboarding, object: nil)
+                    }
                     Spacer()
                     Button("Quit Island") { NSApp.terminate(nil) }
                 }
@@ -121,6 +135,8 @@ struct ActivitiesPane: View {
             }
             Section("Calendar") {
                 Toggle("Count down to meetings", isOn: $calendar)
+                    // Turning a feature on here is a click for its permission too, if the tour held it.
+                    .onChange(of: calendar) { _, on in if on { PermissionGate.release(.calendar) } }
                 Stepper("Start \(lead) minutes before", value: $lead, in: 1...30)
             }
             if calendars.access == .granted, !calendars.calendarGroups.isEmpty {
@@ -292,7 +308,9 @@ struct FilesPane: View {
             Section("Tray") {
                 Toggle("Offer the tray while dragging", isOn: $dropWhileDragging)
                 Toggle("New screenshots land in the tray", isOn: $screenshots)
+                    .onChange(of: screenshots) { _, on in if on { PermissionGate.release(.files) } }
                 Toggle("Show download progress", isOn: $downloads)
+                    .onChange(of: downloads) { _, on in if on { PermissionGate.release(.files) } }
             }
             Section("Clipboard history") {
                 Toggle("Keep what I copy", isOn: $clipboard)
@@ -380,13 +398,17 @@ struct SystemPane: View {
                 Toggle("Plugging in, unplugging and low battery", isOn: $power)
                 Stepper("Low battery at \(threshold)%", value: $threshold, in: 5...50, step: 5)
                 Toggle("Headphones and accessories when they connect", isOn: $accessories)
-                // macOS does not report an AirPods Max's colour, so the spinning render follows this choice.
-                Picker("AirPods Max colour", selection: $maxColor) {
-                    ForEach(AccessoryVideo.maxColors, id: \.self) { color in
-                        Text(color.replacingOccurrences(of: "-", with: " ").capitalized).tag(color)
+                    .onChange(of: accessories) { _, on in if on { PermissionGate.release(.bluetooth) } }
+                // macOS does not report an AirPods Max's colour, so the spinning render follows this choice. Builds
+                // without the renders (shared ones) show the symbol instead, so there is nothing to choose.
+                if AccessoryVideoFrames.available("airpods-max-midnight") != nil {
+                    Picker("AirPods Max colour", selection: $maxColor) {
+                        ForEach(AccessoryVideo.maxColors, id: \.self) { color in
+                            Text(color.replacingOccurrences(of: "-", with: " ").capitalized).tag(color)
+                        }
                     }
+                    .disabled(!accessories)
                 }
-                .disabled(!accessories)
             }
         }
         .formStyle(.grouped)

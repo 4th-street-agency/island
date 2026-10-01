@@ -12,6 +12,8 @@ final class DownloadsFeature: ObservableObject, IslandFeature {
     private var startedAt = Date()
     /// True while the folder is being opened off main (possibly behind a permission prompt).
     private var opening = false
+    /// Whether the Downloads folder opened last time it was tried (nil before the first try), for the tour.
+    private(set) var folderAccess: Bool?
 
     init(hub: ActivityHub) {
         self.hub = hub
@@ -23,7 +25,8 @@ final class DownloadsFeature: ObservableObject, IslandFeature {
 
     func syncWithPrefs() {
         let enabled = Prefs.bool(.downloadsEnabled)
-        if enabled, watcher == nil, !opening {
+        // Held on a fresh install until the tour's Grant button: opening the folder is what asks macOS.
+        if enabled, watcher == nil, !opening, !PermissionGate.holds(.files) {
             opening = true
             DirectoryWatcher.open(url: directory, onChange: { [weak self] in
                 MainActor.assumeIsolated { self?.poll(Date()) }
@@ -31,6 +34,7 @@ final class DownloadsFeature: ObservableObject, IslandFeature {
                 MainActor.assumeIsolated {
                     guard let self else { return }
                     self.opening = false
+                    self.folderAccess = watcher != nil
                     // Turned off while the folder was opening: let the watcher go.
                     guard Prefs.bool(.downloadsEnabled), let watcher else { return }
                     self.watcher = watcher
@@ -42,6 +46,15 @@ final class DownloadsFeature: ObservableObject, IslandFeature {
             active = []
             hub.send(.remove(id: "download"))
         }
+    }
+
+    /// The tour's Grant button: opens the folder the same way, off main, even with downloads turned off.
+    func askForAccess() {
+        PermissionGate.release(.files)
+        guard !Prefs.bool(.downloadsEnabled), !opening else { return }
+        DirectoryWatcher.open(url: directory, onChange: {}, completion: { [weak self] watcher, _ in
+            MainActor.assumeIsolated { self?.folderAccess = watcher != nil }
+        })
     }
 
     private func poll(_ now: Date) {

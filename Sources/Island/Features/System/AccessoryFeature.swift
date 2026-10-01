@@ -31,6 +31,8 @@ final class AccessoryFeature: NSObject, IslandFeature, CBCentralManagerDelegate 
         case .allowedAlways:
             registerForConnectNotifications()
         case .notDetermined:
+            // Held on a fresh install until the tour's Grant button.
+            guard !PermissionGate.holds(.bluetooth) else { return }
             // Calling IOBluetoothDevice.register(forConnectNotifications:) while access is undetermined
             // shows a synchronous system alert that blocks the main thread until answered. Asking through
             // CBCentralManager instead is asynchronous: it never blocks, and the answer arrives in the
@@ -44,11 +46,20 @@ final class AccessoryFeature: NSObject, IslandFeature, CBCentralManagerDelegate 
         }
     }
 
+    /// The tour's Grant button: asks macOS now (through the same non-blocking CBCentralManager), even with
+    /// accessories turned off.
+    func askForAccess() {
+        PermissionGate.release(.bluetooth)
+        guard CBManager.authorization == .notDetermined, pendingAuthorization == nil else { return }
+        pendingAuthorization = CBCentralManager(delegate: self, queue: nil,
+                                                options: [CBCentralManagerOptionShowPowerAlertKey: false])
+    }
+
     nonisolated func centralManagerDidUpdateState(_ central: CBCentralManager) {
         MainActor.assumeIsolated {
-            guard pendingAuthorization != nil else { return }
-            guard Prefs.bool(.accessoriesEnabled), CBManager.authorization == .allowedAlways else { return }
+            guard pendingAuthorization != nil, CBManager.authorization != .notDetermined else { return }
             pendingAuthorization = nil
+            guard Prefs.bool(.accessoriesEnabled), CBManager.authorization == .allowedAlways, notification == nil else { return }
             registerForConnectNotifications()
         }
     }

@@ -111,7 +111,7 @@ final class AppModel: ObservableObject {
 
     var usesGlass: Bool { shapeKind == .expanded && Prefs.bool(.glassPanel) }
     var showsOutline: Bool { Prefs.bool(.contrastOutline) }
-    /// Pink glow while an agent is waiting on Isaac.
+    /// Pink glow while an agent is waiting on the user.
     var glowHex: String? { primary?.kind == .agentWaiting && shapeKind != .expanded ? "#FF5FA2" : nil }
 
     /// Hiding closes an open panel and resets hover, so nothing is left open under an invisible island.

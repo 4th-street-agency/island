@@ -15,6 +15,12 @@ if CommandLine.arguments.contains("--statusline") {
     exit(0)
 }
 
+if let index = CommandLine.arguments.firstIndex(of: "--render-onboarding") {
+    let folder = CommandLine.arguments.indices.contains(index + 1) ? CommandLine.arguments[index + 1] : "build/snaps/onboarding"
+    MainActor.assumeIsolated { OnboardingSnapshots.render(to: URL(fileURLWithPath: folder)) }
+    exit(0)
+}
+
 // Writing to a pipe whose reader died must not kill the app (the media bridge relies on this).
 signal(SIGPIPE, SIG_IGN)
 

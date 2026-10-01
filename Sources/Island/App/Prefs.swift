@@ -1,7 +1,7 @@
 import Foundation
 import IslandCore
 
-enum PrefKey: String {
+enum PrefKey: String, CaseIterable {
     case expandOnHover = "island.expandOnHover"
     case hoverDelay = "island.hoverDelay"
     case display = "island.display"
@@ -74,6 +74,10 @@ enum PrefKey: String {
     case breaksStateLastTaken = "breaks.state.lastTaken"
     case breaksStateMisses = "breaks.state.misses"
     case breaksStateSavedAt = "breaks.state.savedAt"
+    // The first-run tour: finished (never written before the first launch with the tour), and the permissions a
+    // feature must not ask for on its own until their Grant button is clicked (`PermissionHold`).
+    case onboardingCompleted = "onboarding.completed"
+    case heldPermissions = "onboarding.heldPermissions"
 }
 
 enum Prefs {
@@ -105,4 +109,41 @@ enum Prefs {
     static func int(_ key: PrefKey) -> Int { UserDefaults.standard.integer(forKey: key.rawValue) }
     static func string(_ key: PrefKey) -> String { UserDefaults.standard.string(forKey: key.rawValue) ?? "" }
     static func set(_ value: Any?, _ key: PrefKey) { UserDefaults.standard.set(value, forKey: key.rawValue) }
+
+    /// Decides at launch whether the tour shows, before any feature starts: an upgrade is marked done, and a fresh
+    /// install holds the permissions its features would otherwise ask for at once. True when the tour should show.
+    static func prepareOnboarding() -> Bool {
+        let defaults = UserDefaults.standard
+        let stored = Set(defaults.persistentDomain(forName: Bundle.main.bundleIdentifier ?? "com.4thstreet.island")?.keys
+            .map { $0 } ?? [])
+        let tour: Set<String> = [PrefKey.onboardingCompleted.rawValue, PrefKey.heldPermissions.rawValue]
+        let island = Set(PrefKey.allCases.map(\.rawValue)).subtracting(tour)
+        let completed = defaults.object(forKey: PrefKey.onboardingCompleted.rawValue) as? Bool
+        switch OnboardingLaunch.decide(completed: completed, storedKeys: stored, islandKeys: island) {
+        case .firstRun:
+            set(false, .onboardingCompleted)
+            set(PermissionHold.encode(PermissionHold.firstRun), .heldPermissions)
+            return true
+        case .resume:
+            return true
+        case .markDone:
+            set(true, .onboardingCompleted)
+            return false
+        case .none:
+            return false
+        }
+    }
+}
+
+/// Whether a feature may ask macOS for a permission on its own (`PermissionHold`).
+enum PermissionGate {
+    static func holds(_ permission: OnboardingPermission) -> Bool {
+        PermissionHold.decode(Prefs.string(.heldPermissions)).contains(permission)
+    }
+
+    /// The Grant button: from now on the feature asks like any other time it starts.
+    static func release(_ permission: OnboardingPermission) {
+        guard holds(permission) else { return }
+        Prefs.set(PermissionHold.releasing(permission, from: Prefs.string(.heldPermissions)), .heldPermissions)
+    }
 }

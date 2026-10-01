@@ -141,7 +141,7 @@ public struct AgentSessionStore: Sendable {
     }
 
     /// Claude Code also sends `Notification` when a finished turn has sat idle for a minute (`idle_prompt`)
-    /// and after signing in (`auth_success`); neither needs Isaac. Only permission prompts and questions
+    /// and after signing in (`auth_success`); neither needs the user. Only permission prompts and questions
     /// (`elicitation_dialog`) wait on him. Older versions send no type, so the idle message is matched too.
     /// Nil means the line changes nothing.
     static func state(forNotification line: AgentHookLine) -> AgentSession.State? {
@@ -199,7 +199,7 @@ public struct AgentSessionStore: Sendable {
     }
 
     /// A cursor session whose `before...Execution` has had no matching `after...` for `seconds`
-    /// probably needs Isaac; a later `cursor.ran` line clears it back to working (see `applyCursor`).
+    /// probably needs the user; a later `cursor.ran` line clears it back to working (see `applyCursor`).
     public mutating func promotePendingCursor(now: Date, after seconds: TimeInterval = 4) {
         for id in sessions.keys {
             guard let session = sessions[id], session.source == .cursor,
@@ -224,7 +224,7 @@ public struct AgentSessionStore: Sendable {
         }
     }
 
-    /// Drops every session from `source`, file-backed or not, when Isaac turns that source off.
+    /// Drops every session from `source`, file-backed or not, when that source is turned off.
     public mutating func removeSessions(from source: AgentSession.Source) {
         sessions = sessions.filter { $0.value.source != source }
     }

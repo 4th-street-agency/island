@@ -1,6 +1,6 @@
 import CoreGraphics
 
-/// Rounded things inside the island nest concentrically in the corner they face (Isaac 2026-10-01): their corner
+/// Rounded things inside the island nest concentrically in the corner they face (2026-10-01): their corner
 /// radius is the island's corner radius less their inset from that edge, so both curves share a center.
 extension IslandMetrics {
     /// The concentric radius for an element `inset` in from an island corner of radius `outer`, clamped to what the

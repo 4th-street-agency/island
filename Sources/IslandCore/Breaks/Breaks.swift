@@ -16,7 +16,7 @@ public enum BreakPauseReason: Equatable, Sendable {
     case manual(until: Date)
 }
 
-/// Every length is in seconds. The defaults are Isaac's LookAway setup (spec 5.1).
+/// Every length is in seconds. The defaults follow a LookAway setup (spec 5.1).
 public struct BreakSettings: Equatable, Sendable {
     public var interval: TimeInterval
     public var shortDuration: TimeInterval
@@ -117,7 +117,7 @@ public enum BreakEvent: Equatable, Sendable {
 public enum BreakPhase: Equatable, Sendable {
     case focusing
     case countdown(until: Date)
-    /// The break is due but Isaac is typing or dragging.
+    /// The break is due but the user is typing or dragging.
     case waitingForTyping(since: Date)
     case onBreak(kind: BreakKind, endsAt: Date)
     case paused(BreakPauseReason)
@@ -126,7 +126,7 @@ public enum BreakPhase: Equatable, Sendable {
 /// The screen break clock. Pure: the app calls `tick(now:input:)` once a second with what it sensed and acts on
 /// the events returned; the actions (start, postpone, skip, pause) return events the same way.
 ///
-/// Focus counts one second per tick while Isaac is using the Mac. The break is due at `interval` of focus (later
+/// Focus counts one second per tick while the user is using the Mac. The break is due at `interval` of focus (later
 /// when postponed); a countdown runs for `countdownLead` before it. Being away (no input, a gap between ticks, or
 /// sleep) for `awayLength` (the away threshold, at least the upcoming break's length) resets focus; it counts as
 /// taking the break only after at least half the interval of focus. Shorter quiet, such as reading, just holds it. Break numbers count from 1 and pick short or long (`BreakSettings.kind(ofBreak:)`);
@@ -253,12 +253,12 @@ public struct BreakScheduler: Equatable, Sendable {
         let smartPaused = input.pausedReason == .meeting || input.pausedReason == .fullScreen
         if smartPaused { smartPausedAt = now }
         // A break on screen ends on time whatever else happened; one that ran out during sleep ends as taken.
-        // A scheduled break yields to a call; one Isaac started by hand stays.
+        // A scheduled break yields to a call; one the user started by hand stays.
         if case .onBreak(_, let endsAt) = phase {
             if now >= endsAt { return finish(now) }
             return input.pausedReason == .meeting && !breakStartedByHand ? interruptForCall() : []
         }
-        // Asleep (between `sleep` and `wake`): nothing counts and nothing starts. Fresh input means Isaac is back
+        // Asleep (between `sleep` and `wake`): nothing counts and nothing starts. Fresh input means the user is back
         // whether or not a wake notification came, so breaks can never stay stuck.
         if let since = asleepSince {
             guard input.secondsSinceInput < Self.freshInput else { return [] }
@@ -318,7 +318,7 @@ public struct BreakScheduler: Equatable, Sendable {
     /// Starts the upcoming break now, from any phase but a break. `duration` overrides its length (debug).
     @discardableResult
     /// `practice` is for debug breaks: the break runs as usual, but however it ends the schedule (focus, break
-    /// number, today's counts, misses) goes back to how it was, so testing never moves Isaac's real breaks.
+    /// number, today's counts, misses) goes back to how it was, so testing never moves the real breaks.
     public mutating func startNow(now: Date, duration: TimeInterval? = nil, practice: Bool = false) -> [BreakEvent] {
         guard !isOnBreak else { return [] }
         if practice {

@@ -1,7 +1,7 @@
 import SwiftUI
 import IslandCore
 
-/// A one-line notification title that copes with being too long for its slot (Isaac 2026-10-01), per the
+/// A one-line notification title that copes with being too long for its slot (2026-10-01), per the
 /// `island.longTitles` setting. A title that fits renders exactly as a plain `Text` does.
 ///
 /// Scroll: static for a moment, then slides left until the end is visible, holds, fades out and back in at the start,

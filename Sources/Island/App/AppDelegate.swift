@@ -8,12 +8,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: StatusItemController?
     private var fullScreenWatcher: FullScreenWatcher?
     private var breakScreen: BreakWindowController?
+    private var onboarding: OnboardingWindowController?
+    /// Decided before any feature starts (`Prefs.prepareOnboarding`).
+    private var showsOnboarding = false
+    private var onboardingObservers: [NSObjectProtocol] = []
     private var settingsObserver: NSObjectProtocol?
     private var prefsObserver: NSObjectProtocol?
     private var terminateSignal: DispatchSourceSignal?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         Prefs.registerDefaults()
+        showsOnboarding = Prefs.prepareOnboarding()
         NSAppleEventManager.shared().setEventHandler(
             self, andSelector: #selector(handleURL(_:withReply:)),
             forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
@@ -25,9 +30,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem = StatusItemController(model: model) { [weak self] in self?.openSettings() }
         fullScreenWatcher = FullScreenWatcher(model: model) { ScreenLocator.screen(for: Prefs.string(.display)) }
         breakScreen = BreakWindowController(breaks: model.breaks)
+        onboarding = OnboardingWindowController(app: model) { [weak self] tab in self?.openSettings(tab: tab) }
         settingsObserver = NotificationCenter.default.addObserver(
             forName: .islandOpenSettings, object: nil, queue: .main
-        ) { [weak self] _ in MainActor.assumeIsolated { self?.openSettings() } }
+        ) { [weak self] note in
+            let tab = note.object as? SettingsTab
+            MainActor.assumeIsolated { self?.openSettings(tab: tab) }
+        }
+        onboardingObservers = [
+            NotificationCenter.default.addObserver(forName: .islandShowOnboarding, object: nil, queue: .main) { [weak self] note in
+                let activate = (note.object as? Bool) ?? true
+                MainActor.assumeIsolated { self?.onboarding?.show(activate: activate) }
+            },
+            NotificationCenter.default.addObserver(forName: .islandCloseOnboarding, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.onboarding?.close() }
+            },
+        ]
         prefsObserver = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.statusItem?.sync() } }
@@ -39,11 +57,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         source.setEventHandler { NSApp.terminate(nil) }
         source.resume()
         terminateSignal = source
+        if showsOnboarding {
+            // After the island's own launch settles, so the tour opens over a running island.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+                MainActor.assumeIsolated { self?.onboarding?.show() }
+            }
+        }
     }
 
-    func openSettings() {
+    func openSettings(tab: SettingsTab? = nil) {
         model.send(.escape)
-        settings?.show()
+        settings?.show(tab: tab)
     }
 
     /// With no menu bar icon, opening Island again (Spotlight, Finder, Launchpad) is how Settings is reached.

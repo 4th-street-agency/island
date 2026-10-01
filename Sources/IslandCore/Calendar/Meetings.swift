@@ -108,7 +108,7 @@ public enum CountdownText {
     }
 }
 
-/// Which calendars Island reads. Isaac turns calendars off, so a calendar added later is shown until he hides it.
+/// Which calendars Island reads. Calendars are turned off one by one, so a calendar added later is shown until it is hidden.
 public enum CalendarFilter {
     public static func decode(_ stored: String) -> Set<String> {
         Set(stored.split(separator: "\n").map(String.init).filter { !$0.isEmpty })

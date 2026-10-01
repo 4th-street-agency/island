@@ -19,6 +19,12 @@ extension AppModel {
         if let forceNotch = query["forceNotch"] {
             notchOverride = forceNotch == "on" ? Self.simulatedNotch : nil
         }
+        // `onboarding=show` brings the welcome tour up without activating Island (for a capture); `close` closes it.
+        switch query["onboarding"] {
+        case "show": NotificationCenter.default.post(name: .islandShowOnboarding, object: false)
+        case "close": NotificationCenter.default.post(name: .islandCloseOnboarding, object: nil)
+        default: break
+        }
         if let timer = query["timer"] { runTimerDebug(timer) }
         if let command = query["breaks"] { runBreaksDebug(command, seconds: query["seconds"].flatMap(Double.init)) }
         // Demos that change the drag state return that input, so it joins the batch below.

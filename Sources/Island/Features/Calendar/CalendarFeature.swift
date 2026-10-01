@@ -30,6 +30,8 @@ final class CalendarFeature: ObservableObject, IslandFeature {
     private var changeObserver: NSObjectProtocol?
     private var lastFetch = Date.distantPast
     private var appliedHidden: String?
+    /// A request is waiting on the macOS prompt, so a second one is not started.
+    private var asking = false
 
     init(hub: ActivityHub) {
         self.hub = hub
@@ -59,15 +61,34 @@ final class CalendarFeature: ObservableObject, IslandFeature {
         case .fullAccess:
             granted()
         case .notDetermined:
-            store.requestFullAccessToEvents { [weak self] ok, _ in
-                DispatchQueue.main.async {
-                    MainActor.assumeIsolated {
-                        if ok { self?.granted() } else { self?.access = .denied }
-                    }
-                }
+            // Held on a fresh install until the tour's Grant button: not running, so the release starts it again.
+            guard !PermissionGate.holds(.calendar) else {
+                running = false
+                return
             }
+            ask()
         default:
             access = .denied
+        }
+    }
+
+    /// The tour's Grant button: asks macOS now, even with the countdown turned off.
+    func askForAccess() {
+        PermissionGate.release(.calendar)
+        if EKEventStore.authorizationStatus(for: .event) == .notDetermined { ask() }
+    }
+
+    private func ask() {
+        guard !asking else { return }
+        asking = true
+        store.requestFullAccessToEvents { [weak self] ok, _ in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.asking = false
+                    if !ok { self.access = .denied } else if self.running { self.granted() }
+                }
+            }
         }
     }
 

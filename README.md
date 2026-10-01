@@ -1,6 +1,34 @@
 # Island
 
-A Dynamic Island for the Mac menu bar. Internal tool, built from source.
+A Dynamic Island for the Mac menu bar. Internal tool, built from source, with test builds for friends.
+
+## Install (for testers)
+
+Island needs macOS 15 or later.
+
+1. Open `Island-<version>.dmg` and drag Island onto the Applications folder.
+2. Open Island from Applications.
+3. macOS says it cannot check Island for malicious software, because a test build is signed for development and not notarized. Click Done, then open System Settings, Privacy and Security, scroll down to Security, and click Open Anyway next to Island. Confirm with your password. On some macOS versions, right-clicking Island and choosing Open, then Open again, does the same.
+4. A short welcome tour opens. It asks for each permission only when you click Grant (all optional), lets you turn features on, and shows where things live. Run it again any time from Settings, General, Show the welcome tour again.
+
+If you opened Island straight from the disk image or from Downloads, the tour offers to move it to Applications, so its permissions, hooks and login item stick. Each new test build needs Open Anyway once more.
+
+Island has no Dock icon. Open it again from Spotlight or Applications to reach Settings; quit from Settings, General, Quit Island.
+
+## Build from source
+
+Needs Xcode 16 or later (Swift 6 tools) on macOS 15.
+
+    git clone https://github.com/4th-street-agency/island.git && cd island
+    swift test                  # IslandCore unit tests
+    scripts/install.sh          # build, sign, install to /Applications, relaunch
+
+To make a tester build:
+
+    scripts/package.sh          # dist/Island-<latest tag>.dmg
+    scripts/package.sh 0.4.0    # or an explicit version
+
+`package.sh` builds with `scripts/build-app.sh --distribution`: signed with your Apple Development certificate with the hardened runtime, version and build number set from the tag and commit count, verified with `codesign --verify --deep --strict`, and never with anything from `Resources/Borrowed` (the script fails if any of it ends up in the bundle). The disk image holds Island.app, an Applications link and a "Read me first.txt" with the steps above.
 
 ## What it does
 
@@ -17,7 +45,7 @@ A Dynamic Island for the Mac menu bar. Internal tool, built from source.
 11. Power: plugged in, unplugged, low battery, full, low power mode.
 12. Accessories: AirPods and other Bluetooth audio battery per bud and case on connect.
 13. Keep awake (15 min, 1 h, 2 h, until stopped) and a Timer tab with a 1 to 60 minute dial, pause, resume and +5m.
-14. Welcome peek on launch and unlock.
+14. Welcome peek on launch and unlock, and a first-run welcome tour (permissions one by one, features, where things live).
 15. Settings window, menu bar item, launch at login, hide in full screen, hide from screen capture, glass mode, contrast outline.
 16. Notch style on screens with a physical notch: the island takes the notch's own shape instead of floating, with concave shoulder corners flush to the top edge. External displays keep the floating island.
 
@@ -26,6 +54,7 @@ A Dynamic Island for the Mac menu bar. Internal tool, built from source.
     scripts/install.sh          # build, install to /Applications, relaunch
     swift test                  # IslandCore unit tests
     scripts/snap.sh <name>      # capture the island to build/snaps/<name>.png
+    build/Island.app/Contents/MacOS/Island --render-onboarding build/snaps/onboarding   # tour pages to PNGs
 
 ## Force a state (for checking layouts)
 
@@ -33,6 +62,7 @@ A Dynamic Island for the Mac menu bar. Internal tool, built from source.
     open "island://debug?shape=expanded&tab=agents"
     open "island://debug?shape=collapsed"
     open "island://debug?timer=25"          # a real timer; also: pause, resume, extend, cancel
+    open -g "island://debug?onboarding=show" # the welcome tour without activating Island; also: close
 
 ## Keep permissions across rebuilds
 

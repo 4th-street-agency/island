@@ -95,7 +95,7 @@ struct UpNextRow: View {
         GlanceRow(symbol: "calendar", tint: Color(hex: "#64D2FF") ?? .cyan, label: "Up next") {
             switch calendar.access {
             case .unknown:
-                Button("Allow") { calendar.requestAccess() }.buttonStyle(IslandButtonStyle())
+                Button("Allow") { calendar.askForAccess() }.buttonStyle(IslandButtonStyle())
             case .denied:
                 HStack(spacing: 8) {
                     Text("Calendar is off").font(.system(size: 12)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
