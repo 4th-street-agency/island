@@ -34,7 +34,9 @@ struct TrayPage: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            AirDropDropTarget(tray: tray, compact: false)
+            // Reaches the panel's bottom-leading corner, so it takes the cards' concentric radius.
+            AirDropDropTarget(tray: tray, compact: false,
+                              radii: IslandCorners(top: IslandMetrics.panelCardRadius, bottom: IslandMetrics.panelCardRadius))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             Group {
                 if tray.items.isEmpty && downloads.active.isEmpty {

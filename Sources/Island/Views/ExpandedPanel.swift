@@ -39,10 +39,11 @@ struct ExpandedPanel: View {
                 .id(model.machine.selectedTab)
                 .transition(.islandContent(height: 24))
         }
-        .padding(.horizontal, 16)
+        // The side and bottom inset match, so the cards nest concentrically in the 32 pt bottom corners.
+        .padding(.horizontal, IslandMetrics.panelInset)
         // Below the notch in notch style, so the header row is never behind it.
         .padding(.top, 10 + model.metrics.contentTopInset(for: .expanded))
-        .padding(.bottom, 14)
+        .padding(.bottom, IslandMetrics.panelInset)
         .frame(width: size.width, height: size.height, alignment: .top)
     }
 }

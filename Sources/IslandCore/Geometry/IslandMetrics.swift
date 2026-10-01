@@ -95,7 +95,7 @@ public struct IslandMetrics: Equatable, Sendable {
             let radius = size(for: kind).height / 2
             return corners(topWhenFloating: radius, bottom: radius)
         case .expanded:
-            return corners(topWhenFloating: 22, bottom: 32)
+            return corners(topWhenFloating: 22, bottom: Self.panelBottomRadius)
         case .dropZone:
             return corners(topWhenFloating: 16, bottom: 24)
         }
@@ -107,6 +107,9 @@ public struct IslandMetrics: Equatable, Sendable {
         isNotchStyle ? IslandCorners(top: 0, bottom: bottom, topFlare: 6)
                      : IslandCorners(top: topWhenFloating, bottom: bottom)
     }
+
+    /// The expanded panel's bottom corner radius, in both styles.
+    public static let panelBottomRadius: CGFloat = 32
 
     /// The expanded panel's header strip (tab icons and header controls), measured from the top of its content
     /// (below the notch in notch style).

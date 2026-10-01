@@ -10,7 +10,7 @@ struct CompactActivityView: View {
         let height = model.metrics.capsuleHeight
         switch activity.kind {
         case .nowPlaying:
-            MediaCompactView(media: model.media, height: height)
+            MediaCompactView(media: model.media, height: height, tile: model.metrics.capsuleArtwork)
         case .hud:
             HUDCompactView(activity: activity, height: height)
         case .accessory where activity.progress != nil:

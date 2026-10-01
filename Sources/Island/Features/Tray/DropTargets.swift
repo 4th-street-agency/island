@@ -15,9 +15,13 @@ struct DropTargetTile: View {
     let isTargeted: Bool
     /// Tighter spacing for the short drop zone shape.
     var compact = false
+    /// Concentric with the island corners the tile faces (`IslandMetrics.dropZoneTileRadii`, `panelCardRadius`).
+    var radii = IslandCorners(top: 14, bottom: 14)
 
     var body: some View {
-        let tile = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        let tile = UnevenRoundedRectangle(topLeadingRadius: radii.top, bottomLeadingRadius: radii.bottom,
+                                          bottomTrailingRadius: radii.bottom, topTrailingRadius: radii.top,
+                                          style: .continuous)
         VStack(spacing: compact ? 3 : 6) {
             Image(systemName: symbol)
                 .font(.system(size: 18, weight: .semibold))
@@ -46,6 +50,7 @@ struct DropTargetTile: View {
 struct AirDropDropTarget: View {
     @ObservedObject var tray: TrayFeature
     let compact: Bool
+    let radii: IslandCorners
     @State private var targeted = false
 
     static let tint = Color(hex: "#64D2FF") ?? .blue
@@ -54,7 +59,7 @@ struct AirDropDropTarget: View {
 
     var body: some View {
         DropTargetTile(symbol: Self.symbol, title: "AirDrop", detail: "Drop to send", tint: Self.tint,
-                       isTargeted: targeted, compact: compact)
+                       isTargeted: targeted, compact: compact, radii: radii)
             .onDrop(of: droppableTypes, isTargeted: $targeted) { providers in
                 tray.airDrop(providers)
             }
@@ -65,11 +70,12 @@ struct AirDropDropTarget: View {
 struct TrayDropTarget: View {
     @ObservedObject var tray: TrayFeature
     let compact: Bool
+    let radii: IslandCorners
     @State private var targeted = false
 
     var body: some View {
         DropTargetTile(symbol: "tray.and.arrow.down.fill", title: "Keep in tray", detail: "Drop to save", tint: .white,
-                       isTargeted: targeted, compact: compact)
+                       isTargeted: targeted, compact: compact, radii: radii)
             .onDrop(of: droppableTypes, isTargeted: $targeted) { providers in
                 tray.accept(providers)
             }
@@ -81,10 +87,11 @@ struct DropZoneView: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
+        let radii = model.metrics.dropZoneTileRadii
         HStack(spacing: 8) {
-            AirDropDropTarget(tray: model.tray, compact: true)
-            TrayDropTarget(tray: model.tray, compact: true)
+            AirDropDropTarget(tray: model.tray, compact: true, radii: radii)
+            TrayDropTarget(tray: model.tray, compact: true, radii: radii)
         }
-        .padding(8)
+        .padding(IslandMetrics.dropZoneInset)
     }
 }

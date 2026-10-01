@@ -45,14 +45,29 @@ struct Waveform: View {
     }
 }
 
-struct MediaCompactView: View {
-    @ObservedObject var media: MediaFeature
+/// The Now Playing artwork at a capsule's leading end, placed and rounded by `IslandMetrics.capsuleArtwork`.
+struct CapsuleArtwork: View {
+    let image: NSImage?
+    let tile: IslandMetrics.ArtworkTile
     let height: CGFloat
 
     var body: some View {
-        // Artwork in the left ear, waveform in the right one in notch style.
-        NotchEars(leading: 3.5) {
-            ArtworkView(image: media.artwork, size: height - 7, corner: 5)
+        ArtworkView(image: image, size: tile.size, corner: tile.radius)
+            .padding(.top, tile.top)
+            .frame(height: height, alignment: .top)
+    }
+}
+
+struct MediaCompactView: View {
+    @ObservedObject var media: MediaFeature
+    let height: CGFloat
+    let tile: IslandMetrics.ArtworkTile
+
+    var body: some View {
+        // Artwork in the left ear, waveform in the right one in notch style. The artwork nests concentrically in the
+        // island's leading corner (IslandMetrics.capsuleArtwork).
+        NotchEars(leading: tile.leading) {
+            CapsuleArtwork(image: media.artwork, tile: tile, height: height)
         } right: {
             Waveform(isPlaying: media.nowPlaying?.isPlaying ?? false, tint: media.tint, maxHeight: height * 0.5)
                 .padding(.trailing, 7)
@@ -93,7 +108,9 @@ struct MediaPage: View {
 
 struct CardBackground: ViewModifier {
     func body(content: Content) -> some View {
-        content.background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.white.opacity(0.06)))
+        // Concentric with the panel's 32 pt bottom corners at its 16 pt inset.
+        content.background(RoundedRectangle(cornerRadius: IslandMetrics.panelCardRadius, style: .continuous)
+            .fill(.white.opacity(0.06)))
     }
 }
 

@@ -18,10 +18,10 @@ struct PeekView: View {
                     subtitle
                     Spacer(minLength: 0)
                 }
-                .padding(.leading, 3.5)
+                .padding(.leading, leadingInset)
                 .padding(.trailing, 10)
             } else {
-                NotchEars(leading: 3.5, trailing: 9, notchTrailing: 6) {
+                NotchEars(leading: leadingInset, trailing: 9, notchTrailing: 6) {
                     HStack(spacing: 6) {
                         leading
                         title
@@ -35,6 +35,8 @@ struct PeekView: View {
     }
 
     private var height: CGFloat { model.metrics.capsuleHeight }
+    /// The artwork's concentric inset when the leading visual is artwork, else the symbols' usual 3.5.
+    private var leadingInset: CGFloat { activity.kind == .nowPlaying ? model.metrics.capsuleArtwork.leading : 3.5 }
 
     @ViewBuilder
     private var title: some View {
@@ -53,7 +55,7 @@ struct PeekView: View {
     @ViewBuilder
     private var leading: some View {
         if activity.kind == .nowPlaying {
-            ArtworkView(image: model.media.artwork, size: height - 7, corner: 5)
+            CapsuleArtwork(image: model.media.artwork, tile: model.metrics.capsuleArtwork, height: height)
         } else {
             Image(systemName: activity.symbol ?? "sparkle")
                 .font(.system(size: height * 0.5, weight: .semibold))
