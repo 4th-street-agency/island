@@ -50,13 +50,36 @@ public struct IslandMetrics: Equatable, Sendable {
     public func size(for kind: IslandShapeKind) -> CGSize {
         let height = capsuleHeight
         let notchWidth = notch?.width ?? 0
+        // Tall shapes grow down by the notch height in notch style, so their content area below the notch
+        // keeps the size it has without one.
+        let inset = contentTopInset(for: kind)
         switch kind {
         case .idle: return CGSize(width: max(84, notchWidth), height: height)
         case .compact: return CGSize(width: max(136, notchWidth + 88), height: height)
-        case .compactWide: return CGSize(width: max(220, notchWidth + 140), height: height)
-        case .peek: return CGSize(width: max(240, notchWidth + 120), height: (height * 1.8).rounded())
-        case .expanded: return CGSize(width: 580, height: 204)
-        case .dropZone: return CGSize(width: max(360, notchWidth + 176), height: (height * 3.6).rounded())
+        // 100 pt ears either side of the notch: the symbol and title (or level bar) on the left, the value on the right.
+        case .compactWide: return CGSize(width: isNotchStyle ? notchWidth + 200 : 220, height: height)
+        case .peek: return CGSize(width: max(240, notchWidth + 120), height: (height * 1.8).rounded() + inset)
+        case .expanded: return CGSize(width: 580, height: 204 + inset)
+        case .dropZone: return CGSize(width: max(360, notchWidth + 176), height: (height * 3.6).rounded() + inset)
+        }
+    }
+
+    /// The physical notch inside a shape, in island-local coordinates (top-left origin): centered, notch width by
+    /// notch height. Nothing may draw there, because it sits behind the camera housing. Nil on a floating island.
+    public func notchBand(for kind: IslandShapeKind) -> CGRect? {
+        guard let notch else { return nil }
+        let size = size(for: kind)
+        return CGRect(x: (size.width - notch.width) / 2, y: 0, width: notch.width, height: notch.height)
+    }
+
+    /// How far down a shape's content starts. In notch style the peek, the panel and the drop zone put their
+    /// content below the notch (the shape grows by the same amount); the capsules lay out in two ears beside it
+    /// instead (`NotchEars`), so their inset is zero, as it is everywhere on a floating island.
+    public func contentTopInset(for kind: IslandShapeKind) -> CGFloat {
+        guard let notch else { return 0 }
+        switch kind {
+        case .peek, .expanded, .dropZone: return notch.height
+        case .idle, .compact, .compactWide: return 0
         }
     }
 
@@ -81,14 +104,16 @@ public struct IslandMetrics: Equatable, Sendable {
                      : IslandCorners(top: topWhenFloating, bottom: bottom)
     }
 
-    /// The expanded panel's header strip (tab icons and header controls), measured from the panel's top edge.
+    /// The expanded panel's header strip (tab icons and header controls), measured from the top of its content
+    /// (below the notch in notch style).
     public static let panelHeaderHeight: CGFloat = 36
 
-    /// True when a canvas point (top-left origin) lies in the expanded panel's header strip. A swipe up that
-    /// starts there closes the panel even over a tab whose content scrolls.
+    /// True when a canvas point (top-left origin) lies in the expanded panel's header strip, or above it in the
+    /// band under the notch. A swipe up that starts there closes the panel even over a tab whose content scrolls.
     public func isInPanelHeader(_ point: CGPoint) -> Bool {
         let frame = frameInCanvas(for: .expanded)
-        return CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: Self.panelHeaderHeight).contains(point)
+        let height = contentTopInset(for: .expanded) + Self.panelHeaderHeight
+        return CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: height).contains(point)
     }
 
     /// Where the island sits inside the canvas, in SwiftUI (top-left origin) coordinates.

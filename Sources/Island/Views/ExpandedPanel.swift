@@ -40,7 +40,8 @@ struct ExpandedPanel: View {
                 .transition(.islandContent(height: 24))
         }
         .padding(.horizontal, 16)
-        .padding(.top, 10)
+        // Below the notch in notch style, so the header row is never behind it.
+        .padding(.top, 10 + model.metrics.contentTopInset(for: .expanded))
         .padding(.bottom, 14)
         .frame(width: size.width, height: size.height, alignment: .top)
     }

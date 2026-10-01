@@ -55,6 +55,7 @@ struct IslandRootView: View {
         .frame(width: IslandMetrics.canvas.width, height: IslandMetrics.canvas.height, alignment: .top)
         .opacity(model.isHidden ? 0 : 1)
         .environment(\.colorScheme, .dark)
+        .environment(\.islandNotch, model.metrics.notch)
     }
 
     private var pressGesture: some Gesture {

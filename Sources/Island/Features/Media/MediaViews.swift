@@ -50,13 +50,13 @@ struct MediaCompactView: View {
     let height: CGFloat
 
     var body: some View {
-        HStack {
+        // Artwork in the left ear, waveform in the right one in notch style.
+        NotchEars(leading: 3.5) {
             ArtworkView(image: media.artwork, size: height - 7, corner: 5)
-            Spacer()
+        } right: {
             Waveform(isPlaying: media.nowPlaying?.isPlaying ?? false, tint: media.tint, maxHeight: height * 0.5)
                 .padding(.trailing, 7)
         }
-        .padding(.leading, 3.5)
         .frame(maxHeight: .infinity)
     }
 }

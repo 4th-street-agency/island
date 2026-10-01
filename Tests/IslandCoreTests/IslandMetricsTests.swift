@@ -80,6 +80,93 @@ import Testing
         #expect(!studio.isInPanelHeader(CGPoint(x: frame.midX, y: frame.maxY - 1)))
     }
 
+    // MARK: Notch style keeps content out of the notch (Isaac's report 2026-10-01)
+
+    let macBook = IslandMetrics(menuBarHeight: 38, notch: CGSize(width: 185, height: 32))
+    /// This Mac's real built-in display: 185 x 33.5 pt notch.
+    let realNotch = IslandMetrics(menuBarHeight: 34, notch: CGSize(width: 185, height: 33.5))
+
+    @Test func notchBandIsTheCenteredNotchInIslandCoordinates() {
+        #expect(macBook.notchBand(for: .idle) == CGRect(x: 0, y: 0, width: 185, height: 32))
+        #expect(macBook.notchBand(for: .compact) == CGRect(x: 44, y: 0, width: 185, height: 32))
+        #expect(macBook.notchBand(for: .compactWide) == CGRect(x: 100, y: 0, width: 185, height: 32))
+        #expect(macBook.notchBand(for: .peek) == CGRect(x: 60, y: 0, width: 185, height: 32))
+        #expect(macBook.notchBand(for: .expanded) == CGRect(x: 197.5, y: 0, width: 185, height: 32))
+        #expect(macBook.notchBand(for: .dropZone) == CGRect(x: 88, y: 0, width: 185, height: 32))
+        #expect(realNotch.notchBand(for: .compact) == CGRect(x: 44, y: 0, width: 185, height: 33.5))
+    }
+
+    @Test func floatingIslandHasNoNotchBand() {
+        for kind in IslandShapeKind.allCases {
+            #expect(studio.notchBand(for: kind) == nil)
+        }
+    }
+
+    @Test func notchBandAlwaysLiesInsideTheShape() {
+        for metrics in [macBook, realNotch] {
+            for kind in IslandShapeKind.allCases {
+                let shape = CGRect(origin: .zero, size: metrics.size(for: kind))
+                let band = try! #require(metrics.notchBand(for: kind))
+                #expect(shape.contains(band))
+                #expect(band.midX == shape.midX)
+            }
+        }
+    }
+
+    @Test func tallShapesStartTheirContentBelowTheNotch() {
+        #expect(macBook.contentTopInset(for: .peek) == 32)
+        #expect(macBook.contentTopInset(for: .expanded) == 32)
+        #expect(macBook.contentTopInset(for: .dropZone) == 32)
+        #expect(realNotch.contentTopInset(for: .expanded) == 33.5)
+        for kind in [IslandShapeKind.idle, .compact, .compactWide] {
+            #expect(macBook.contentTopInset(for: kind) == 0)
+        }
+        for kind in IslandShapeKind.allCases {
+            #expect(studio.contentTopInset(for: kind) == 0)
+        }
+    }
+
+    @Test func tallNotchShapesGrowByTheNotchHeight() {
+        #expect(macBook.size(for: .peek) == CGSize(width: 305, height: 58 + 32))
+        #expect(macBook.size(for: .expanded) == CGSize(width: 580, height: 204 + 32))
+        #expect(macBook.size(for: .dropZone) == CGSize(width: 361, height: 115 + 32))
+        #expect(realNotch.size(for: .expanded) == CGSize(width: 580, height: 204 + 33.5))
+    }
+
+    @Test func notchCapsulesHaveEarsBesideTheNotch() {
+        #expect(macBook.size(for: .idle) == CGSize(width: 185, height: 32))
+        #expect(macBook.size(for: .compact) == CGSize(width: 185 + 88, height: 32))
+        #expect(macBook.size(for: .compactWide) == CGSize(width: 185 + 200, height: 32))
+    }
+
+    @Test func floatingSizesAreUnchanged() {
+        #expect(studio.size(for: .idle) == CGSize(width: 84, height: 24.5))
+        #expect(studio.size(for: .compact) == CGSize(width: 136, height: 24.5))
+        #expect(studio.size(for: .compactWide) == CGSize(width: 220, height: 24.5))
+        #expect(studio.size(for: .peek) == CGSize(width: 240, height: 44))
+        #expect(studio.size(for: .expanded) == CGSize(width: 580, height: 204))
+        #expect(studio.size(for: .dropZone) == CGSize(width: 360, height: 88))
+    }
+
+    @Test func everyShapeInEveryStyleLeavesRoomForItsShadow() {
+        for metrics in [studio, macBook, realNotch] {
+            for kind in IslandShapeKind.allCases {
+                let frame = metrics.frameInCanvas(for: kind)
+                #expect(frame.minX >= 40)
+                #expect(frame.maxX + 40 <= IslandMetrics.canvas.width)
+                #expect(frame.maxY + 40 <= IslandMetrics.canvas.height)
+            }
+        }
+    }
+
+    @Test func notchPanelHeaderSitsBelowTheNotchAndStillClosesOnSwipeUp() {
+        let frame = macBook.frameInCanvas(for: .expanded)
+        let headerBottom = frame.minY + 32 + IslandMetrics.panelHeaderHeight
+        #expect(macBook.isInPanelHeader(CGPoint(x: frame.midX, y: frame.minY + 1)))
+        #expect(macBook.isInPanelHeader(CGPoint(x: frame.minX + 1, y: headerBottom - 1)))
+        #expect(!macBook.isInPanelHeader(CGPoint(x: frame.midX, y: headerBottom + 1)))
+    }
+
     @Test func autoHiddenMenuBarStillGetsAUsableCapsule() {
         #expect(IslandMetrics(menuBarHeight: 0).capsuleHeight == 20)
     }

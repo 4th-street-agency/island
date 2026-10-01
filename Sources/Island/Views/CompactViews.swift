@@ -21,26 +21,29 @@ struct CompactActivityView: View {
     }
 }
 
-/// Symbol on the left, title in wide mode, subtitle or a progress ring on the right.
+/// Symbol on the left, title in wide mode, subtitle or a progress ring on the right. In notch style the symbol and
+/// title take the left ear and the subtitle or ring the right one (`NotchEars`).
 struct GenericCompactView: View {
     let activity: LiveActivity
     let height: CGFloat
 
     var body: some View {
-        HStack(spacing: 6) {
-            if let symbol = activity.symbol {
-                Image(systemName: symbol)
-                    .font(.system(size: height * 0.5, weight: .semibold))
-                    .foregroundStyle(tint)
-                    .frame(width: height - 7, height: height - 7)
+        NotchEars(spacing: 6, minGap: 4, leading: 3.5, trailing: 9, notchTrailing: 6) {
+            HStack(spacing: 6) {
+                if let symbol = activity.symbol {
+                    Image(systemName: symbol)
+                        .font(.system(size: height * 0.5, weight: .semibold))
+                        .foregroundStyle(tint)
+                        .frame(width: height - 7, height: height - 7)
+                }
+                if activity.presentation == .compactWide, let title = activity.title {
+                    Text(title)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                }
             }
-            if activity.presentation == .compactWide, let title = activity.title {
-                Text(title)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 4)
+        } right: {
             if let progress = activity.progress {
                 ProgressRing(progress: progress, tint: tint)
                     .frame(width: height * 0.62, height: height * 0.62)
@@ -51,8 +54,6 @@ struct GenericCompactView: View {
                     .lineLimit(1)
             }
         }
-        .padding(.leading, 3.5)
-        .padding(.trailing, 9)
         .frame(maxHeight: .infinity)
     }
 
@@ -82,7 +83,7 @@ struct AccessoryCompactView: View {
     @State private var shown = 0.0
 
     var body: some View {
-        HStack(spacing: 6) {
+        NotchEars(spacing: 6, minGap: 4, leading: 5, trailing: 9) {
             if let video = activity.videoName {
                 // The renders sit on black like the island, so a slightly larger frame reads as the device itself.
                 AccessoryVideoView(name: video, fallbackSymbol: activity.symbol ?? "headphones", height: height)
@@ -93,12 +94,10 @@ struct AccessoryCompactView: View {
                     .foregroundStyle(.white)
                     .frame(width: height - 7, height: height - 7)
             }
-            Spacer(minLength: 4)
+        } right: {
             ProgressRing(progress: shown, tint: tint)
                 .frame(width: height * 0.62, height: height * 0.62)
         }
-        .padding(.leading, 5)
-        .padding(.trailing, 9)
         .frame(maxHeight: .infinity)
         .help(activity.title.map { "\($0), \(activity.subtitle ?? "")" } ?? "")
         .onAppear {
