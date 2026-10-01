@@ -16,9 +16,17 @@ import Testing
         }
     }
 
-    @Test func peekAndExpandedUseTallerBottomCorners() {
-        #expect(studio.size(for: .peek) == CGSize(width: 240, height: 44))
-        #expect(studio.corners(for: .peek) == IslandCorners(top: 12, bottom: 18))
+    /// Round 2 (Isaac 2026-10-01): notifications are one-line extended pills, not drop-downs.
+    @Test func peekIsAnExtendedPillAtCapsuleHeight() {
+        #expect(studio.size(for: .peek) == CGSize(width: 320, height: 24.5))
+        #expect(studio.corners(for: .peek) == IslandCorners(top: 12.25, bottom: 12.25))
+        let notched = IslandMetrics(menuBarHeight: 34, notch: CGSize(width: 185, height: 33.5))
+        #expect(notched.size(for: .peek) == CGSize(width: 185 + 240, height: 33.5))
+        #expect(notched.corners(for: .peek) == IslandCorners(top: 0, bottom: 16.75, topFlare: 6))
+        #expect(notched.contentTopInset(for: .peek) == 0)
+    }
+
+    @Test func expandedUsesTallerBottomCorners() {
         #expect(studio.size(for: .expanded) == CGSize(width: 580, height: 204))
         #expect(studio.corners(for: .expanded) == IslandCorners(top: 22, bottom: 32))
     }
@@ -90,7 +98,7 @@ import Testing
         #expect(macBook.notchBand(for: .idle) == CGRect(x: 0, y: 0, width: 185, height: 32))
         #expect(macBook.notchBand(for: .compact) == CGRect(x: 80, y: 0, width: 185, height: 32))
         #expect(macBook.notchBand(for: .compactWide) == CGRect(x: 100, y: 0, width: 185, height: 32))
-        #expect(macBook.notchBand(for: .peek) == CGRect(x: 60, y: 0, width: 185, height: 32))
+        #expect(macBook.notchBand(for: .peek) == CGRect(x: 120, y: 0, width: 185, height: 32))
         #expect(macBook.notchBand(for: .expanded) == CGRect(x: 197.5, y: 0, width: 185, height: 32))
         #expect(macBook.notchBand(for: .dropZone) == CGRect(x: 88, y: 0, width: 185, height: 32))
         #expect(realNotch.notchBand(for: .compact) == CGRect(x: 80, y: 0, width: 185, height: 33.5))
@@ -114,11 +122,10 @@ import Testing
     }
 
     @Test func tallShapesStartTheirContentBelowTheNotch() {
-        #expect(macBook.contentTopInset(for: .peek) == 32)
         #expect(macBook.contentTopInset(for: .expanded) == 32)
         #expect(macBook.contentTopInset(for: .dropZone) == 32)
         #expect(realNotch.contentTopInset(for: .expanded) == 33.5)
-        for kind in [IslandShapeKind.idle, .compact, .compactWide] {
+        for kind in [IslandShapeKind.idle, .compact, .compactWide, .peek] {
             #expect(macBook.contentTopInset(for: kind) == 0)
         }
         for kind in IslandShapeKind.allCases {
@@ -127,14 +134,12 @@ import Testing
     }
 
     /// Fix round 1 ruling: below the notch, a tall shape's content area is exactly the floating shape's height for
-    /// the same menu bar (peek round(capsule x 1.8), drop zone round(capsule x 3.6), expanded 204).
+    /// the same menu bar (drop zone round(capsule x 3.6), expanded 204). The peek is a capsule since round 2.
     @Test func tallNotchShapesAreTheFloatingSizePlusTheNotch() {
         let onThirty = IslandMetrics(menuBarHeight: 30, notch: CGSize(width: 185, height: 32))
-        #expect(onThirty.size(for: .peek) == CGSize(width: 305, height: 44 + 32))
         #expect(onThirty.size(for: .expanded) == CGSize(width: 580, height: 204 + 32))
         #expect(onThirty.size(for: .dropZone) == CGSize(width: 361, height: 88 + 32))
-        // This Mac: 34 pt menu bar, so the floating capsule would be 28.5 (peek 51, drop zone 103).
-        #expect(realNotch.size(for: .peek) == CGSize(width: 305, height: 51 + 33.5))
+        // This Mac: 34 pt menu bar, so the floating capsule would be 28.5 (drop zone 103).
         #expect(realNotch.size(for: .expanded) == CGSize(width: 580, height: 204 + 33.5))
         #expect(realNotch.size(for: .dropZone) == CGSize(width: 361, height: 103 + 33.5))
     }
@@ -150,7 +155,6 @@ import Testing
         #expect(studio.size(for: .idle) == CGSize(width: 84, height: 24.5))
         #expect(studio.size(for: .compact) == CGSize(width: 136, height: 24.5))
         #expect(studio.size(for: .compactWide) == CGSize(width: 220, height: 24.5))
-        #expect(studio.size(for: .peek) == CGSize(width: 240, height: 44))
         #expect(studio.size(for: .expanded) == CGSize(width: 580, height: 204))
         #expect(studio.size(for: .dropZone) == CGSize(width: 360, height: 88))
     }

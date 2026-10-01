@@ -1,41 +1,64 @@
 import SwiftUI
 import IslandCore
 
-/// Two lines for a moment: icon, title, subtitle. Later tasks add kind-specific leading visuals.
+/// A notification for a moment, as a one-line extended pill at capsule height (Isaac 2026-10-01: drop-downs reached
+/// too far down). Floating: tinted symbol, title, then the subtitle in 60% white, the subtitle truncating before the
+/// title. Notch style: symbol and title in the left ear, subtitle in the right ear (`NotchEars`).
 struct PeekView: View {
     let activity: LiveActivity
     @ObservedObject var model: AppModel
+    @Environment(\.islandNotch) private var notch
 
     var body: some View {
-        HStack(spacing: 10) {
-            leading
-            VStack(alignment: .leading, spacing: 1) {
-                if let title = activity.title {
-                    Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
+        Group {
+            if notch == nil {
+                HStack(spacing: 6) {
+                    leading
+                    title.layoutPriority(1)
+                    subtitle
+                    Spacer(minLength: 0)
                 }
-                if let subtitle = activity.subtitle {
-                    Text(subtitle).font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+                .padding(.leading, 3.5)
+                .padding(.trailing, 10)
+            } else {
+                NotchEars(leading: 3.5, trailing: 9, notchTrailing: 6) {
+                    HStack(spacing: 6) {
+                        leading
+                        title
+                    }
+                } right: {
+                    subtitle
                 }
             }
-            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 12)
         .frame(maxHeight: .infinity)
+    }
+
+    private var height: CGFloat { model.metrics.capsuleHeight }
+
+    @ViewBuilder
+    private var title: some View {
+        if let title = activity.title {
+            Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
+        }
+    }
+
+    @ViewBuilder
+    private var subtitle: some View {
+        if let subtitle = activity.subtitle {
+            Text(subtitle).font(.system(size: 12)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+        }
     }
 
     @ViewBuilder
     private var leading: some View {
         if activity.kind == .nowPlaying {
-            ArtworkView(image: model.media.artwork, size: 30, corner: 7)
+            ArtworkView(image: model.media.artwork, size: height - 7, corner: 5)
         } else {
-            let tint = activity.tintHex.flatMap { Color(hex: $0) } ?? .white
-            ZStack {
-                Circle().fill(tint.opacity(0.18))
-                Image(systemName: activity.symbol ?? "sparkle")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(tint)
-            }
-            .frame(width: 28, height: 28)
+            Image(systemName: activity.symbol ?? "sparkle")
+                .font(.system(size: height * 0.5, weight: .semibold))
+                .foregroundStyle(activity.tintHex.flatMap { Color(hex: $0) } ?? .white)
+                .frame(width: height - 7, height: height - 7)
         }
     }
 }

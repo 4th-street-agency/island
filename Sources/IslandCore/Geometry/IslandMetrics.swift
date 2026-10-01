@@ -47,8 +47,8 @@ public struct IslandMetrics: Equatable, Sendable {
         return floatingCapsuleHeight
     }
 
-    /// The capsule height a floating island would have on this menu bar. Tall shapes size their content area from
-    /// it in both styles, so a notch only adds the band above the content, never a bigger peek or drop zone.
+    /// The capsule height a floating island would have on this menu bar. The drop zone sizes its content area from
+    /// it in both styles, so a notch only adds the band above the content, never a bigger drop zone.
     private var floatingCapsuleHeight: CGFloat { max(20, menuBarHeight - 5.5) }
 
     public func size(for kind: IslandShapeKind) -> CGSize {
@@ -62,7 +62,8 @@ public struct IslandMetrics: Equatable, Sendable {
         // for compactWide (symbol and title or level bar on the left, the value on the right).
         case .compact: return CGSize(width: isNotchStyle ? notchWidth + 160 : 136, height: height)
         case .compactWide: return CGSize(width: isNotchStyle ? notchWidth + 200 : 220, height: height)
-        case .peek: return CGSize(width: max(240, notchWidth + 120), height: (floatingCapsuleHeight * 1.8).rounded() + inset)
+        // Notifications are one-line extended pills at capsule height (Isaac 2026-10-01), 120 pt ears in notch style.
+        case .peek: return CGSize(width: isNotchStyle ? notchWidth + 240 : 320, height: height)
         case .expanded: return CGSize(width: 580, height: 204 + inset)
         case .dropZone:
             return CGSize(width: max(360, notchWidth + 176), height: (floatingCapsuleHeight * 3.6).rounded() + inset)
@@ -77,24 +78,22 @@ public struct IslandMetrics: Equatable, Sendable {
         return CGRect(x: (size.width - notch.width) / 2, y: 0, width: notch.width, height: notch.height)
     }
 
-    /// How far down a shape's content starts. In notch style the peek, the panel and the drop zone put their
-    /// content below the notch (the shape grows by the same amount); the capsules lay out in two ears beside it
+    /// How far down a shape's content starts. In notch style the panel and the drop zone put their content below
+    /// the notch (the shape grows by the same amount); the capsules and the peek pill lay out in two ears beside it
     /// instead (`NotchEars`), so their inset is zero, as it is everywhere on a floating island.
     public func contentTopInset(for kind: IslandShapeKind) -> CGFloat {
         guard let notch else { return 0 }
         switch kind {
-        case .peek, .expanded, .dropZone: return notch.height
-        case .idle, .compact, .compactWide: return 0
+        case .expanded, .dropZone: return notch.height
+        case .idle, .compact, .compactWide, .peek: return 0
         }
     }
 
     public func corners(for kind: IslandShapeKind) -> IslandCorners {
         switch kind {
-        case .idle, .compact, .compactWide:
+        case .idle, .compact, .compactWide, .peek:
             let radius = size(for: kind).height / 2
             return corners(topWhenFloating: radius, bottom: radius)
-        case .peek:
-            return corners(topWhenFloating: 12, bottom: 18)
         case .expanded:
             return corners(topWhenFloating: 22, bottom: 32)
         case .dropZone:

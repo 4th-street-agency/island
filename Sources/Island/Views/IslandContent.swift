@@ -6,8 +6,8 @@ struct IslandContent: View {
 
     var body: some View {
         let size = model.metrics.size(for: model.shapeKind)
-        // In notch style the peek, panel and drop zone start their content below the notch (the shape is taller by
-        // as much); the capsules split around it in `NotchEars` instead.
+        // In notch style the panel and drop zone start their content below the notch (the shape is taller by as
+        // much); the capsules and the peek pill split around it in `NotchEars` instead.
         let topInset = model.metrics.contentTopInset(for: model.shapeKind)
         ZStack(alignment: .top) {
             switch model.shapeKind {
@@ -16,7 +16,6 @@ struct IslandContent: View {
             case .peek:
                 if let activity = model.primary {
                     PeekView(activity: activity, model: model)
-                        .padding(.top, topInset)
                 }
             case .compact, .compactWide:
                 if let activity = model.primary {
