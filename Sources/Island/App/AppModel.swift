@@ -83,6 +83,10 @@ final class AppModel: ObservableObject {
         self.welcome = WelcomeFeature(hub: hub)
         self.utilities = UtilitiesFeature(hub: hub)
         self.breaks = BreaksFeature(hub: hub)
+        // The accessory capsule's art height, so the headphones' animation can be decoded at that size ahead of time.
+        accessories.artHeight = { [weak self] in
+            (self?.metrics.capsuleHeight ?? 24) * (1 - 2 * AccessoryCompactView.artInset)
+        }
         hub.onUpdate = { [weak self] update in self?.apply(update) }
         // Features: register
         register(media)

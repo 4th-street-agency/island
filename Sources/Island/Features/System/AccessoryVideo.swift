@@ -169,12 +169,11 @@ struct AccessoryVideoView: View {
                 }
                 .frame(width: height * loaded.aspect, height: height)
             } else {
-                Image(systemName: fallbackSymbol)
-                    .font(.system(size: height * 0.5, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: height - 7, height: height - 7)
+                // Isaac 2026-10-01: never a placeholder symbol; the space waits and the model fades in.
+                Color.clear.frame(width: height * 1.4, height: height)
             }
         }
+        .animation(.easeOut(duration: 0.2), value: frames.loaded?.name == name)
         // By name, not on appear: the same capsule can switch devices (one activity id), keeping this view.
         .task(id: "\(name)@\(height)") { start = Date(); frames.load(name, pixelHeight: AccessoryVideoFrames.pixelHeight(for: height)) }
     }

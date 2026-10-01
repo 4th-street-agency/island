@@ -19,6 +19,8 @@ final class AccessoryFeature: NSObject, IslandFeature, CBCentralManagerDelegate 
     /// The last system_profiler listing, so an arrival can show at once with the battery levels last seen.
     private var lastProfiler = Data()
     private var lastAnnouncedAt: Date?
+    /// Set by AppModel: the capsule's art height in points.
+    var artHeight: () -> CGFloat = { 24 }
     private var audioListener: AudioObjectPropertyListenerBlock?
 
     init(hub: ActivityHub) {
@@ -83,7 +85,13 @@ final class AccessoryFeature: NSObject, IslandFeature, CBCentralManagerDelegate 
         DispatchQueue.global(qos: .utility).async {
             let data = AccessoryFeature.profilerJSON()
             let addresses = AccessoryArrivals.connectedAddresses(profilerJSON: data)
-            DispatchQueue.main.async { MainActor.assumeIsolated { self.connected = addresses; self.lastProfiler = data } }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self.connected = addresses
+                    self.lastProfiler = data
+                    self.preloadHeadphonesAnimation(profilerJSON: data)
+                }
+            }
         }
         startWatchingAudioOutputs()
     }
@@ -118,6 +126,20 @@ final class AccessoryFeature: NSObject, IslandFeature, CBCentralManagerDelegate 
                                                  mElement: kAudioObjectPropertyElementMain)
         AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, .main, audioListener)
         self.audioListener = nil
+    }
+
+    /// Decodes the animation of the headphones most likely to connect (connected ones first, then the first paired
+    /// pair with an animation), so the capsule shows the moving model from its first frame, never a placeholder.
+    private func preloadHeadphonesAnimation(profilerJSON: Data) {
+        let headphones = BluetoothProfilerParser.pairedAccessories(fromJSON: profilerJSON)
+            .filter { ["headphones", "headset"].contains($0.minorType?.lowercased() ?? "") }
+        for device in headphones {
+            if let video = AccessoryVideoFrames.video(productID: device.productID, name: device.name,
+                                                      maxColor: Prefs.string(.airPodsMaxColor)) {
+                AccessoryVideoFrames.shared.load(video, pixelHeight: AccessoryVideoFrames.pixelHeight(for: artHeight()))
+                return
+            }
+        }
     }
 
     /// AirPods and other Bluetooth headphones: their output appearing is the connection. The capsule shows at once

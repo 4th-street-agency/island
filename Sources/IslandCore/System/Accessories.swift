@@ -38,11 +38,21 @@ public struct AccessoryBattery: Equatable, Sendable {
 /// Parses `system_profiler SPBluetoothDataType -json`.
 public enum BluetoothProfilerParser {
     public static func connectedAccessories(fromJSON data: Data) -> [AccessoryBattery] {
+        accessories(fromJSON: data, sections: ["device_connected"])
+    }
+
+    /// Every paired device, connected ones first, then the rest (system_profiler's device_not_connected).
+    public static func pairedAccessories(fromJSON data: Data) -> [AccessoryBattery] {
+        accessories(fromJSON: data, sections: ["device_connected", "device_not_connected"])
+    }
+
+    private static func accessories(fromJSON data: Data, sections keys: [String]) -> [AccessoryBattery] {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let sections = root["SPBluetoothDataType"] as? [[String: Any]] else { return [] }
         var result: [AccessoryBattery] = []
+        for key in keys {
         for section in sections {
-            for entry in section["device_connected"] as? [[String: Any]] ?? [] {
+            for entry in section[key] as? [[String: Any]] ?? [] {
                 for (name, value) in entry {
                     guard let info = value as? [String: Any] else { continue }
                     result.append(AccessoryBattery(
@@ -53,6 +63,7 @@ public enum BluetoothProfilerParser {
                         right: percent(info["device_batteryLevelRight"]), caseLevel: percent(info["device_batteryLevelCase"])))
                 }
             }
+        }
         }
         return result
     }
@@ -215,8 +226,12 @@ public enum AccessoryArrivals {
             return peek
         }
         guard !name.isEmpty else { return nil }
-        return AccessoryAnnouncement(title: name, subtitle: AccessoryAnnouncement.kindLabel(minorType: "Headphones"),
-                                     symbol: AccessorySymbol.symbol(name: name, minorType: "Headphones"))
+        // Not listed as connected yet (the first connection after launch): the paired list still knows the model.
+        let paired = BluetoothProfilerParser.pairedAccessories(fromJSON: profilerJSON).first { matchKey($0.name) == key }
+        let kind = paired?.minorType ?? "Headphones"
+        return AccessoryAnnouncement(title: paired?.name ?? name, subtitle: AccessoryAnnouncement.kindLabel(minorType: kind),
+                                     symbol: AccessorySymbol.symbol(name: name, minorType: kind),
+                                     productID: paired?.productID, address: paired?.address)
     }
 
     private static func matchKey(_ name: String) -> String {

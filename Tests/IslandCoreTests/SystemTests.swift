@@ -327,3 +327,21 @@ import Testing
         #expect(AccessoryArrivals.newNames(["Isaac’s AirPods Pro", "MacBook Air Speakers"], previous: ["MacBook Air Speakers"]) == ["Isaac’s AirPods Pro"])
     }
 }
+
+/// The first connection after Island starts can come before system_profiler lists the AirPods as connected; the
+/// paired list still knows their model, so the right animation shows from the first frame.
+@Suite struct PairedLookupTests {
+    private let paired = Data(#"{"SPBluetoothDataType":[{"device_connected":[],"device_not_connected":[{"Isaac’s AirPods Pro":{"device_address":"F8:D3:F0:68:F3:80","device_minorType":"Headphones","device_productID":"0x2027"}}]}]}"#.utf8)
+
+    @Test func anUnconnectedPairedDeviceStillGivesItsModel() throws {
+        let peek = try #require(AccessoryArrivals.announcement(forAudioDevice: "Isaac’s AirPods Pro", profilerJSON: paired))
+        #expect(peek.productID == "0x2027")
+        #expect(peek.ringLevel == nil)
+        #expect(peek.title == "Isaac’s AirPods Pro")
+    }
+
+    @Test func pairedHeadphonesAreListedForPreloading() {
+        let all = BluetoothProfilerParser.pairedAccessories(fromJSON: paired)
+        #expect(all.map(\.productID) == ["0x2027"])
+    }
+}
