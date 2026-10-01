@@ -2,7 +2,8 @@
 # Packages Island for testers: dist/Island-<version>.dmg with Island.app, an Applications link and a read me.
 #   scripts/package.sh            version from the latest git tag (v0.3.0 -> 0.3.0)
 #   scripts/package.sh 0.4.0      an explicit version
-# The bundle never includes Resources/Borrowed; the script fails if anything from it ends up inside.
+# The bundle carries Island's own AirPods renders and never anything from Resources/Borrowed: the script fails if a
+# Borrowed path, a borrowed file or any video other than the committed renders ends up inside.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -38,12 +39,7 @@ Island has no Dock icon. It lives in the menu bar, around the camera notch or at
 To quit: open Island again from Applications, then Settings, General, Quit Island.
 EOF
 
-LEAKED="$(find "$STAGE" \( -iname '*AccessoryVideos*' -o -iname '*Borrowed*' -o -iname '*.mp4' \) -print)"
-if [ -n "$LEAKED" ]; then
-  echo "error: borrowed assets staged for the disk image:" >&2
-  echo "$LEAKED" >&2
-  exit 1
-fi
+scripts/check-shared-assets.sh "$STAGE"
 
 mkdir -p dist
 DMG="dist/Island-$VERSION.dmg"
@@ -52,12 +48,7 @@ hdiutil create -volname "Island $VERSION" -srcfolder "$STAGE" -fs HFS+ -format U
 
 # Check what the tester gets: mount read only, look for borrowed assets, verify the signature.
 hdiutil attach "$DMG" -readonly -nobrowse -mountpoint "$MOUNT" -quiet
-LEAKED="$(find "$MOUNT" \( -iname '*AccessoryVideos*' -o -iname '*Borrowed*' -o -iname '*.mp4' \) -print)"
-if [ -n "$LEAKED" ]; then
-  echo "error: borrowed assets in $DMG:" >&2
-  echo "$LEAKED" >&2
-  exit 1
-fi
+scripts/check-shared-assets.sh "$MOUNT"
 codesign --verify --deep --strict "$MOUNT/Island.app"
 hdiutil detach "$MOUNT" -quiet
 

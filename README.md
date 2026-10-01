@@ -28,7 +28,7 @@ To make a tester build:
     scripts/package.sh          # dist/Island-<latest tag>.dmg
     scripts/package.sh 0.4.0    # or an explicit version
 
-`package.sh` builds with `scripts/build-app.sh --distribution`: signed with your Apple Development certificate with the hardened runtime, version and build number set from the tag and commit count, verified with `codesign --verify --deep --strict`, and never with anything from `Resources/Borrowed` (the script fails if any of it ends up in the bundle). The disk image holds Island.app, an Applications link and a "Read me first.txt" with the steps above.
+`package.sh` builds with `scripts/build-app.sh --distribution`: signed with your Apple Development certificate with the hardened runtime, version and build number set from the tag and commit count, verified with `codesign --verify --deep --strict`, and never with anything from `Resources/Borrowed`: `scripts/check-shared-assets.sh` fails the build if a Borrowed path, a file identical to a borrowed one, or any video other than the committed renders ends up in the bundle, the staging folder or the mounted image. The disk image holds Island.app, an Applications link and a "Read me first.txt" with the steps above.
 
 ## What it does
 
@@ -43,7 +43,7 @@ To make a tester build:
 9. Clipboard history: text, links, images, files; encrypted; retention 1 day to 1 year (default 30 days); pins; ignored apps.
 10. Volume and brightness HUD in the island; optional suppression of the system HUD (off by default).
 11. Power: plugged in, unplugged, low battery, full, low power mode.
-12. Accessories: AirPods and other Bluetooth audio battery per bud and case on connect.
+12. Accessories: AirPods and other Bluetooth audio battery per bud and case on connect, with Island's own spinning AirPods renders (Pro, regular, and Max in every colour) from `tools/airpods-renders`.
 13. Keep awake (15 min, 1 h, 2 h, until stopped) and a Timer tab with a 1 to 60 minute dial, pause, resume and +5m.
 14. Welcome peek on launch and unlock, and a first-run welcome tour (permissions one by one, features, where things live).
 15. Settings window, menu bar item, launch at login, hide in full screen, hide from screen capture, glass mode, contrast outline.
@@ -55,6 +55,13 @@ To make a tester build:
     swift test                  # IslandCore unit tests
     scripts/snap.sh <name>      # capture the island to build/snaps/<name>.png
     build/Island.app/Contents/MacOS/Island --render-onboarding build/snaps/onboarding   # tour pages to PNGs
+
+## AirPods renders
+
+    swift tools/airpods-renders/render.swift Resources/AccessoryVideos            # all 15 files (about 0.8 MB)
+    swift tools/airpods-renders/render.swift --sheet build/snaps/own-airpods Resources/AccessoryVideos   # contact sheet
+
+Stylized models built from SceneKit primitives, lit on pure black, one turn in 6 s at 30 fps, 96 x 96 px H.264.
 
 ## Force a state (for checking layouts)
 

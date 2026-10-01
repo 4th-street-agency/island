@@ -399,8 +399,8 @@ struct SystemPane: View {
                 Stepper("Low battery at \(threshold)%", value: $threshold, in: 5...50, step: 5)
                 Toggle("Headphones and accessories when they connect", isOn: $accessories)
                     .onChange(of: accessories) { _, on in if on { PermissionGate.release(.bluetooth) } }
-                // macOS does not report an AirPods Max's colour, so the spinning render follows this choice. Builds
-                // without the renders (shared ones) show the symbol instead, so there is nothing to choose.
+                // macOS does not report an AirPods Max's colour, so the spinning render follows this choice. A build
+                // without the renders shows the symbol instead, so there is nothing to choose.
                 if AccessoryVideoFrames.available("airpods-max-midnight") != nil {
                     Picker("AirPods Max colour", selection: $maxColor) {
                         ForEach(AccessoryVideo.maxColors, id: \.self) { color in

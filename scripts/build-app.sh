@@ -1,7 +1,7 @@
 #!/bin/bash
 # Builds Island and assembles a signed build/Island.app.
 #   scripts/build-app.sh                 this Mac's build (installed by scripts/install.sh)
-#   scripts/build-app.sh --distribution  a build to share (scripts/package.sh): never the borrowed videos, Apple
+#   scripts/build-app.sh --distribution  a build to share (scripts/package.sh): checked for anything borrowed, Apple
 #                                        Development signature with hardened runtime, verified.
 # VERSION and BUILD in the environment set CFBundleShortVersionString and CFBundleVersion in the built Info.plist.
 set -euo pipefail
@@ -41,18 +41,11 @@ fi
 if [ -f "$BIN/libIslandMediaBridge.dylib" ]; then
   cp "$BIN/libIslandMediaBridge.dylib" "$APP/Contents/Frameworks/"
 fi
-# Spinning accessory videos, only on the developer's Mac (git-ignored) and never in --distribution builds: they are
-# licensed for that Mac only. Without them Island uses SF Symbols.
-if [ "$DISTRIBUTION" = 0 ] && [ -d Resources/Borrowed/AccessoryVideos ]; then
-  cp -R Resources/Borrowed/AccessoryVideos "$APP/Contents/Resources/"
-fi
+# Island's own AirPods spin renders (tools/airpods-renders), in every build.
+cp -R Resources/AccessoryVideos "$APP/Contents/Resources/"
+# A shared build must hold nothing from Resources/Borrowed (licensed for one Mac only).
 if [ "$DISTRIBUTION" = 1 ]; then
-  LEAKED="$(find "$APP" \( -iname '*AccessoryVideos*' -o -iname '*Borrowed*' -o -iname '*.mp4' \) -print)"
-  if [ -n "$LEAKED" ]; then
-    echo "error: borrowed assets in the distribution bundle:" >&2
-    echo "$LEAKED" >&2
-    exit 1
-  fi
+  scripts/check-shared-assets.sh "$APP"
 fi
 
 if [ "$DISTRIBUTION" = 1 ]; then

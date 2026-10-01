@@ -1,4 +1,5 @@
 import AVFoundation
+import IslandCore
 import SwiftUI
 
 /// Decodes a bundled accessory spin video into frames once, off the main thread, so the island can play it as
@@ -9,14 +10,15 @@ final class AccessoryVideoFrames: ObservableObject {
     @Published private(set) var loaded: (name: String, frames: [CGImage], duration: Double)?
     private var loading: String?
 
-    /// The name if its video is in the app bundle, else nil (then the SF Symbol shows).
+    /// The first of the name's candidates (`AccessoryVideo.candidates`) whose render is in the app bundle, else nil
+    /// (then the SF Symbol shows).
     nonisolated static func available(_ name: String?) -> String? {
-        guard let name, url(for: name) != nil else { return nil }
-        return name
+        guard let name else { return nil }
+        return AccessoryVideo.candidates(for: name).first { url(for: $0) != nil }
     }
 
     nonisolated static func url(for name: String) -> URL? {
-        Bundle.main.url(forResource: name, withExtension: "mp4", subdirectory: "AccessoryVideos")
+        Bundle.main.url(forResource: name, withExtension: "mp4", subdirectory: AccessoryVideo.folder)
     }
 
     func load(_ name: String) {

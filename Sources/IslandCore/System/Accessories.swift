@@ -142,8 +142,29 @@ public struct AccessoryAnnouncement: Equatable, Sendable {
     }
 }
 
-/// Which spinning video (bundled under Resources/AccessoryVideos on the developer's Mac only) shows a connected accessory.
+/// Which spinning video shows a connected accessory. The videos are Island's own renders (tools/airpods-renders),
+/// committed in Resources/AccessoryVideos and bundled under the same folder name in every build.
 public enum AccessoryVideo {
+    /// The app bundle's resource folder holding the renders; the only place Island looks.
+    public static let folder = "AccessoryVideos"
+
+    /// Every name `name(productID:name:maxColor:)` can return, so one file each.
+    public static var allNames: [String] {
+        ["airpods-pro", "airpods-pro-2", "airpods-pro-3", "airpods-3", "airpods-4"] + maxColors.map { "airpods-max-\($0)" }
+    }
+
+    /// The files to try for a name, in order: its own render, then its family's main one (a missing colour of
+    /// AirPods Max shows midnight, an older Pro the current Pro, AirPods 3 the 4), so a gap never drops to the symbol.
+    public static func candidates(for name: String) -> [String] {
+        let family: String?
+        if name.hasPrefix("airpods-max-") { family = "airpods-max-midnight" }
+        else if name.hasPrefix("airpods-pro") { family = "airpods-pro-3" }
+        else if name == "airpods-3" { family = "airpods-4" }
+        else { family = nil }
+        guard let family, family != name else { return [name] }
+        return [name, family]
+    }
+
     /// Apple product IDs for AirPods, from system_profiler's device_productID.
     static let byProductID: [String: String] = [
         "0x200e": "airpods-pro", "0x2014": "airpods-pro-2", "0x2024": "airpods-pro-2", "0x2027": "airpods-pro-3",

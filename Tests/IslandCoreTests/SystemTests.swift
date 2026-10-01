@@ -115,3 +115,42 @@ import Testing
         #expect(peek.productID == "0x2027")
     }
 }
+
+/// Round 2 of sharing (2026-10-01): Island ships its own spin renders in Resources/AccessoryVideos and looks only there.
+@Suite struct AccessoryVideoLookupTests {
+    @Test func theExactRenderComesFirst() {
+        #expect(AccessoryVideo.candidates(for: "airpods-pro-2").first == "airpods-pro-2")
+        #expect(AccessoryVideo.candidates(for: "airpods-max-green").first == "airpods-max-green")
+        #expect(AccessoryVideo.candidates(for: "airpods-3").first == "airpods-3")
+    }
+
+    @Test func aMissingRenderFallsBackWithinItsFamily() {
+        #expect(AccessoryVideo.candidates(for: "airpods-pro") == ["airpods-pro", "airpods-pro-3"])
+        #expect(AccessoryVideo.candidates(for: "airpods-max-sky-blue") == ["airpods-max-sky-blue", "airpods-max-midnight"])
+        #expect(AccessoryVideo.candidates(for: "airpods-3") == ["airpods-3", "airpods-4"])
+        // The family's own default is not listed twice.
+        #expect(AccessoryVideo.candidates(for: "airpods-pro-3") == ["airpods-pro-3"])
+        #expect(AccessoryVideo.candidates(for: "airpods-max-midnight") == ["airpods-max-midnight"])
+        #expect(AccessoryVideo.candidates(for: "beats-studio") == ["beats-studio"])
+    }
+
+    @Test func rendersLiveOnlyInTheAppsOwnFolder() {
+        #expect(AccessoryVideo.folder == "AccessoryVideos")
+        for name in AccessoryVideo.allNames {
+            for candidate in AccessoryVideo.candidates(for: name) {
+                #expect(!candidate.contains("/"))
+                #expect(!candidate.lowercased().contains("borrowed"))
+            }
+        }
+    }
+
+    @Test func everyNameTheAppCanAskForIsListed() {
+        // One file per name `name(productID:name:maxColor:)` can return; the render tool writes exactly these.
+        #expect(AccessoryVideo.allNames.count == 15)
+        #expect(AccessoryVideo.allNames.contains("airpods-pro"))
+        #expect(AccessoryVideo.allNames.contains("airpods-max-space-gray"))
+        for color in AccessoryVideo.maxColors {
+            #expect(AccessoryVideo.allNames.contains(AccessoryVideo.name(productID: "0x201f", name: "", maxColor: color)!))
+        }
+    }
+}
