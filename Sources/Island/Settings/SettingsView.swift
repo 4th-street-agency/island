@@ -191,6 +191,7 @@ struct BreaksPane: View {
     @AppStorage(PrefKey.breaksSmartPauseFullScreen.rawValue) private var fullScreen = true
     @AppStorage(PrefKey.breaksCountdownLead.rawValue) private var lead = 10.0
     @AppStorage(PrefKey.breaksOvertimeNudge.rawValue) private var overtime = true
+    @AppStorage(PrefKey.breaksAwayMinutes.rawValue) private var awayMinutes = 5
     @AppStorage(PrefKey.breaksSoundStart.rawValue) private var soundStart = false
     @AppStorage(PrefKey.breaksSoundEnd.rawValue) private var soundEnd = false
     @AppStorage(PrefKey.breaksMessage.rawValue) private var message = "Look at something far away"
@@ -230,6 +231,13 @@ struct BreaksPane: View {
                     Toggle("Wait for me to finish typing or dragging", isOn: $waitForTyping)
                     Toggle("Pause during meetings and calls", isOn: $meetings)
                     Toggle("Pause while a full screen app is in front", isOn: $fullScreen)
+                }
+                Section("Time away") {
+                    Picker("Count time away as a break after", selection: $awayMinutes) {
+                        ForEach([2, 3, 5, 10], id: \.self) { Text("\($0) minutes").tag($0) }
+                    }
+                    Text("Reading or watching with no input never resets the countdown; being away this long does, or counts as a break once half the interval has passed.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
                 Section("Before and after a break") {
                     Picker("Countdown before a break", selection: $lead) {

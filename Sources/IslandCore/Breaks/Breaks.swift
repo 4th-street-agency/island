@@ -36,12 +36,16 @@ public struct BreakSettings: Equatable, Sendable {
     public var typingMaxWait: TimeInterval
     /// How much longer a due break waits after a pause ends.
     public var smartPauseCooldown: TimeInterval
+    /// Away (no input, a gap between ticks, sleep, or the app being closed) this long counts as time away: focus
+    /// starts over, or counts as a taken break after half the interval. Never less than the upcoming break's own
+    /// length. Reading or watching for less than this just holds the count.
+    public var awayThreshold: TimeInterval
 
     public init(interval: TimeInterval = 1200, shortDuration: TimeInterval = 45, longBreaksEnabled: Bool = true,
                 longEvery: Int = 4, longDuration: TimeInterval = 180, enforcement: BreakEnforcement = .balanced,
                 snoozesPerDay: Int? = nil, countdownLead: TimeInterval = 10, idleStop: TimeInterval = 120,
                 waitForTyping: Bool = true, typingQuiet: TimeInterval = 2, typingMaxWait: TimeInterval = 60,
-                smartPauseCooldown: TimeInterval = 60) {
+                smartPauseCooldown: TimeInterval = 60, awayThreshold: TimeInterval = 300) {
         self.interval = interval
         self.shortDuration = shortDuration
         self.longBreaksEnabled = longBreaksEnabled
@@ -55,6 +59,7 @@ public struct BreakSettings: Equatable, Sendable {
         self.typingQuiet = typingQuiet
         self.typingMaxWait = typingMaxWait
         self.smartPauseCooldown = smartPauseCooldown
+        self.awayThreshold = awayThreshold
     }
 
     /// Breaks count from 1; break n is long when long breaks are on and n is a multiple of `longEvery`.
@@ -82,6 +87,24 @@ public struct BreakInput: Equatable, Sendable {
     }
 }
 
+/// The clock's progress, kept across relaunches so a reinstall or a crash does not send the countdown back to the
+/// start. `savedAt` is when it was written: the time since then is applied as time away on restore.
+public struct BreakProgress: Equatable, Sendable {
+    public var focusSeconds: TimeInterval
+    public var breakNumber: Int
+    public var lastTakenAt: Date
+    public var consecutiveMisses: Int
+    public var savedAt: Date
+
+    public init(focusSeconds: TimeInterval, breakNumber: Int, lastTakenAt: Date, consecutiveMisses: Int, savedAt: Date) {
+        self.focusSeconds = focusSeconds
+        self.breakNumber = breakNumber
+        self.lastTakenAt = lastTakenAt
+        self.consecutiveMisses = consecutiveMisses
+        self.savedAt = savedAt
+    }
+}
+
 public enum BreakEvent: Equatable, Sendable {
     case countdownStarted(secondsLeft: Int)
     case breakStarted(kind: BreakKind, duration: TimeInterval)
@@ -105,8 +128,8 @@ public enum BreakPhase: Equatable, Sendable {
 ///
 /// Focus counts one second per tick while Isaac is using the Mac. The break is due at `interval` of focus (later
 /// when postponed); a countdown runs for `countdownLead` before it. Being away (no input, a gap between ticks, or
-/// sleep) at least as long as the upcoming break resets focus; it counts as taking the break only after at least
-/// half the interval of focus. Break numbers count from 1 and pick short or long (`BreakSettings.kind(ofBreak:)`);
+/// sleep) for `awayLength` (the away threshold, at least the upcoming break's length) resets focus; it counts as
+/// taking the break only after at least half the interval of focus. Shorter quiet, such as reading, just holds it. Break numbers count from 1 and pick short or long (`BreakSettings.kind(ofBreak:)`);
 /// a taken, skipped or naturally taken break advances the number, a postponed one does not.
 public struct BreakScheduler: Equatable, Sendable {
     /// How long a Balanced break runs before Skip is allowed.
@@ -119,6 +142,8 @@ public struct BreakScheduler: Equatable, Sendable {
     public static let freshInput: TimeInterval = 2
     /// Counts restored from saved state are clamped to 0...this.
     public static let maxRestoredCount = 10_000
+    /// Restored focus is clamped to 0...this (a day).
+    public static let maxRestoredFocus: TimeInterval = 86_400
     /// Away this long clears the run of missed breaks.
     public static let missesClearAway: TimeInterval = 30 * 60
     /// Shortening the interval never leaves the next break closer than this.
@@ -167,6 +192,10 @@ public struct BreakScheduler: Equatable, Sendable {
 
     public var upcomingKind: BreakKind { settings.kind(ofBreak: breakNumber) }
     public var upcomingDuration: TimeInterval { settings.duration(of: upcomingKind) }
+
+    /// How long without input (or ticks, or the app) counts as being away: the threshold, but never less than the
+    /// upcoming break, which would otherwise be "taken" by simply reading.
+    public var awayLength: TimeInterval { max(settings.awayThreshold, upcomingDuration) }
 
     private var dueFocus: TimeInterval { postponedDue ?? settings.interval }
 
@@ -235,7 +264,7 @@ public struct BreakScheduler: Equatable, Sendable {
         // Away time only counts once per absence, and never the idle time that ran through a break.
         let idleSince = now.addingTimeInterval(-input.secondsSinceInput)
         let freshIdle = idleSince >= max(focusResetAt, smartPausedAt)
-        if freshIdle && input.secondsSinceInput >= upcomingDuration {
+        if freshIdle && input.secondsSinceInput >= awayLength {
             wasAway(now)
             return []
         }
@@ -351,6 +380,27 @@ public struct BreakScheduler: Equatable, Sendable {
         if let pausedUntil, pausedUntil > now, !isOnBreak { pause(until: pausedUntil, now: now) }
     }
 
+    /// What to keep across a relaunch.
+    public func progress(now: Date) -> BreakProgress {
+        BreakProgress(focusSeconds: focusSeconds, breakNumber: breakNumber, lastTakenAt: lastBreakAt,
+                      consecutiveMisses: consecutiveMisses, savedAt: now)
+    }
+
+    /// After a relaunch: the saved progress when it is from today, with the time since it was saved applied as time
+    /// away through the usual rule (a gap of `awayLength` or more resets focus or counts as a taken break).
+    public mutating func restore(progress: BreakProgress, now: Date) {
+        guard !isOnBreak, calendar.isDate(progress.savedAt, inSameDayAs: now) else { return }
+        let savedAt = min(progress.savedAt, now)
+        focusSeconds = min(Self.maxRestoredFocus, max(0, progress.focusSeconds))
+        breakNumber = min(Self.maxRestoredCount, max(1, progress.breakNumber))
+        consecutiveMisses = min(Self.maxRestoredCount, max(0, progress.consecutiveMisses))
+        lastBreakAt = min(progress.lastTakenAt, now)
+        // Idle time since the save is part of the gap, not new focus; idle time before it never counted.
+        focusResetAt = savedAt
+        smartPausedAt = savedAt
+        cameBack(after: now.timeIntervalSince(savedAt), now: now)
+    }
+
     /// New settings. Shortening the interval never brings the next break closer than a minute.
     public mutating func updateSettings(_ new: BreakSettings) {
         let shorter = new.interval < settings.interval
@@ -436,7 +486,7 @@ public struct BreakScheduler: Equatable, Sendable {
 
     /// A gap between ticks, or sleep, of `away` seconds.
     private mutating func cameBack(after away: TimeInterval, now: Date) {
-        if away >= upcomingDuration {
+        if away >= awayLength {
             wasAway(now)
         } else {
             // Too short to be a break, but a countdown or typing wait has lost its warning: run it again.

@@ -137,6 +137,7 @@ final class BreaksFeature: ObservableObject, IslandFeature {
         shownCountdown = nil
         syncOnBreak()
         publishCountdown(now)
+        saveProgress(now: now)
     }
 
     private func act(_ body: (inout BreakScheduler, Date) -> [BreakEvent]) {
@@ -157,6 +158,7 @@ final class BreaksFeature: ObservableObject, IslandFeature {
         let events = next.tick(now: now, input: input)
         if next != scheduler { scheduler = next }
         handle(events, now: now)
+        if now.timeIntervalSince(lastProgressSave) >= Self.progressSaveInterval { saveProgress(now: now) }
     }
 
     private func smartPause() -> BreakPauseReason {
@@ -241,6 +243,21 @@ final class BreaksFeature: ObservableObject, IslandFeature {
     }
 
     private var savedState: SavedState?
+    /// How often the clock's progress is written while running (and on quit); a crash loses at most this much.
+    private static let progressSaveInterval: TimeInterval = 15
+    private var lastProgressSave = Date.distantPast
+
+    /// Writes the clock's progress (breaks.state.focus and friends). Also called on quit.
+    func saveProgress(now: Date = Date()) {
+        guard restored, isEnabled else { return }
+        let progress = scheduler.progress(now: now)
+        Prefs.set(progress.focusSeconds, .breaksStateFocus)
+        Prefs.set(progress.breakNumber, .breaksStateNumber)
+        Prefs.set(progress.lastTakenAt.timeIntervalSince1970, .breaksStateLastTaken)
+        Prefs.set(progress.consecutiveMisses, .breaksStateMisses)
+        Prefs.set(progress.savedAt.timeIntervalSince1970, .breaksStateSavedAt)
+        lastProgressSave = now
+    }
 
     /// Writes today's counts and a manual pause only when they change (a snooze, a skip, a pause, a new day).
     private func saveStateIfChanged() {
@@ -260,6 +277,13 @@ final class BreaksFeature: ObservableObject, IslandFeature {
         scheduler.restore(day: Date(timeIntervalSince1970: day), snoozes: Prefs.int(.breaksStateSnoozes),
                           skipped: Prefs.int(.breaksStateSkipped),
                           pausedUntil: pausedUntil > 0 ? Date(timeIntervalSince1970: pausedUntil) : nil, now: now)
+        // Progress is only ever saved with a save time; defaults read 0 before the first save.
+        let savedAt = Prefs.double(.breaksStateSavedAt)
+        guard savedAt > 0 else { return }
+        scheduler.restore(progress: BreakProgress(
+            focusSeconds: Prefs.double(.breaksStateFocus), breakNumber: Prefs.int(.breaksStateNumber),
+            lastTakenAt: Date(timeIntervalSince1970: Prefs.double(.breaksStateLastTaken)),
+            consecutiveMisses: Prefs.int(.breaksStateMisses), savedAt: Date(timeIntervalSince1970: savedAt)), now: now)
     }
 
     /// What the Breaks page and break screen show: phase, counts, the countdown to the next break to the second,
@@ -303,7 +327,8 @@ final class BreaksFeature: ObservableObject, IslandFeature {
             waitForTyping: Prefs.bool(.breaksWaitForTyping),
             typingQuiet: max(0, Prefs.double(.breaksTypingQuiet)),
             typingMaxWait: max(0, Prefs.double(.breaksTypingMaxWait)),
-            smartPauseCooldown: max(0, Prefs.double(.breaksSmartPauseCooldown)))
+            smartPauseCooldown: max(0, Prefs.double(.breaksSmartPauseCooldown)),
+            awayThreshold: max(60, Prefs.double(.breaksAwayMinutes) * 60))
     }
 }
 

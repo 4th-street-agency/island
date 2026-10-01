@@ -130,11 +130,11 @@ private struct Rig {
 
     // MARK: Natural breaks
 
-    @Test func beingAwayAsLongAsTheBreakCountsAsTakingIt() {
+    @Test func beingAwayForTheAwayThresholdCountsAsTakingTheBreak() {
         var rig = Rig()
         rig.run(600)
         let away = rig.now
-        let events = rig.run(45, idleSince: away)
+        let events = rig.run(300, idleSince: away)
         #expect(rig.scheduler.focusSeconds == 0)
         #expect(rig.scheduler.breakNumber == 2)
         #expect(rig.scheduler.skippedToday == 0)
@@ -156,21 +156,24 @@ private struct Rig {
     }
 
     @Test func aShortAwayIsNotABreak() {
-        var rig = Rig()
-        rig.run(600)
-        let away = rig.now
-        rig.run(44, idleSince: away)
-        #expect(rig.scheduler.breakNumber == 1)
-        #expect(rig.scheduler.focusSeconds == 644)
+        // 45 s, 2 min and 4 min of reading never reset focus (the idle stop only holds it after 2 minutes).
+        for (seconds, focus) in [(44, 644.0), (45, 645.0), (120, 719.0), (240, 719.0)] {
+            var rig = Rig()
+            rig.run(600)
+            let away = rig.now
+            rig.run(seconds, idleSince: away)
+            #expect(rig.scheduler.breakNumber == 1)
+            #expect(rig.scheduler.focusSeconds == focus)
+        }
     }
 
-    @Test func theUpcomingLongBreakNeedsALongerAway() {
+    @Test func theUpcomingLongBreakStillNeedsTheFullAwayThreshold() {
         var rig = Rig()
         rig.scheduler.setFocus(600, breakNumber: 4)
         let away = rig.now
         rig.run(60, idleSince: away)
         #expect(rig.scheduler.breakNumber == 4)
-        rig.run(120, idleSince: away)
+        rig.run(240, idleSince: away)
         #expect(rig.scheduler.breakNumber == 5)
         #expect(rig.scheduler.focusSeconds == 0)
     }
@@ -446,7 +449,7 @@ private struct Rig {
         rig.run(10 * 60, paused: .meeting)
         // The call ends and Isaac leaves the Mac: from then on the quiet is real time away.
         let leftAt = rig.now
-        rig.run(60, idleSince: leftAt)
+        rig.run(300, idleSince: leftAt)
         #expect(rig.scheduler.breakNumber == 2)
     }
 
@@ -671,16 +674,14 @@ private struct Rig {
         #expect(rig.scheduler.phase == .paused(.meeting))
     }
 
-    @Test func beingAwayDuringTheCountdownIsANaturalBreak() {
+    @Test func readingDuringTheCountdownStillStartsTheBreak() {
         var rig = Rig()
         rig.run(1150)
-        // Reading with no input: the countdown starts, then the away time reaches the break length.
+        // Reading with no input is not being away: the countdown runs, then the break starts as scheduled.
         let away = rig.now
-        let events = rig.run(45, idleSince: away)
-        #expect(events == [.countdownStarted(secondsLeft: 10)])
-        #expect(rig.scheduler.phase == .focusing)
-        #expect(rig.scheduler.breakNumber == 2)
-        #expect(rig.scheduler.focusSeconds == 0)
+        #expect(rig.run(45, idleSince: away) == [.countdownStarted(secondsLeft: 10)])
+        #expect(rig.run(5, idleSince: away) == [.breakStarted(kind: .short, duration: 45)])
+        #expect(rig.scheduler.breakNumber == 1)
     }
 
     @Test func resumingDelaysADueBreakByTheCooldown() {
@@ -700,7 +701,7 @@ private struct Rig {
         var rig = Rig()
         rig.run(300)
         let away = rig.now
-        #expect(rig.run(45, idleSince: away).isEmpty)
+        #expect(rig.run(300, idleSince: away).isEmpty)
         #expect(rig.scheduler.focusSeconds == 0)
         #expect(rig.scheduler.breakNumber == 1)
         // Once, not again every second of the same absence.
@@ -712,10 +713,10 @@ private struct Rig {
 
     @Test func halfTheIntervalOfFocusMakesAnAbsenceABreak() {
         var rig = Rig()
-        rig.run(556)
+        rig.run(481)
         let away = rig.now
-        // 44 more seconds count while idle, reaching 600 (half of 1200) as the absence reaches 45 s.
-        rig.run(45, idleSince: away)
+        // 119 more seconds count while idle, reaching 600 (half of 1200) as the absence reaches 5 minutes.
+        rig.run(300, idleSince: away)
         #expect(rig.scheduler.breakNumber == 2)
     }
 
@@ -728,7 +729,7 @@ private struct Rig {
         for _ in 0..<3 {
             rig.run(180)
             let away = rig.now
-            rig.run(45, idleSince: away)
+            rig.run(300, idleSince: away)
         }
         #expect(rig.scheduler.breakNumber == 5)
         #expect(rig.runToBreak().contains(.breakStarted(kind: .short, duration: 45)))
@@ -774,7 +775,7 @@ private struct Rig {
     @Test func aSleepAfterLittleFocusOnlyResetsFocus() {
         var rig = Rig()
         rig.run(300)
-        rig.jump(60)
+        rig.jump(300)
         rig.run(1)
         #expect(rig.scheduler.focusSeconds == 0)
         #expect(rig.scheduler.breakNumber == 1)
@@ -947,6 +948,202 @@ private struct Rig {
         #expect(rig.scheduler.skippedToday == 0)
         #expect(rig.scheduler.phase == .focusing)
         #expect(rig.scheduler.manualPauseUntil == nil)
+    }
+}
+
+/// Round 6 (Isaac 2026-10-01, "the timer isn't fully counting down, or keeps getting reset due to restarts"):
+/// reading or watching is not being away, and the countdown survives a relaunch.
+@Suite struct BreakAwayTests {
+    @Test func awayThresholdDefaultsToFiveMinutes() {
+        #expect(BreakSettings().awayThreshold == 300)
+    }
+
+    @Test(arguments: [45, 120, 239, 299])
+    func readingForUpToFiveMinutesNeverResetsFocus(seconds: Int) {
+        // Short of half the interval, where a long enough absence only resets (so a reset would show as 0).
+        var rig = Rig()
+        rig.run(300)
+        let before = rig.scheduler.focusSeconds
+        let away = rig.now
+        rig.run(seconds, idleSince: away)
+        #expect(rig.scheduler.focusSeconds >= before)
+        #expect(rig.scheduler.breakNumber == 1)
+        // Back at the keyboard: the count carries on from where it held.
+        let held = rig.scheduler.focusSeconds
+        rig.run(10)
+        #expect(rig.scheduler.focusSeconds == held + 10)
+    }
+
+    @Test func focusHoldsBetweenTheIdleStopAndTheAwayThreshold() {
+        var rig = Rig()
+        rig.run(300)
+        let away = rig.now
+        rig.run(119, idleSince: away)
+        #expect(rig.scheduler.focusSeconds == 419)
+        rig.run(150, idleSince: away) // idle 120 to 269: no accrual, no reset
+        #expect(rig.scheduler.focusSeconds == 419)
+        #expect(rig.scheduler.breakNumber == 1)
+    }
+
+    @Test func fiveMinutesAwayResetsFocusWithTheHalfIntervalRule() {
+        // Under half the interval of focus: focus starts over, the break number stays.
+        var rig = Rig()
+        rig.run(300)
+        let away = rig.now
+        rig.run(299, idleSince: away)
+        #expect(rig.scheduler.focusSeconds == 419)
+        rig.run(1, idleSince: away)
+        #expect(rig.scheduler.focusSeconds == 0)
+        #expect(rig.scheduler.breakNumber == 1)
+        // Half the interval or more (480 + the 119 idle seconds that count = 599, then 600): a taken break.
+        var taken = Rig()
+        taken.run(481)
+        let leftAt = taken.now
+        taken.run(300, idleSince: leftAt)
+        #expect(taken.scheduler.breakNumber == 2)
+        var notQuite = Rig()
+        notQuite.run(480)
+        let leftToo = notQuite.now
+        notQuite.run(300, idleSince: leftToo)
+        #expect(notQuite.scheduler.breakNumber == 1)
+        #expect(notQuite.scheduler.focusSeconds == 0)
+    }
+
+    @Test func aLongBreakStillNeedsFiveMinutesAway() {
+        var rig = Rig()
+        rig.scheduler.setFocus(600, breakNumber: 4)
+        let away = rig.now
+        rig.run(299, idleSince: away)
+        #expect(rig.scheduler.breakNumber == 4)
+        rig.run(1, idleSince: away)
+        #expect(rig.scheduler.breakNumber == 5)
+    }
+
+    @Test func aShorterThresholdNeverBeatsTheBreakLength() {
+        // 2 minutes configured, but the upcoming long break lasts 3: away must last at least as long as the break.
+        var settings = BreakSettings()
+        settings.awayThreshold = 120
+        var rig = Rig(settings)
+        rig.scheduler.setFocus(600, breakNumber: 4)
+        let away = rig.now
+        rig.run(179, idleSince: away)
+        #expect(rig.scheduler.breakNumber == 4)
+        rig.run(1, idleSince: away)
+        #expect(rig.scheduler.breakNumber == 5)
+    }
+
+    @Test func aStalledTickShorterThanTheThresholdKeepsFocus() {
+        var rig = Rig()
+        rig.run(300)
+        rig.jump(240)
+        rig.run(1)
+        #expect(rig.scheduler.focusSeconds == 300)
+        rig.jump(300)
+        rig.run(1)
+        #expect(rig.scheduler.focusSeconds == 0)
+    }
+
+    @Test func aShortSleepKeepsFocusAndALongOneResetsIt() {
+        var rig = Rig()
+        rig.run(300)
+        rig.scheduler.sleep(now: rig.now)
+        rig.jump(240)
+        rig.scheduler.wake(now: rig.now)
+        #expect(rig.scheduler.focusSeconds == 300)
+        rig.scheduler.sleep(now: rig.now)
+        rig.jump(300)
+        rig.scheduler.wake(now: rig.now)
+        #expect(rig.scheduler.focusSeconds == 0)
+    }
+
+    // MARK: Relaunch
+
+    @Test func progressSurvivesARelaunchWithinTheDay() {
+        var old = Rig()
+        old.run(900)
+        let progress = old.scheduler.progress(now: old.now)
+        #expect(progress.focusSeconds == 900)
+        // Reinstall: back up 20 s later, while Isaac was still reading (idle since before the relaunch).
+        var fresh = Rig(now: old.now + 20)
+        fresh.scheduler.restore(progress: progress, now: fresh.now)
+        #expect(fresh.scheduler.focusSeconds == 900)
+        #expect(fresh.scheduler.focusUntilBreak == 300)
+        fresh.run(10, idleSince: old.now)
+        #expect(fresh.scheduler.focusSeconds == 910)
+    }
+
+    @Test func breakNumberMissesAndLastTakenSurvive() {
+        var settings = BreakSettings()
+        settings.enforcement = .casual
+        var old = Rig(settings)
+        old.runToBreak()
+        old.scheduler.skip(now: old.now)
+        old.run(400)
+        let progress = old.scheduler.progress(now: old.now)
+        var fresh = Rig(settings, now: old.now + 30)
+        fresh.scheduler.restore(progress: progress, now: fresh.now)
+        #expect(fresh.scheduler.breakNumber == 2)
+        #expect(fresh.scheduler.consecutiveMisses == 1)
+        #expect(fresh.scheduler.lastBreakAt == old.scheduler.lastBreakAt)
+        #expect(fresh.scheduler.focusSeconds == old.scheduler.focusSeconds)
+    }
+
+    @Test func aLongGapCountsAsBeingAwayThroughTheSameRule() {
+        // 5 minutes down with little focus: focus starts over, number stays.
+        var old = Rig()
+        old.run(300)
+        let little = old.scheduler.progress(now: old.now)
+        var a = Rig(now: old.now + 300)
+        a.scheduler.restore(progress: little, now: a.now)
+        #expect(a.scheduler.focusSeconds == 0)
+        #expect(a.scheduler.breakNumber == 1)
+        // With half the interval or more: it counts as the break.
+        var busy = Rig()
+        busy.run(700)
+        let lots = busy.scheduler.progress(now: busy.now)
+        var b = Rig(now: busy.now + 300)
+        b.scheduler.restore(progress: lots, now: b.now)
+        #expect(b.scheduler.focusSeconds == 0)
+        #expect(b.scheduler.breakNumber == 2)
+        // Just under the threshold: nothing lost.
+        var c = Rig(now: busy.now + 299)
+        c.scheduler.restore(progress: lots, now: c.now)
+        #expect(c.scheduler.focusSeconds == 700)
+        #expect(c.scheduler.breakNumber == 1)
+    }
+
+    @Test func aGapOfHalfAnHourAlsoClearsMisses() {
+        var settings = BreakSettings()
+        settings.enforcement = .casual
+        var old = Rig(settings)
+        old.runToBreak()
+        old.scheduler.skip(now: old.now)
+        let progress = old.scheduler.progress(now: old.now)
+        #expect(progress.consecutiveMisses == 1)
+        var fresh = Rig(settings, now: old.now + 30 * 60)
+        fresh.scheduler.restore(progress: progress, now: fresh.now)
+        #expect(fresh.scheduler.consecutiveMisses == 0)
+    }
+
+    @Test func yesterdaysProgressIsIgnored() {
+        var old = Rig()
+        old.run(900)
+        let progress = old.scheduler.progress(now: old.now)
+        var fresh = Rig(now: old.now + 86_400)
+        fresh.scheduler.restore(progress: progress, now: fresh.now)
+        #expect(fresh.scheduler.focusSeconds == 0)
+        #expect(fresh.scheduler.breakNumber == 1)
+    }
+
+    @Test func restoredProgressIsClampedAndNeverFromTheFuture() {
+        var rig = Rig()
+        let bad = BreakProgress(focusSeconds: 1e12, breakNumber: -4, lastTakenAt: rig.now + 99_999,
+                                consecutiveMisses: Int.max, savedAt: rig.now + 5_000)
+        rig.scheduler.restore(progress: bad, now: rig.now)
+        #expect(rig.scheduler.focusSeconds <= BreakScheduler.maxRestoredFocus)
+        #expect(rig.scheduler.breakNumber == 1)
+        #expect(rig.scheduler.consecutiveMisses <= BreakScheduler.maxRestoredCount)
+        #expect(rig.scheduler.lastBreakAt <= rig.now)
     }
 }
 

@@ -45,6 +45,8 @@ enum PrefKey: String {
     case breaksSnoozesPerDay = "breaks.snoozesPerDay"
     case breaksCountdownLead = "breaks.countdownLead"
     case breaksIdleStop = "breaks.idleStop"
+    /// Minutes without input that count as time away (focus resets, or a break is taken): 2, 3, 5 or 10.
+    case breaksAwayMinutes = "breaks.awayMinutes"
     case breaksWaitForTyping = "breaks.waitForTyping"
     case breaksTypingQuiet = "breaks.typingQuiet"
     case breaksTypingMaxWait = "breaks.typingMaxWait"
@@ -62,6 +64,14 @@ enum PrefKey: String {
     case breaksStateSnoozes = "breaks.state.snoozes"
     case breaksStateSkipped = "breaks.state.skipped"
     case breaksStatePausedUntil = "breaks.state.pausedUntil"
+    // The clock's progress, so a relaunch or reinstall keeps the countdown: focus seconds, the upcoming break's
+    // number, when the last break was taken, the run of missed breaks, and when this was written (all dates seconds
+    // since 1970). Restored only when savedAt is today; the time since then counts as time away.
+    case breaksStateFocus = "breaks.state.focus"
+    case breaksStateNumber = "breaks.state.number"
+    case breaksStateLastTaken = "breaks.state.lastTaken"
+    case breaksStateMisses = "breaks.state.misses"
+    case breaksStateSavedAt = "breaks.state.savedAt"
 }
 
 enum Prefs {
@@ -80,7 +90,7 @@ enum Prefs {
             .breaksEnabled: true, .breaksInterval: 1200, .breaksShortDuration: 45, .breaksLongEnabled: true,
             .breaksLongEvery: 4, .breaksLongDuration: 180, .breaksEnforcement: BreakEnforcement.balanced.rawValue,
             .breaksSnoozesPerDay: 0, .breaksCountdownLead: 10, .breaksIdleStop: 120, .breaksWaitForTyping: true,
-            .breaksTypingQuiet: 2, .breaksTypingMaxWait: 60, .breaksSmartPauseCooldown: 60,
+            .breaksAwayMinutes: 5, .breaksTypingQuiet: 2, .breaksTypingMaxWait: 60, .breaksSmartPauseCooldown: 60,
             .breaksSmartPauseMeetings: true, .breaksSmartPauseFullScreen: true,
             .breaksMessage: "Look at something far away", .breaksSoundStart: false, .breaksSoundEnd: false,
             .breaksDoubleEscapeSkips: true, .breaksOvertimeNudge: true,

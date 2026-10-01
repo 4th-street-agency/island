@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var breakScreen: BreakWindowController?
     private var settingsObserver: NSObjectProtocol?
     private var prefsObserver: NSObjectProtocol?
+    private var terminateSignal: DispatchSourceSignal?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         Prefs.registerDefaults()
@@ -31,6 +32,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             forName: UserDefaults.didChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.statusItem?.sync() } }
         model.start()
+        // `pkill` (every reinstall) sends SIGTERM, which would otherwise end the process without a goodbye: route it
+        // through a normal quit so the break clock's progress is saved first.
+        signal(SIGTERM, SIG_IGN)
+        let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        source.setEventHandler { NSApp.terminate(nil) }
+        source.resume()
+        terminateSignal = source
     }
 
     func openSettings() {
@@ -51,6 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        model.breaks.saveProgress()
         SystemHUDSuppressor.shared.disable()
     }
 }
