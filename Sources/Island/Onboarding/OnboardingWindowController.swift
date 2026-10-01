@@ -7,10 +7,10 @@ import IslandCore
 @MainActor
 final class OnboardingWindowController: NSObject, NSWindowDelegate {
     private let app: AppModel
-    private let openSettings: (SettingsTab) -> Void
+    private let openSettings: (SettingsPage) -> Void
     private var window: NSWindow?
 
-    init(app: AppModel, openSettings: @escaping (SettingsTab) -> Void) {
+    init(app: AppModel, openSettings: @escaping (SettingsPage) -> Void) {
         self.app = app
         self.openSettings = openSettings
     }
@@ -21,7 +21,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
     func show(activate: Bool = true) {
         if window == nil {
             let model = OnboardingModel(app: app)
-            model.openSettings = { [weak self] tab in self?.openSettings(tab) }
+            model.openSettings = { [weak self] page in self?.openSettings(page) }
             model.onFinish = { [weak self] in self?.close() }
             let window = Self.makeWindow(OnboardingView(model: model))
             window.delegate = self

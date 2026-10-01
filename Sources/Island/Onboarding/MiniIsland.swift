@@ -135,11 +135,27 @@ struct MiniIsland: View {
             .padding(.trailing, 10)
             .frame(height: height)
         case .panel:
-            panel
+            MiniPanelContent()
         }
     }
 
-    private var panel: some View {
+    /// A warm gradient stands in for album art.
+    static let artwork: NSImage = {
+        let size = NSSize(width: 96, height: 96)
+        return NSImage(size: size, flipped: false) { rect in
+            let gradient = NSGradient(colors: [NSColor(red: 1.0, green: 0.62, blue: 0.25, alpha: 1),
+                                               NSColor(red: 0.93, green: 0.27, blue: 0.47, alpha: 1),
+                                               NSColor(red: 0.38, green: 0.2, blue: 0.62, alpha: 1)])
+            gradient?.draw(in: rect, angle: -60)
+            return true
+        }
+    }()
+}
+
+/// The open panel as the small islands draw it (the tour and the Settings Island preview): the header's tab and
+/// control icons, and a Now Playing card with stand-in artwork.
+struct MiniPanelContent: View {
+    var body: some View {
         VStack(spacing: 10) {
             HStack(spacing: 4) {
                 ForEach(PanelTab.tabBarCases, id: \.self) { tab in
@@ -156,7 +172,7 @@ struct MiniIsland: View {
                 HeaderIcon(symbol: "gearshape")
             }
             HStack(spacing: 12) {
-                ArtworkView(image: Self.artwork, size: 96, corner: 14)
+                ArtworkView(image: MiniIsland.artwork, size: 96, corner: 14)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Golden hour").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
                     Text("Island Radio").font(.system(size: 12)).foregroundStyle(.white.opacity(0.6))
@@ -182,16 +198,4 @@ struct MiniIsland: View {
         .padding(.top, 10)
         .padding(.bottom, IslandMetrics.panelInset)
     }
-
-    /// A warm gradient stands in for album art.
-    static let artwork: NSImage = {
-        let size = NSSize(width: 96, height: 96)
-        return NSImage(size: size, flipped: false) { rect in
-            let gradient = NSGradient(colors: [NSColor(red: 1.0, green: 0.62, blue: 0.25, alpha: 1),
-                                               NSColor(red: 0.93, green: 0.27, blue: 0.47, alpha: 1),
-                                               NSColor(red: 0.38, green: 0.2, blue: 0.62, alpha: 1)])
-            gradient?.draw(in: rect, angle: -60)
-            return true
-        }
-    }()
 }

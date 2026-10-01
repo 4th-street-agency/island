@@ -64,13 +64,15 @@ struct AccessoryVideoView: View {
     let name: String
     let fallbackSymbol: String
     let height: CGFloat
+    /// Settings previews hold the spin on its current frame while their page is not on screen.
+    var paused = false
     @ObservedObject private var frames = AccessoryVideoFrames.shared
     @State private var start = Date()
 
     var body: some View {
         Group {
             if let loaded = frames.loaded, loaded.name == name, loaded.duration > 0 {
-                TimelineView(.animation) { context in
+                TimelineView(.animation(paused: paused)) { context in
                     let elapsed = context.date.timeIntervalSince(start).truncatingRemainder(dividingBy: loaded.duration)
                     let index = min(loaded.frames.count - 1, Int(elapsed / loaded.duration * Double(loaded.frames.count)))
                     Image(decorative: loaded.frames[index], scale: 2)

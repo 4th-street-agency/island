@@ -40,6 +40,12 @@ final class CalendarFeature: ObservableObject, IslandFeature {
 
     var upcoming: [CalendarItem] { EventPicker.upcoming(events, now: Date()) }
 
+    /// Offscreen Settings renders only (`SettingsSnapshots`): demo calendars, as if access were granted.
+    func showPreview(_ groups: [CalendarGroup]) {
+        access = .granted
+        calendarGroups = groups
+    }
+
     func syncWithPrefs() {
         let enabled = Prefs.bool(.calendarEnabled)
         if enabled, !running {

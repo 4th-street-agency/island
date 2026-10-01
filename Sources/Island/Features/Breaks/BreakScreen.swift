@@ -290,7 +290,7 @@ struct BreakScreenView: View {
 
 /// The time and date at the top center of a break screen (round 8). 40 pt down, which also clears a MacBook's
 /// notch (about 33 pt). It redraws exactly on each minute, and only then.
-private struct BreakClock: View {
+struct BreakClock: View {
     static let topInset: CGFloat = 40
 
     var body: some View {
@@ -309,11 +309,14 @@ private struct BreakClock: View {
     }
 }
 
-private struct BreakContent: View {
+/// The middle of a break screen. Also drawn, scaled down and without input, as the Breaks page preview in Settings.
+struct BreakContent: View {
     let session: BreakScreenModel.Session
     let now: Date
     @ObservedObject var breaks: BreaksFeature
     let showsControls: Bool
+    /// The Settings preview: no break is running, so Skip is drawn as it is once it can be used.
+    var preview = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -365,7 +368,7 @@ private struct BreakContent: View {
                 case .casual:
                     Button("Skip") { breaks.skip() }.buttonStyle(BreakPillStyle())
                 case .balanced:
-                    BalancedSkip(startedAt: session.startedAt, ready: breaks.scheduler.canSkip(now: now)) { breaks.skip() }
+                    BalancedSkip(startedAt: session.startedAt, ready: preview || breaks.scheduler.canSkip(now: now)) { breaks.skip() }
                 case .hardcore:
                     EmptyView()
                 }

@@ -1,4 +1,5 @@
 import AppKit
+import IslandCore
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -30,12 +31,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem = StatusItemController(model: model) { [weak self] in self?.openSettings() }
         fullScreenWatcher = FullScreenWatcher(model: model) { ScreenLocator.screen(for: Prefs.string(.display)) }
         breakScreen = BreakWindowController(breaks: model.breaks)
-        onboarding = OnboardingWindowController(app: model) { [weak self] tab in self?.openSettings(tab: tab) }
+        onboarding = OnboardingWindowController(app: model) { [weak self] page in self?.openSettings(page: page) }
         settingsObserver = NotificationCenter.default.addObserver(
             forName: .islandOpenSettings, object: nil, queue: .main
         ) { [weak self] note in
-            let tab = note.object as? SettingsTab
-            MainActor.assumeIsolated { self?.openSettings(tab: tab) }
+            let page = note.object as? SettingsPage
+            MainActor.assumeIsolated { self?.openSettings(page: page) }
         }
         onboardingObservers = [
             NotificationCenter.default.addObserver(forName: .islandShowOnboarding, object: nil, queue: .main) { [weak self] note in
@@ -44,6 +45,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             },
             NotificationCenter.default.addObserver(forName: .islandCloseOnboarding, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.onboarding?.close() }
+            },
+            NotificationCenter.default.addObserver(forName: .islandShowSettingsQuietly, object: nil, queue: .main) { [weak self] note in
+                let page = note.object as? SettingsPage
+                MainActor.assumeIsolated { self?.settings?.show(page: page, activate: false) }
+            },
+            NotificationCenter.default.addObserver(forName: .islandCloseSettings, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.settings?.close() }
             },
         ]
         prefsObserver = NotificationCenter.default.addObserver(
@@ -65,9 +73,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    func openSettings(tab: SettingsTab? = nil) {
+    func openSettings(page: SettingsPage? = nil) {
         model.send(.escape)
-        settings?.show(tab: tab)
+        settings?.show(page: page)
     }
 
     /// With no menu bar icon, opening Island again (Spotlight, Finder, Launchpad) is how Settings is reached.

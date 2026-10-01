@@ -1,4 +1,5 @@
 import AppKit
+import IslandCore
 
 /// Notices a drag in progress anywhere on screen by polling the drag pasteboard while the mouse is down.
 /// Polling (10 Hz, only touching the pasteboard while a button is held) works even when drag sessions

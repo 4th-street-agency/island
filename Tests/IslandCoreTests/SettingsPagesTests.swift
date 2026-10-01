@@ -1,0 +1,81 @@
+import Foundation
+import Testing
+@testable import IslandCore
+
+/// The Settings window's sidebar (2026-10-01): eleven pages in a fixed order, and every preference owned by one.
+@Suite struct SettingsPageTests {
+    @Test func pagesRunInTheSidebarOrder() {
+        #expect(SettingsPage.allCases == [.general, .island, .nowPlaying, .calendar, .agents, .breaks, .timer, .tray,
+                                          .hud, .power, .about])
+        #expect(SettingsPage.allCases.map(\.title) == [
+            "General", "Island", "Now Playing", "Calendar", "Agents", "Breaks", "Timer and keep awake",
+            "Tray and clipboard", "Volume and brightness", "Power and AirPods", "About",
+        ])
+    }
+
+    @Test func everyPageHasAnIconATintAndOneSentence() {
+        for page in SettingsPage.allCases {
+            #expect(!page.symbol.isEmpty)
+            #expect(page.tintHex.hasPrefix("#") && page.tintHex.count == 7)
+            #expect(page.summary.hasSuffix("."))
+            #expect(page.summary.filter { $0 == "." }.count == 1, "\(page) summary is one sentence")
+        }
+        #expect(SettingsPage.breaks.symbol == IslandSymbols.screenBreak)
+    }
+
+    @Test func noTextUsesDashes() {
+        for page in SettingsPage.allCases {
+            for text in [page.title, page.summary] {
+                #expect(!text.contains("\u{2014}") && !text.contains("\u{2013}"), "\(page): \(text)")
+            }
+        }
+    }
+
+    @Test func everyPreferenceBelongsToAPage() {
+        for key in PrefKey.allCases {
+            #expect(SettingsPage.allCases.contains(SettingsPage.placement(of: key).page), "\(key)")
+        }
+        // Every page but About has something to change.
+        for page in SettingsPage.allCases where page != .about {
+            #expect(!page.controlKeys.isEmpty, "\(page) has no controls")
+        }
+        #expect(SettingsPage.about.controlKeys.isEmpty)
+    }
+
+    @Test func eachControlIsOnThePageThatOwnsItsFeature() {
+        let expected: [SettingsPage: Set<PrefKey>] = [
+            .general: [.display, .hideInFullScreen, .hideFromScreenCapture, .welcome, .menuBarIcon],
+            .island: [.expandOnHover, .hoverDelay, .contrastOutline, .glassPanel, .longTitles],
+            .nowPlaying: [.mediaEnabled, .mediaPeekOnChange],
+            .calendar: [.calendarEnabled, .calendarLeadMinutes, .calendarHidden],
+            .agents: [.claudeEnabled, .codexEnabled, .cursorEnabled],
+            .breaks: [.breaksEnabled, .breaksInterval, .breaksShortDuration, .breaksLongEnabled, .breaksLongEvery,
+                      .breaksLongDuration, .breaksEnforcement, .breaksSnoozesPerDay, .breaksDoubleEscapeSkips,
+                      .breaksWaitForTyping, .breaksSmartPauseMeetings, .breaksSmartPauseFullScreen,
+                      .breaksAwayMinutes, .breaksLiveActivity, .breaksCountdownLead, .breaksOvertimeNudge,
+                      .breaksSoundStart, .breaksSoundEnd, .breaksMessage],
+            .timer: [.timerDefaultMinutes],
+            .tray: [.screenshotsToTray, .downloadsEnabled, .dropWhileDragging, .clipboardEnabled,
+                    .clipboardRetentionDays, .clipboardIgnoredApps],
+            .hud: [.hudEnabled, .hudHideSystem],
+            .power: [.powerAlerts, .lowBatteryThreshold, .accessoriesEnabled, .airPodsMaxColor],
+            .about: [],
+        ]
+        for page in SettingsPage.allCases {
+            #expect(Set(page.controlKeys) == expected[page], "\(page)")
+        }
+    }
+
+    /// State Island keeps for itself, and tuning without a control: owned by a page, never shown on it.
+    @Test func storedStateHasNoControl() {
+        let stored = PrefKey.allCases.filter { !SettingsPage.placement(of: $0).hasControl }
+        #expect(Set(stored) == [
+            .breaksIdleStop, .breaksTypingQuiet, .breaksTypingMaxWait, .breaksSmartPauseCooldown,
+            .breaksStateDay, .breaksStateSnoozes, .breaksStateSkipped, .breaksStatePausedUntil, .breaksStateFocus,
+            .breaksStateNumber, .breaksStateLastTaken, .breaksStateMisses, .breaksStateSavedAt,
+            .onboardingCompleted, .heldPermissions,
+        ])
+        #expect(SettingsPage.placement(of: .breaksStateFocus) == .stored(.breaks))
+        #expect(SettingsPage.placement(of: .onboardingCompleted) == .stored(.general))
+    }
+}

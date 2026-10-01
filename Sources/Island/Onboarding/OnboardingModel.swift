@@ -20,7 +20,7 @@ final class OnboardingModel: ObservableObject {
     let location: InstallLocation
     let firstName: String
     /// Opens Settings on a tab (the breaks "Change" link).
-    var openSettings: (SettingsTab) -> Void = { _ in }
+    var openSettings: (SettingsPage) -> Void = { _ in }
     var onFinish: () -> Void = {}
 
     private weak var app: AppModel?

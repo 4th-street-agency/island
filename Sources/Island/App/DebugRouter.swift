@@ -25,6 +25,15 @@ extension AppModel {
         case "close": NotificationCenter.default.post(name: .islandCloseOnboarding, object: nil)
         default: break
         }
+        // `settings=show` orders Settings in without activating Island (for a capture), on `page` if given (a
+        // `SettingsPage` raw value); `close` closes it as its close button does.
+        switch query["settings"] {
+        case "show":
+            NotificationCenter.default.post(name: .islandShowSettingsQuietly,
+                                            object: query["page"].flatMap(SettingsPage.init(rawValue:)))
+        case "close": NotificationCenter.default.post(name: .islandCloseSettings, object: nil)
+        default: break
+        }
         if let timer = query["timer"] { runTimerDebug(timer) }
         if let command = query["breaks"] { runBreaksDebug(command, seconds: query["seconds"].flatMap(Double.init)) }
         // Demos that change the drag state return that input, so it joins the batch below.

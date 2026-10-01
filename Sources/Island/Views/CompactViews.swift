@@ -79,13 +79,15 @@ struct ProgressRing: View {
 struct AccessoryCompactView: View {
     let activity: LiveActivity
     let height: CGFloat
+    /// Settings previews hold the spin still while their page is not on screen.
+    var paused = false
     @State private var shown = 0.0
 
     var body: some View {
         NotchEars(spacing: 6, minGap: 4, leading: 5, trailing: 9) {
             if let video = activity.videoName {
                 // The renders sit on black like the island, so a slightly larger frame reads as the device itself.
-                AccessoryVideoView(name: video, fallbackSymbol: activity.symbol ?? "headphones", height: height)
+                AccessoryVideoView(name: video, fallbackSymbol: activity.symbol ?? "headphones", height: height, paused: paused)
                     .frame(width: height + 2, height: height + 2)
             } else {
                 Image(systemName: activity.symbol ?? "headphones")

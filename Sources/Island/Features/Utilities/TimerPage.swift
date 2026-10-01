@@ -161,7 +161,7 @@ private struct TimerCard: View {
 /// While the dial is moved, the tick under the marker grows and its neighbours taper (`TimerBump`). `bumpAmount`
 /// and `bumpCenter` are the animatable part: `DialFocus` springs them, and the ruler redraws once per frame only
 /// while a spring runs.
-private struct MinuteRuler: View, Animatable {
+struct MinuteRuler: View, Animatable {
     let lit: Int
     let partial: Double
     var bumpAmount: Double

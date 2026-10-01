@@ -84,11 +84,14 @@ struct IslandRootView: View {
 struct GlowPulse: View {
     let shape: IslandShape
     let color: Color
+    /// Settings previews hold it still while their page is not on screen.
+    var paused = false
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30)) { context in
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: paused)) { context in
             let t = context.date.timeIntervalSinceReferenceDate
-            let pulse = 0.45 + 0.35 * sin(t * 2 * .pi / 1.6)
+            // Held still, it rests near the top of its breath rather than wherever the clock happened to be.
+            let pulse = paused ? 0.75 : 0.45 + 0.35 * sin(t * 2 * .pi / 1.6)
             shape.fill(color).blur(radius: 10).opacity(pulse)
         }
     }
