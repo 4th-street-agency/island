@@ -18,7 +18,8 @@ struct CalendarPage: View {
                             }))
         case .granted:
             TimelineView(.periodic(from: .now, by: 30)) { context in
-                let items = Array(EventPicker.next(calendar.events, now: context.date).prefix(3))
+                // Meetings in progress stay first, with Join; Up next on the glance card still skips them.
+                let items = EventPicker.calendarTab(calendar.events, now: context.date, limit: 3)
                 if items.isEmpty {
                     EmptyPanelState(symbol: "calendar", title: "No meetings in the next 24 hours",
                                     detail: "Enjoy the open time.",
@@ -44,13 +45,25 @@ struct EventRow: View {
     var body: some View {
         HStack(spacing: 10) {
             RoundedRectangle(cornerRadius: 2, style: .continuous)
-                .fill(item.colorHex.flatMap { Color(hex: $0) } ?? .orange)
+                .fill(accent)
                 .frame(width: 4, height: 30)
             VStack(alignment: .leading, spacing: 1) {
                 Text(item.title)
                     .font(.system(size: 13, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
                 Text(timeText)
                     .font(.system(size: 11)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                if let elapsed = EventPicker.elapsed(item, now: now) {
+                    // How far the meeting in progress has run, in its calendar's colour.
+                    Capsule().fill(.white.opacity(0.12))
+                        .frame(height: 2)
+                        .overlay(alignment: .leading) {
+                            GeometryReader { proxy in
+                                Capsule().fill(accent).frame(width: max(2, proxy.size.width * elapsed), height: 2)
+                            }
+                        }
+                        .frame(maxWidth: 160)
+                        .padding(.top, 2)
+                }
             }
             Spacer(minLength: 8)
             if let link = item.meetingLink {
@@ -62,6 +75,9 @@ struct EventRow: View {
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.06)))
     }
 
+    private var accent: Color { item.colorHex.flatMap { Color(hex: $0) } ?? .orange }
+
+    /// A meeting in progress reads "Now, until 3:30 PM" in place of its start time.
     private var timeText: String {
         let start = item.start.formatted(date: .omitted, time: .shortened)
         let end = item.end.formatted(date: .omitted, time: .shortened)

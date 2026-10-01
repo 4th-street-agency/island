@@ -87,6 +87,19 @@ public enum EventPicker {
         upcoming(items, now: now, horizon: horizon).filter { $0.start > now }
     }
 
+    /// The Calendar tab's rows: meetings in progress first (so they can still be joined), then the ones to come,
+    /// soonest first, at most `limit`. Up next uses `next` instead and skips the meeting in progress.
+    public static func calendarTab(_ items: [CalendarItem], now: Date, limit: Int) -> [CalendarItem] {
+        Array(upcoming(items, now: now).prefix(limit))
+    }
+
+    /// How much of a meeting in progress has passed, 0 to 1; nil before it starts or once it has ended.
+    public static func elapsed(_ item: CalendarItem, now: Date) -> Double? {
+        let length = item.end.timeIntervalSince(item.start)
+        guard length > 0, item.start <= now, now < item.end else { return nil }
+        return now.timeIntervalSince(item.start) / length
+    }
+
     /// The event to count down to: starts within `lead`, and stays until five minutes after it began.
     public static func countdownTarget(_ items: [CalendarItem], now: Date, lead: TimeInterval) -> CalendarItem? {
         upcoming(items, now: now).first { item in

@@ -42,6 +42,34 @@ import Testing
         #expect(EventPicker.next(items, now: now).map(\.id) == ["soon", "later"])
     }
 
+    /// 2026-10-01: a meeting that has started stays in the Calendar tab (with Join), first; Up next still skips it.
+    @Test func calendarTabKeepsTheMeetingInProgressFirstAndUpNextSkipsIt() {
+        let items = [item("done", start: -3600), item("later", start: 1800), item("now", start: -300),
+                     item("allday", start: 60, allDay: true), item("soon", start: 600), item("evening", start: 4 * 3600),
+                     item("tomorrow", start: 30 * 3600)]
+        #expect(EventPicker.calendarTab(items, now: now, limit: 3).map(\.id) == ["now", "soon", "later"])
+        #expect(EventPicker.next(items, now: now).first?.id == "soon")
+        #expect(EventPicker.calendarTab(items, now: now, limit: 5).map(\.id) == ["now", "soon", "later", "evening"])
+    }
+
+    @Test func twoMeetingsInProgressBothStayEarliestFirst() {
+        let items = [item("b", start: -120), item("a", start: -900), item("c", start: 900)]
+        #expect(EventPicker.calendarTab(items, now: now, limit: 3).map(\.id) == ["a", "b", "c"])
+    }
+
+    @Test func aMeetingLeavesTheTabWhenItEnds() {
+        let items = [item("now", start: -300, length: 600), item("soon", start: 600)]
+        #expect(EventPicker.calendarTab(items, now: now + 299, limit: 3).map(\.id) == ["now", "soon"])
+        #expect(EventPicker.calendarTab(items, now: now + 300, limit: 3).map(\.id) == ["soon"])
+    }
+
+    @Test func elapsedShareOfAMeetingInProgress() {
+        let meeting = item("now", start: -450, length: 1800)
+        #expect(EventPicker.elapsed(meeting, now: now) == 0.25)
+        #expect(EventPicker.elapsed(item("soon", start: 600), now: now) == nil)
+        #expect(EventPicker.elapsed(item("done", start: -3600), now: now) == nil)
+    }
+
     @Test func countdownRunsFromLeadTimeUntilFiveMinutesIn() {
         let items = [item("standup", start: 240)]
         #expect(EventPicker.countdownTarget(items, now: now, lead: 300)?.id == "standup")
