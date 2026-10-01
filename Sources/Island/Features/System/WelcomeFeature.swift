@@ -34,7 +34,8 @@ final class WelcomeFeature: IslandFeature {
     private func greet() {
         let now = Date()
         let hour = Calendar.current.component(.hour, from: now)
-        let greeting = hour < 12 ? "Good morning" : (hour < 18 ? "Good afternoon" : "Good evening")
+        // Short forms, so the greeting and a first name fit the notch pill's left ear.
+        let greeting = hour < 12 ? "Morning" : (hour < 18 ? "Afternoon" : "Evening")
         let firstName = NSFullUserName().split(separator: " ").first.map(String.init) ?? NSUserName()
         hub.send(.upsert(LiveActivity(
             id: "welcome", kind: .notice, presentation: .peek, startedAt: now, expiresAt: now.addingTimeInterval(3),

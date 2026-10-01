@@ -178,7 +178,8 @@ final class BreaksFeature: ObservableObject, IslandFeature {
                 peek("Break done", for: 2.5, now: now)
             case .overtime(let minutes):
                 guard Prefs.bool(.breaksOvertimeNudge) else { break }
-                peek("\(minutes) \(minutes == 1 ? "minute" : "minutes") without a break", for: 4, now: now)
+                // Short enough for the notch pill's left ear (about 111 pt beside the symbol).
+                peek("No break for \(minutes)m", for: 4, now: now)
             }
         }
         syncOnBreak()

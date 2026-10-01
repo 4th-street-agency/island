@@ -21,7 +21,8 @@ import Testing
         #expect(studio.size(for: .peek) == CGSize(width: 320, height: 24.5))
         #expect(studio.corners(for: .peek) == IslandCorners(top: 12.25, bottom: 12.25))
         let notched = IslandMetrics(menuBarHeight: 34, notch: CGSize(width: 185, height: 33.5))
-        #expect(notched.size(for: .peek) == CGSize(width: 185 + 240, height: 33.5))
+        // 150 pt ears (round 4) so titles such as "Claude needs you" fit beside the notch.
+        #expect(notched.size(for: .peek) == CGSize(width: 185 + 300, height: 33.5))
         #expect(notched.corners(for: .peek) == IslandCorners(top: 0, bottom: 16.75, topFlare: 6))
         #expect(notched.contentTopInset(for: .peek) == 0)
     }
@@ -98,7 +99,7 @@ import Testing
         #expect(macBook.notchBand(for: .idle) == CGRect(x: 0, y: 0, width: 185, height: 32))
         #expect(macBook.notchBand(for: .compact) == CGRect(x: 80, y: 0, width: 185, height: 32))
         #expect(macBook.notchBand(for: .compactWide) == CGRect(x: 100, y: 0, width: 185, height: 32))
-        #expect(macBook.notchBand(for: .peek) == CGRect(x: 120, y: 0, width: 185, height: 32))
+        #expect(macBook.notchBand(for: .peek) == CGRect(x: 150, y: 0, width: 185, height: 32))
         #expect(macBook.notchBand(for: .expanded) == CGRect(x: 197.5, y: 0, width: 185, height: 32))
         #expect(macBook.notchBand(for: .dropZone) == CGRect(x: 88, y: 0, width: 185, height: 32))
         #expect(realNotch.notchBand(for: .compact) == CGRect(x: 80, y: 0, width: 185, height: 33.5))

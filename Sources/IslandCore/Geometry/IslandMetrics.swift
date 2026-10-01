@@ -62,8 +62,9 @@ public struct IslandMetrics: Equatable, Sendable {
         // for compactWide (symbol and title or level bar on the left, the value on the right).
         case .compact: return CGSize(width: isNotchStyle ? notchWidth + 160 : 136, height: height)
         case .compactWide: return CGSize(width: isNotchStyle ? notchWidth + 200 : 220, height: height)
-        // Notifications are one-line extended pills at capsule height (Isaac 2026-10-01), 120 pt ears in notch style.
-        case .peek: return CGSize(width: isNotchStyle ? notchWidth + 240 : 320, height: height)
+        // Notifications are one-line extended pills at capsule height (Isaac 2026-10-01), with 150 pt ears in notch
+        // style so a title such as "Claude needs you" fits in the left ear beside the symbol.
+        case .peek: return CGSize(width: isNotchStyle ? notchWidth + 300 : 320, height: height)
         case .expanded: return CGSize(width: 580, height: 204 + inset)
         case .dropZone:
             return CGSize(width: max(360, notchWidth + 176), height: (floatingCapsuleHeight * 3.6).rounded() + inset)

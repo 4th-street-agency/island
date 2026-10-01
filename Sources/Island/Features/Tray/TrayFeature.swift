@@ -168,11 +168,11 @@ final class TrayFeature: ObservableObject, IslandFeature {
 
     private func reportSaveFailure(name: String, error: Error) {
         NSLog("Island tray save failed: %{public}@", String(describing: error))
-        showFailure(title: "Couldn't save to the tray", subtitle: name)
+        showFailure(title: "Couldn't save that", subtitle: name)
     }
 
     private func reportAirDropFailure() {
-        showFailure(title: "Couldn't AirDrop that", subtitle: nil)
+        showFailure(title: "AirDrop failed", subtitle: nil)
     }
 
     private func showFailure(title: String, subtitle: String?) {

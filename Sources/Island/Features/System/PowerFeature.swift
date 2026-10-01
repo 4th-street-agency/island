@@ -54,7 +54,7 @@ final class PowerFeature: IslandFeature {
         case .unplugged(let percent): ("On battery", percent.map { "\($0)%" }, "battery.75percent", "#FFFFFF")
         case .lowBattery(let percent): ("Low battery", "\(percent)%", "battery.25percent", "#FF453A")
         case .fullyCharged: ("Fully charged", "100%", "battery.100percent.bolt", "#34C759")
-        case .lowPowerModeOn: ("Low Power Mode is on", nil, "leaf.fill", "#FFD60A")
+        case .lowPowerModeOn: ("Low Power Mode", "On", "leaf.fill", "#FFD60A")
         }
         let now = Date()
         hub.send(.upsert(LiveActivity(id: "power", kind: .charging, presentation: .peek, startedAt: now,
