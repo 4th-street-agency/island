@@ -58,6 +58,8 @@ enum PrefKey: String {
     case breaksSoundEnd = "breaks.soundEnd"
     case breaksDoubleEscapeSkips = "breaks.doubleEscapeSkips"
     case breaksOvertimeNudge = "breaks.overtimeNudge"
+    /// The break live activity: minutes to the next break in the island, or its child circle (round 7).
+    case breaksLiveActivity = "breaks.liveActivity"
     // Screen break state kept across relaunches: the day (start of day, seconds since 1970) the counts belong to,
     // today's snoozes and skips, and a manual pause's end (0 when none).
     case breaksStateDay = "breaks.state.day"
@@ -93,7 +95,7 @@ enum Prefs {
             .breaksAwayMinutes: 5, .breaksTypingQuiet: 2, .breaksTypingMaxWait: 60, .breaksSmartPauseCooldown: 60,
             .breaksSmartPauseMeetings: true, .breaksSmartPauseFullScreen: true,
             .breaksMessage: "Look at something far away", .breaksSoundStart: false, .breaksSoundEnd: false,
-            .breaksDoubleEscapeSkips: true, .breaksOvertimeNudge: true,
+            .breaksDoubleEscapeSkips: true, .breaksOvertimeNudge: true, .breaksLiveActivity: true,
         ]
         UserDefaults.standard.register(defaults: Dictionary(uniqueKeysWithValues: defaults.map { ($0.key.rawValue, $0.value) }))
     }

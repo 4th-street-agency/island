@@ -67,9 +67,9 @@ struct MediaCompactView: View {
         // Artwork in the left ear, waveform in the right one in notch style. The artwork nests concentrically in the
         // island's leading corner (IslandMetrics.capsuleArtwork).
         NotchEars(leading: tile.leading) {
-            CapsuleArtwork(image: media.artwork, tile: tile, height: height)
+            CapsuleArtwork(image: media.capsuleArtwork, tile: tile, height: height)
         } right: {
-            Waveform(isPlaying: media.nowPlaying?.isPlaying ?? false, tint: media.tint, maxHeight: height * 0.5)
+            Waveform(isPlaying: media.capsuleIsPlaying, tint: media.tint, maxHeight: height * 0.5)
                 .padding(.trailing, 7)
         }
         .frame(maxHeight: .infinity)

@@ -9,7 +9,7 @@ extension Notification.Name {
 
 /// `island://debug?...` forces states so layouts can be checked without waiting for real events.
 extension AppModel {
-    static let demoIDs = ["demo.meeting", "demo.agent", "demo.agentPeek", "demo.download", "demo.hud", "demo.peek", "demo.longTitle", "demo.timer", "demo.accessory"]
+    static let demoIDs = ["demo.meeting", "demo.agent", "demo.agentPeek", "demo.download", "demo.hud", "demo.peek", "demo.longTitle", "demo.timer", "demo.accessory", "demo.media", "demo.breakLive"]
     static let simulatedNotch = CGSize(width: 185, height: 32)
 
     func handleDebugURL(_ url: URL) {
@@ -48,13 +48,24 @@ extension AppModel {
     }
 
     /// `breaks=soon` starts the countdown in about 3 s; `now` starts a break (`&seconds=8` for a short one, 3 to
-    /// 60), `end` ends it as taken, `reset` starts the count over and clears the break activities.
+    /// 60), `end` ends it as taken, `reset` starts the count over and clears the break activities, `live` replays the
+    /// break live activity (merge, then split 1.5 s later) or, when it is not showing, a 20 s stand-in (cleared by
+    /// `demo=clear`).
     private func runBreaksDebug(_ command: String, seconds: TimeInterval?) {
         switch command {
         case "soon": breaks.debugSoon()
         case "now": breaks.startNow(duration: seconds.map { min(60, max(3, $0)) })
         case "end": breaks.debugEnd()
         case "reset": breaks.debugReset()
+        case "live":
+            // Replays the real live activity (it merges into the island, then splits out again); with none showing,
+            // a stand-in for it for 20 s, for when breaks are paused or off.
+            guard !breaks.debugReplayLive() else { break }
+            let now = Date()
+            hub.send(.upsert(LiveActivity(id: "demo.breakLive", kind: .screenBreak, presentation: .compact,
+                                          startedAt: now, expiresAt: now.addingTimeInterval(20), title: "Next break",
+                                          subtitle: "12m", symbol: "eye", progress: 0.4,
+                                          priority: BreaksFeature.livePriority, ongoing: true)))
         default: break
         }
     }
@@ -106,8 +117,10 @@ extension AppModel {
             }
             return [.dragStarted]
         case "media":
+            // The panel's demo track, plus its capsule, so it can split another ongoing activity into the child.
             media.showDemo()
-            activity = nil
+            activity = LiveActivity(id: "demo.media", kind: .nowPlaying, presentation: .compact, startedAt: now,
+                                    expiresAt: until)
         case "clear":
             media.clearDemo()
             for id in Self.demoIDs { hub.send(.remove(id: id)) }

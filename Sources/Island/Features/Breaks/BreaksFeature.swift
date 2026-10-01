@@ -10,6 +10,10 @@ import IslandCore
 final class BreaksFeature: ObservableObject, IslandFeature {
     static let countdownID = "break.countdown"
     static let peekID = "break.peek"
+    /// The live activity: minutes to the next break while focusing, at a low priority (between keep awake and Now
+    /// Playing), so beside anything else ongoing it becomes the island's child circle.
+    static let liveID = "break.next"
+    static let livePriority = 35
     static let tintHex = "#FF9F0A"
 
     /// Views are told about a change only when something they show changes (see `Display`), not every tick.
@@ -28,6 +32,12 @@ final class BreaksFeature: ObservableObject, IslandFeature {
     private var pauseForMeetings = true
     private var pauseForFullScreen = true
     private var shownCountdown: String?
+    private var showLive = true
+    private var shownLive: LiveSnapshot?
+    /// Fixed while the live activity shows, so a tie with another activity never flips on a text change.
+    private var liveSince = Date()
+    /// Debug only: the live activity is held back until then (`island://debug?breaks=live`).
+    private var liveHiddenUntil: Date?
     private var restored = false
     private var sleepObservers: [NSObjectProtocol] = []
 
@@ -50,6 +60,7 @@ final class BreaksFeature: ObservableObject, IslandFeature {
     func syncWithPrefs() {
         pauseForMeetings = Prefs.bool(.breaksSmartPauseMeetings)
         pauseForFullScreen = Prefs.bool(.breaksSmartPauseFullScreen)
+        showLive = Prefs.bool(.breaksLiveActivity)
         let settings = Self.storedSettings()
         let enabled = Prefs.bool(.breaksEnabled)
         if !restored {
@@ -65,6 +76,7 @@ final class BreaksFeature: ObservableObject, IslandFeature {
             scheduler.updateSettings(settings)
         }
         if isEnabled && pauseForMeetings { microphone.start() } else { microphone.stop() }
+        publishLive(Date())
     }
 
     // MARK: Actions (break screen and Breaks page)
@@ -122,6 +134,21 @@ final class BreaksFeature: ObservableObject, IslandFeature {
 
     func debugEnd() { act { $0.endBreak(now: $1) } }
 
+    /// Hides the live activity for 1.5 s and shows it again, so it merges into the island and splits back out (the
+    /// child split demo while something else ongoing plays). False when it is not showing.
+    func debugReplayLive() -> Bool {
+        guard shownLive != nil else { return false }
+        liveHiddenUntil = Date().addingTimeInterval(1.5)
+        publishLive(Date())
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            MainActor.assumeIsolated {
+                self?.liveHiddenUntil = nil
+                self?.publishLive(Date())
+            }
+        }
+        return true
+    }
+
     /// Starts over completely, today's counts included.
     func debugReset() { reset(settings: scheduler.settings, keepToday: false) }
 
@@ -137,6 +164,7 @@ final class BreaksFeature: ObservableObject, IslandFeature {
         shownCountdown = nil
         syncOnBreak()
         publishCountdown(now)
+        publishLive(now)
         saveProgress(now: now)
     }
 
@@ -186,6 +214,7 @@ final class BreaksFeature: ObservableObject, IslandFeature {
         }
         syncOnBreak()
         publishCountdown(now)
+        publishLive(now)
     }
 
     private func peek(_ title: String, for seconds: TimeInterval, now: Date) {
@@ -224,6 +253,35 @@ final class BreaksFeature: ObservableObject, IslandFeature {
         }
         hub.send(.upsert(LiveActivity(id: Self.countdownID, kind: .screenBreak, presentation: .compact,
                                       startedAt: startedAt, subtitle: text, symbol: "eye", tintHex: Self.tintHex)))
+    }
+
+    /// What the live activity shows; it is sent only when this changes. The ring moves in 0.5% steps, about every
+    /// 6 s of focus on a 20 minute interval.
+    private struct LiveSnapshot: Equatable {
+        var text: String
+        var urgent: Bool
+        var progress: Double
+    }
+
+    /// The break live activity (spec 5.1): eye symbol and "12m" ("45s" in the last minute, amber), with a ring of
+    /// focus toward the next break for the child circle. Only while breaks are on, the setting is on and focus is
+    /// counting: paused it is hidden, and the pre-break countdown and the break take over from it.
+    private func publishLive(_ now: Date) {
+        guard isEnabled, showLive, scheduler.showsLiveCountdown, liveHiddenUntil.map({ now >= $0 }) ?? true else {
+            if shownLive != nil { hub.send(.remove(id: Self.liveID)) }
+            shownLive = nil
+            return
+        }
+        let left = scheduler.focusUntilBreak
+        let snapshot = LiveSnapshot(text: BreakText.liveCountdown(left), urgent: BreakText.liveCountdownIsUrgent(left),
+                                    progress: (scheduler.progressToBreak * 200).rounded() / 200)
+        guard snapshot != shownLive else { return }
+        if shownLive == nil { liveSince = now }
+        shownLive = snapshot
+        hub.send(.upsert(LiveActivity(id: Self.liveID, kind: .screenBreak, presentation: .compact, startedAt: liveSince,
+                                      title: "Next break", subtitle: snapshot.text, symbol: "eye",
+                                      tintHex: snapshot.urgent ? Self.tintHex : nil, progress: snapshot.progress,
+                                      priority: Self.livePriority, ongoing: true)))
     }
 
     // MARK: Saved state (breaks.state.*)

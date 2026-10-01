@@ -19,35 +19,46 @@ struct IslandRootView: View {
         // midX, so the growing shape reveals the content from the middle and the shrinking one hides it there.
         let layerHeight = IslandMetrics.canvas.height - model.metrics.topInset
         VStack(spacing: 0) {
-            ZStack(alignment: .top) {
-                ZStack(alignment: .top) {
-                    if let hex = model.glowHex, let glow = Color(hex: hex) {
-                        GlowPulse(shape: shape, color: glow)
-                    }
-                    shape
-                        .fill(model.usesGlass ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(Color.black))
-                        .shadow(color: .black.opacity(model.shapeKind == .expanded ? 0.4 : 0), radius: 20, y: 10)
-                    if model.showsOutline {
-                        shape.stroke(Color.white.opacity(0.14), lineWidth: 1)
+            ZStack(alignment: .topLeading) {
+                // The child circle (spec 4.4) sits behind the island, so it starts hidden under the island's right end
+                // and splits out of it. It shares the island's hover scale (the gap stays even) and takes its own clicks.
+                ZStack(alignment: .topLeading) {
+                    ForEach(model.childSlots) { slot in
+                        ChildBubble(slot: slot, kind: model.placementKind(for: slot), model: model)
                     }
                 }
-                .frame(width: size.width, height: size.height)
-                // Fallback drop target (saves to the tray), sized to the island's shape. SwiftUI backs each
-                // `.onDrop` with an AppKit view of the modified view's frame, stacked in z-order, so drops over
-                // plain content land here and the drop tiles drawn above (DropTargets.swift) win where they sit.
-                .onDrop(of: [.fileURL, .url, .image, .utf8PlainText], isTargeted: nil) { providers in
-                    model.tray.accept(providers)
-                }
+                .frame(width: IslandMetrics.canvas.width, height: layerHeight, alignment: .topLeading)
                 ZStack(alignment: .top) {
-                    Color.clear
-                    IslandContent(model: model)
+                    ZStack(alignment: .top) {
+                        if let hex = model.glowHex, let glow = Color(hex: hex) {
+                            GlowPulse(shape: shape, color: glow)
+                        }
+                        shape
+                            .fill(model.usesGlass ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(Color.black))
+                            .shadow(color: .black.opacity(model.shapeKind == .expanded ? 0.4 : 0), radius: 20, y: 10)
+                        if model.showsOutline {
+                            shape.stroke(Color.white.opacity(0.14), lineWidth: 1)
+                        }
+                    }
+                    .frame(width: size.width, height: size.height)
+                    // Fallback drop target (saves to the tray), sized to the island's shape. SwiftUI backs each
+                    // `.onDrop` with an AppKit view of the modified view's frame, stacked in z-order, so drops over
+                    // plain content land here and the drop tiles drawn above (DropTargets.swift) win where they sit.
+                    .onDrop(of: [.fileURL, .url, .image, .utf8PlainText], isTargeted: nil) { providers in
+                        model.tray.accept(providers)
+                    }
+                    ZStack(alignment: .top) {
+                        Color.clear
+                        IslandContent(model: model)
+                    }
+                    .frame(width: IslandMetrics.canvas.width, height: layerHeight)
+                    .clipShape(cutout)
                 }
-                .frame(width: IslandMetrics.canvas.width, height: layerHeight)
-                .clipShape(cutout)
+                .frame(width: IslandMetrics.canvas.width, height: layerHeight, alignment: .top)
+                .contentShape(cutout)
+                .gesture(pressGesture, including: model.shapeKind == .expanded ? .subviews : .all)
             }
-            .frame(width: IslandMetrics.canvas.width, height: layerHeight, alignment: .top)
-            .contentShape(cutout)
-            .gesture(pressGesture, including: model.shapeKind == .expanded ? .subviews : .all)
+            .frame(width: IslandMetrics.canvas.width, height: layerHeight, alignment: .topLeading)
             .scaleEffect(model.interactionScale, anchor: .top)
             .padding(.top, model.metrics.topInset)
             Spacer(minLength: 0)

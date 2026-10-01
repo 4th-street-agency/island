@@ -21,8 +21,9 @@ struct CompactActivityView: View {
     }
 }
 
-/// Symbol on the left, title in wide mode, subtitle or a progress ring on the right. In notch style the symbol and
-/// title take the left ear and the subtitle or ring the right one (`NotchEars`).
+/// Symbol on the left, title in wide mode, the subtitle (or, without one, a progress ring) on the right. In notch
+/// style the symbol and title take the left ear and the subtitle or ring the right one (`NotchEars`). An activity
+/// with both (the timer, the break live activity) shows its value here and keeps the ring for its child circle.
 struct GenericCompactView: View {
     let activity: LiveActivity
     let height: CGFloat
@@ -41,14 +42,14 @@ struct GenericCompactView: View {
                 }
             }
         } right: {
-            if let progress = activity.progress {
-                ProgressRing(progress: progress, tint: tint)
-                    .frame(width: height * 0.62, height: height * 0.62)
-            } else if let subtitle = activity.subtitle {
+            if let subtitle = activity.subtitle {
                 Text(subtitle)
                     .font(.system(size: 12, weight: .medium).monospacedDigit())
                     .foregroundStyle(tint)
                     .lineLimit(1)
+            } else if let progress = activity.progress {
+                ProgressRing(progress: progress, tint: tint)
+                    .frame(width: height * 0.62, height: height * 0.62)
             }
         }
         .frame(maxHeight: .infinity)
@@ -60,13 +61,14 @@ struct GenericCompactView: View {
 struct ProgressRing: View {
     let progress: Double
     let tint: Color
+    var lineWidth: CGFloat = 2.5
 
     var body: some View {
         ZStack {
-            Circle().stroke(tint.opacity(0.25), lineWidth: 2.5)
+            Circle().stroke(tint.opacity(0.25), lineWidth: lineWidth)
             Circle()
                 .trim(from: 0, to: max(0.02, min(1, progress)))
-                .stroke(tint, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                .stroke(tint, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 .rotationEffect(.degrees(-90))
         }
         .animation(IslandMotion.contentIn.animation, value: progress)

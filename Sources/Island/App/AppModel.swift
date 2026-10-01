@@ -7,6 +7,12 @@ final class AppModel: ObservableObject {
     @Published private(set) var metrics = IslandMetrics(menuBarHeight: 30)
     @Published private(set) var shapeKind: IslandShapeKind = .idle
     @Published private(set) var primary: LiveActivity?
+    /// The child circle beside the island (spec 4.4): the next ongoing activity, nil while expanded or dragging.
+    @Published private(set) var child: LiveActivity?
+    /// The child circle's own hover and press scale, about its center.
+    @Published private(set) var childScale: CGFloat = 1
+    /// The circles on screen: the current child, plus any that are still merging back into the island.
+    @Published private(set) var childSlots: [ChildSlot] = []
     @Published private(set) var machine = IslandStateMachine()
     @Published private(set) var interactionScale: CGFloat = 1
     @Published private(set) var contentKey = "idle"
@@ -52,6 +58,11 @@ final class AppModel: ObservableObject {
     private var hoverWork: DispatchWorkItem?
     private var exitWork: DispatchWorkItem?
     private var isPressed = false
+    private var childHovering = false
+    private var childPressed = false
+    /// The collapsed shape the child last sat beside, so one merging back as the panel opens keeps its place.
+    private var childBesideKind: IslandShapeKind = .compact
+    private var childToken = 0
     private var defaultsObserver: NSObjectProtocol?
 
     init() {
@@ -173,9 +184,13 @@ final class AppModel: ObservableObject {
         stats.setActive(machine.isExpanded && machine.selectedTab == .media)
         refresh()
         if machine.isExpanded != wasExpanded {
-            // A click or a swipe down (also what the menu bar item and debug URLs send) is explicit intent;
-            // opening on hover is not, so a hover-opened panel never takes the keyboard.
-            onExpandedChange?(machine.isExpanded, inputs.contains(.click) || inputs.contains(.swipeDown))
+            // A click (on the island or its child) or a swipe down (also what the menu bar item and debug URLs send)
+            // is explicit intent; opening on hover is not, so a hover-opened panel never takes the keyboard.
+            let explicit = inputs.contains { input in
+                if case .clickChild = input { return true }
+                return input == .click || input == .swipeDown
+            }
+            onExpandedChange?(machine.isExpanded, explicit)
         }
     }
 
@@ -199,7 +214,74 @@ final class AppModel: ObservableObject {
         } else if newPrimary != primary {
             primary = newPrimary
         }
+        // The child splits out of the island or merges back into it on its own spring; with the same id it only
+        // updates (its ring, its artwork) in place.
+        let newChild = machine.child(arbiter.child(now: now))
+        if newChild?.id != child?.id {
+            let old = child
+            child = newChild
+            childChanged(from: old, to: newChild)
+        } else if let newChild, newChild != child {
+            child = newChild
+            if let index = childSlots.firstIndex(where: { $0.id == newChild.id && $0.leavingInto == nil }) {
+                childSlots[index].activity = newChild
+            }
+        }
+        if child != nil, metrics.childFrameInCanvas(for: shapeKind) != nil { childBesideKind = shapeKind }
         updateScale()
+    }
+
+    // MARK: Child circle
+    struct ChildSlot: Identifiable, Equatable {
+        let id: String
+        var activity: LiveActivity
+        /// 0 is merged into the island, 1 split out into its circle (`IslandMetrics.childFrame(for:split:)`).
+        var split: CGFloat
+        /// Set while it merges back: the shape it merges into.
+        var leavingInto: IslandShapeKind?
+        var token = 0
+    }
+
+    /// The shape a slot is placed beside: its own while it merges back, else the island's current one.
+    func placementKind(for slot: ChildSlot) -> IslandShapeKind {
+        slot.leavingInto ?? (metrics.childFrameInCanvas(for: shapeKind) != nil ? shapeKind : childBesideKind)
+    }
+
+    /// The old child merges back into the island and the new one splits out of it, each on its own spring
+    /// (`IslandMotion.childSpring`), so a swap animates both. A new circle is first committed at split 0, hidden under
+    /// the island, and springs out on the next frame; one that merged back is dropped once its spring completes.
+    private func childChanged(from old: LiveActivity?, to new: LiveActivity?) {
+        if old != nil, new == nil { childHovering = false; childPressed = false; updateChildScale() }
+        if let old, let index = childSlots.firstIndex(where: { $0.id == old.id && $0.leavingInto == nil }) {
+            childToken += 1
+            let token = childToken
+            childSlots[index].leavingInto = childBesideKind
+            childSlots[index].token = token
+            withAnimation(IslandMotion.childSpring(from: old.id, to: nil).animation, completionCriteria: .logicallyComplete) {
+                childSlots[index].split = 0
+            } completion: { [weak self] in
+                MainActor.assumeIsolated { self?.childSlots.removeAll { $0.token == token && $0.leavingInto != nil } }
+            }
+        }
+        guard let new else { return }
+        let spring = IslandMotion.childSpring(from: old?.id, to: new.id)
+        if let index = childSlots.firstIndex(where: { $0.id == new.id }) {
+            // Still merging back: it turns round and splits out again from where it is.
+            childSlots[index].leavingInto = nil
+            childSlots[index].activity = new
+            withAnimation(spring.animation) { childSlots[index].split = 1 }
+            return
+        }
+        var still = Transaction()
+        still.disablesAnimations = true
+        withTransaction(still) { childSlots.append(ChildSlot(id: new.id, activity: new, split: 0)) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0 / 60) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, let index = self.childSlots.firstIndex(where: { $0.id == new.id && $0.leavingInto == nil })
+                else { return }
+                withAnimation(spring.animation) { self.childSlots[index].split = 1 }
+            }
+        }
     }
 
     static func contentKey(kind: IslandShapeKind, primary: LiveActivity?) -> String {
@@ -222,6 +304,34 @@ final class AppModel: ObservableObject {
         }
         if inside { hoverWork = work } else { exitWork = work }
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    /// The pointer is over the child circle (no delay: it only scales the circle, it never opens anything).
+    func childHover(_ inside: Bool) {
+        guard childHovering != inside else { return }
+        childHovering = inside
+        updateChildScale()
+    }
+
+    func setChildPressed(_ pressed: Bool) {
+        childPressed = pressed
+        updateChildScale()
+    }
+
+    /// A click on the child circle opens the panel on that activity's page (break: Breaks, timer: Timer, Now Playing:
+    /// Media), whatever the island itself shows.
+    func clickChild() {
+        guard let child else { return }
+        send([.clickChild(child.kind)])
+    }
+
+    private func updateChildScale() {
+        let target: CGFloat = childPressed ? CGFloat(IslandMotion.pressScale)
+            : childHovering ? CGFloat(IslandMotion.hoverScale) : 1
+        guard target != childScale else { return }
+        let spring = childPressed ? IslandMotion.pressRelease
+            : target > childScale ? IslandMotion.hoverIn : IslandMotion.hoverOut
+        withAnimation(spring.animation) { childScale = target }
     }
 
     func setPressed(_ pressed: Bool) {

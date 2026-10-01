@@ -202,6 +202,16 @@ public struct BreakScheduler: Equatable, Sendable {
     /// Focus time left before the break is due.
     public var focusUntilBreak: TimeInterval { max(0, dueFocus - focusSeconds) }
 
+    /// Whether the island shows the break live activity: only while focus counts toward the next break. Paused it
+    /// hides (the Breaks page says why); the pre-break countdown and the break itself take over from it.
+    public var showsLiveCountdown: Bool { phase == .focusing }
+
+    /// How far focus has come toward the next break, 0...1, for the child circle's ring.
+    public var progressToBreak: Double {
+        guard dueFocus > 0 else { return 1 }
+        return min(1, max(0, focusSeconds / dueFocus))
+    }
+
     /// nil is unlimited.
     public var snoozesLeft: Int? { settings.snoozesPerDay.map { max(0, $0 - snoozesToday) } }
     public var canPostpone: Bool { snoozesLeft.map { $0 > 0 } ?? true }

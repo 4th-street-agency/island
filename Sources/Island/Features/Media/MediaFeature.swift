@@ -41,9 +41,14 @@ final class MediaFeature: ObservableObject, IslandFeature {
         sourceApp?.activate()
     }
 
+    /// The artwork for the capsule and the child circle: the real track's, else the demo's.
+    var capsuleArtwork: NSImage? { nowPlaying == nil ? (demo?.artwork ?? artwork) : artwork }
+    var capsuleIsPlaying: Bool { nowPlaying?.isPlaying ?? (demo != nil) }
+
     /// Debug only (`island://debug?demo=media`): a made-up track for checking the playing layout without
     /// starting real playback. It lives in its own field, is shown only while nothing real is playing, never
-    /// reaches the compact capsule or the bridge, and expires after 20 s like the other demos.
+    /// reaches the bridge, and expires after 20 s like the other demos. The debug route also adds a "demo.media"
+    /// capsule activity, which draws this artwork while nothing real plays (`capsuleArtwork`).
     struct Demo {
         let nowPlaying: NowPlaying
         let artwork: NSImage

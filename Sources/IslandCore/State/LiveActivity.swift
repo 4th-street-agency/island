@@ -28,6 +28,16 @@ public enum ActivityKind: String, CaseIterable, Sendable, Codable {
         }
     }
 
+    /// Ongoing kinds run for minutes or more, so a second one can sit beside the island as its child circle (spec
+    /// 4.4). The rest are transient (alerts, peeks, the HUD, the drop target, countdowns) and are never children.
+    /// The screen break kind is transient by default (the pre-break countdown); its live activity opts in.
+    public var isOngoingByDefault: Bool {
+        switch self {
+        case .nowPlaying, .timer, .keepAwake, .download, .meeting: return true
+        default: return false
+        }
+    }
+
     /// The panel tab to open when the island is clicked while showing this activity.
     public var tab: PanelTab? {
         switch self {
@@ -72,11 +82,13 @@ public struct LiveActivity: Identifiable, Equatable, Sendable {
     public var progress: Double?
     /// A bundled spinning video (AccessoryVideos/<name>.mp4) to show instead of `symbol`, when present.
     public var videoName: String?
+    /// Whether it may show as the island's child circle beside another activity. A peek never does.
+    public var isOngoing: Bool
 
     public init(id: String, kind: ActivityKind, presentation: Presentation, startedAt: Date,
                 expiresAt: Date? = nil, title: String? = nil, subtitle: String? = nil,
                 symbol: String? = nil, tintHex: String? = nil, progress: Double? = nil,
-                priority: Int? = nil, videoName: String? = nil) {
+                priority: Int? = nil, videoName: String? = nil, ongoing: Bool? = nil) {
         self.id = id
         self.kind = kind
         self.presentation = presentation
@@ -89,6 +101,7 @@ public struct LiveActivity: Identifiable, Equatable, Sendable {
         self.tintHex = tintHex
         self.progress = progress
         self.videoName = videoName
+        self.isOngoing = presentation != .peek && (ongoing ?? kind.isOngoingByDefault)
     }
 
     public var shapeKind: IslandShapeKind {

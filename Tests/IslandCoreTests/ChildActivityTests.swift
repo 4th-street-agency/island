@@ -1,0 +1,311 @@
+import CoreGraphics
+import Foundation
+import Testing
+@testable import IslandCore
+
+/// Round 7 (Isaac 2026-10-01): the island shows its primary activity plus at most one child, the next ongoing
+/// activity, as a separate circle to its right, the way the iPhone's Dynamic Island splits.
+@Suite struct ChildActivityTests {
+    let t0 = Date(timeIntervalSince1970: 1_000_000)
+
+    func activity(_ id: String, _ kind: ActivityKind, _ presentation: LiveActivity.Presentation = .compact,
+                  at offset: TimeInterval = 0, priority: Int? = nil, ongoing: Bool? = nil,
+                  expires: TimeInterval? = nil) -> LiveActivity {
+        LiveActivity(id: id, kind: kind, presentation: presentation, startedAt: t0 + offset,
+                     expiresAt: expires.map { t0 + $0 }, priority: priority, ongoing: ongoing)
+    }
+
+    var breakNext: LiveActivity { activity("break.next", .screenBreak, priority: 35, ongoing: true) }
+
+    // MARK: Which activities are ongoing
+
+    @Test func ongoingKindsAreTheLongRunningOnes() {
+        for kind in [ActivityKind.nowPlaying, .timer, .keepAwake, .download, .meeting] {
+            #expect(activity("a", kind).isOngoing, "\(kind)")
+        }
+        for kind in [ActivityKind.hud, .trayDrop, .agentWaiting, .screenBreak, .notice, .charging, .accessory,
+                     .screenshot, .agentDone] {
+            #expect(!activity("a", kind).isOngoing, "\(kind)")
+        }
+    }
+
+    @Test func theBreakLiveActivityIsOngoingButThePreBreakCountdownIsNot() {
+        #expect(breakNext.isOngoing)
+        #expect(breakNext.priority == 35)
+        #expect(!activity("break.countdown", .screenBreak).isOngoing)
+    }
+
+    @Test func peeksAreNeverOngoing() {
+        #expect(!activity("media.peek", .nowPlaying, .peek, priority: 70).isOngoing)
+        #expect(!activity("timer.done", .timer, .peek, priority: 70).isOngoing)
+        #expect(!activity("p", .nowPlaying, .peek, ongoing: true).isOngoing)
+    }
+
+    @Test func breakLiveActivitySitsBetweenKeepAwakeAndNowPlaying() {
+        #expect(ActivityKind.keepAwake.defaultPriority < 35)
+        #expect(35 < ActivityKind.nowPlaying.defaultPriority)
+    }
+
+    // MARK: Child selection
+
+    @Test func childIsTheNextOngoingActivity() {
+        var arbiter = ActivityArbiter()
+        arbiter.apply(.upsert(activity("media", .nowPlaying)))
+        arbiter.apply(.upsert(breakNext))
+        #expect(arbiter.primary(now: t0)?.id == "media")
+        #expect(arbiter.child(now: t0)?.id == "break.next")
+    }
+
+    @Test func aSingleActivityHasNoChild() {
+        var arbiter = ActivityArbiter()
+        arbiter.apply(.upsert(breakNext))
+        #expect(arbiter.primary(now: t0)?.id == "break.next")
+        #expect(arbiter.child(now: t0) == nil)
+    }
+
+    @Test func atMostOneChildTheHighestPriorityOne() {
+        var arbiter = ActivityArbiter()
+        arbiter.apply(.upsert(activity("timer", .timer)))
+        arbiter.apply(.upsert(activity("media", .nowPlaying)))
+        arbiter.apply(.upsert(activity("keepAwake", .keepAwake)))
+        arbiter.apply(.upsert(breakNext))
+        #expect(arbiter.primary(now: t0)?.id == "timer")
+        #expect(arbiter.child(now: t0)?.id == "media")
+    }
+
+    @Test func transientActivitiesAreNeverChildren() {
+        var arbiter = ActivityArbiter()
+        arbiter.apply(.upsert(breakNext))
+        arbiter.apply(.upsert(activity("hud", .hud, .compactWide, expires: 2)))
+        arbiter.apply(.upsert(activity("agent", .agentWaiting)))
+        arbiter.apply(.upsert(activity("countdown", .screenBreak)))
+        arbiter.apply(.upsert(activity("peek", .charging, .peek, expires: 3)))
+        #expect(arbiter.primary(now: t0)?.id == "hud")
+        // break.next is the only ongoing one, and it is hidden under the transient primary, not split out.
+        #expect(arbiter.child(now: t0) == nil)
+    }
+
+    @Test func whileATransientShowsTheChildStays() {
+        var arbiter = ActivityArbiter()
+        arbiter.apply(.upsert(activity("media", .nowPlaying)))
+        arbiter.apply(.upsert(breakNext))
+        #expect(arbiter.child(now: t0)?.id == "break.next")
+        arbiter.apply(.upsert(activity("peek", .charging, .peek, at: 1, expires: 4)))
+        #expect(arbiter.primary(now: t0 + 2)?.id == "peek")
+        // The child does not swap to Now Playing while the peek covers it.
+        #expect(arbiter.child(now: t0 + 2)?.id == "break.next")
+        #expect(arbiter.primary(now: t0 + 5)?.id == "media")
+        #expect(arbiter.child(now: t0 + 5)?.id == "break.next")
+    }
+
+    @Test func childIsNeverTheSameKindAsTheMainOngoingActivity() {
+        var arbiter = ActivityArbiter()
+        arbiter.apply(.upsert(activity("media", .nowPlaying)))
+        arbiter.apply(.upsert(activity("demo.media", .nowPlaying, at: 1)))
+        arbiter.apply(.upsert(breakNext))
+        #expect(arbiter.primary(now: t0 + 2)?.id == "demo.media")
+        #expect(arbiter.child(now: t0 + 2)?.id == "break.next")
+    }
+
+    @Test func expiredActivitiesAreNotChildren() {
+        var arbiter = ActivityArbiter()
+        arbiter.apply(.upsert(activity("media", .nowPlaying)))
+        arbiter.apply(.upsert(activity("download", .download, expires: 1)))
+        #expect(arbiter.child(now: t0)?.id == "media")
+        #expect(arbiter.child(now: t0 + 2) == nil)
+    }
+
+    @Test func whenMusicStopsTheChildBecomesThePrimary() {
+        var arbiter = ActivityArbiter()
+        arbiter.apply(.upsert(activity("media", .nowPlaying)))
+        arbiter.apply(.upsert(breakNext))
+        arbiter.apply(.remove(id: "media"))
+        #expect(arbiter.primary(now: t0)?.id == "break.next")
+        #expect(arbiter.child(now: t0) == nil)
+    }
+
+    @Test func noChildWhileExpandedOrInTheDropZone() {
+        let child = breakNext
+        var machine = IslandStateMachine()
+        #expect(machine.child(child) == child)
+        machine.handle(.click, primary: nil)
+        #expect(machine.child(child) == nil)
+        machine.handle(.escape, primary: nil)
+        machine.handle(.dragStarted, primary: nil)
+        #expect(machine.child(child) == nil)
+        machine.handle(.dragEnded, primary: nil)
+        #expect(machine.child(child) == child)
+    }
+
+    @Test func clickingTheChildOpensItsPage() {
+        let media = activity("media", .nowPlaying)
+        for (kind, tab) in [(ActivityKind.screenBreak, PanelTab.breaks), (.timer, .timer), (.nowPlaying, .media),
+                            (.download, .tray), (.meeting, .calendar)] {
+            var machine = IslandStateMachine()
+            machine.handle(.selectTab(.clipboard), primary: nil)
+            machine.handle(.clickChild(kind), primary: media)
+            #expect(machine.isExpanded)
+            #expect(machine.selectedTab == tab, "\(kind)")
+        }
+        // Keep awake has no page of its own: the last tab stays.
+        var machine = IslandStateMachine()
+        machine.handle(.selectTab(.clipboard), primary: nil)
+        machine.handle(.clickChild(.keepAwake), primary: media)
+        #expect(machine.selectedTab == .clipboard)
+    }
+
+    // MARK: Child frame
+
+    let floating = IslandMetrics(menuBarHeight: 30)
+    let notched = IslandMetrics(menuBarHeight: 38, notch: CGSize(width: 185, height: 32))
+
+    @Test func floatingChildIsACapsuleHeightCircleSixPointsRightOfTheIsland() throws {
+        let island = floating.frameInCanvas(for: .compact)
+        let child = try #require(floating.childFrameInCanvas(for: .compact))
+        #expect(child.width == 24.5)
+        #expect(child.height == 24.5)
+        #expect(child.minX == island.maxX + 6)
+        #expect(child.minY == island.minY)
+        #expect(child.minY == 2.5)
+    }
+
+    @Test func notchChildSitsFlushWithTheTopRightOfTheIsland() throws {
+        let island = notched.frameInCanvas(for: .compact)
+        let child = try #require(notched.childFrameInCanvas(for: .compact))
+        #expect(child.size == CGSize(width: 32, height: 32))
+        #expect(child.minX == island.maxX + 6)
+        #expect(child.minY == 0)
+        // It never reaches into the notch band or the island's flared shoulder.
+        let flareTip = island.maxX + notched.corners(for: .compact).topFlare
+        #expect(child.minX >= flareTip)
+    }
+
+    @Test func childFollowsTheIslandsWidthWithoutMovingTheIsland() throws {
+        for metrics in [floating, notched] {
+            for kind in [IslandShapeKind.compact, .compactWide, .peek] {
+                let island = metrics.frameInCanvas(for: kind)
+                let child = try #require(metrics.childFrameInCanvas(for: kind))
+                #expect(child.minX == island.maxX + IslandMetrics.childGap)
+                #expect(island.midX == IslandMetrics.canvas.width / 2)
+            }
+        }
+    }
+
+    @Test func noChildFrameForTheTallShapesOrIdle() {
+        for kind in [IslandShapeKind.expanded, .dropZone, .idle] {
+            #expect(floating.childFrameInCanvas(for: kind) == nil)
+            #expect(notched.childFrameInCanvas(for: kind) == nil)
+        }
+    }
+
+    @Test func canvasHoldsIslandGapChildAndShadowInEveryStyle() throws {
+        let wideNotch = IslandMetrics(menuBarHeight: 44, notch: CGSize(width: 240, height: 40))
+        for metrics in [floating, notched, wideNotch, IslandMetrics(menuBarHeight: 24)] {
+            for kind in [IslandShapeKind.compact, .compactWide, .peek] {
+                let child = try #require(metrics.childFrameInCanvas(for: kind))
+                #expect(child.maxX + 40 <= IslandMetrics.canvas.width)
+                #expect(child.maxY + 40 <= IslandMetrics.canvas.height)
+            }
+        }
+    }
+
+    // MARK: Split interpolation
+
+    @Test func splitStartsAsTheIslandAndEndsAsTheCircle() throws {
+        for metrics in [floating, notched] {
+            for kind in [IslandShapeKind.compact, .compactWide, .peek] {
+                #expect(metrics.childFrame(for: kind, split: 0) == metrics.frameInCanvas(for: kind))
+                #expect(metrics.childFrame(for: kind, split: 1) == metrics.childFrameInCanvas(for: kind))
+            }
+        }
+    }
+
+    @Test func splitHalfwayIsBetweenTheTwo() {
+        let start = floating.frameInCanvas(for: .compact)
+        let end = floating.childFrameInCanvas(for: .compact)!
+        let mid = floating.childFrame(for: .compact, split: 0.5)
+        #expect(abs(mid.minX - (start.minX + end.minX) / 2) < 0.001)
+        #expect(abs(mid.maxX - (start.maxX + end.maxX) / 2) < 0.001)
+        #expect(mid.minY == start.minY)
+        #expect(mid.height == 24.5)
+        // Halfway the bubble still overlaps the island's right end, so the two read as one shape stretching.
+        #expect(mid.minX < start.maxX)
+        #expect(mid.maxX > start.maxX)
+    }
+
+    @Test func springOvershootMovesTheCircleButNeverSquashesIt() {
+        let end = floating.childFrameInCanvas(for: .compact)!
+        let over = floating.childFrame(for: .compact, split: 1.15)
+        #expect(over.size == end.size)
+        #expect(over.minX > end.minX)
+        let under = floating.childFrame(for: .compact, split: -0.1)
+        #expect(under.width <= floating.frameInCanvas(for: .compact).width)
+        #expect(under.width >= end.width)
+    }
+
+    @Test func splitAndMergeUseIslandSprings() {
+        #expect(IslandMotion.childSpring(from: nil, to: "break.next") == IslandMotion.split)
+        #expect(IslandMotion.childSpring(from: "break.next", to: "media") == IslandMotion.split)
+        #expect(IslandMotion.childSpring(from: "break.next", to: nil) == IslandMotion.merge)
+        for spring in [IslandMotion.split, IslandMotion.merge] {
+            #expect(spring.dampingRatio < 1)
+            #expect(spring.settleTime < 0.9)
+        }
+        // The split overshoots a little more than the merge, like the iPhone's.
+        #expect(IslandMotion.split.dampingRatio < IslandMotion.merge.dampingRatio)
+    }
+
+    // MARK: The break countdown live activity
+
+    @Test func liveCountdownShowsWholeMinutesRoundedUpThenSeconds() {
+        #expect(BreakText.liveCountdown(720) == "12m")
+        #expect(BreakText.liveCountdown(719.2) == "12m")
+        #expect(BreakText.liveCountdown(661) == "12m")
+        #expect(BreakText.liveCountdown(660) == "11m")
+        #expect(BreakText.liveCountdown(61) == "2m")
+        #expect(BreakText.liveCountdown(60) == "1m")
+        #expect(BreakText.liveCountdown(59.2) == "1m")
+        #expect(BreakText.liveCountdown(59) == "59s")
+        #expect(BreakText.liveCountdown(45) == "45s")
+        #expect(BreakText.liveCountdown(0.4) == "1s")
+        #expect(BreakText.liveCountdown(0) == "0s")
+        #expect(BreakText.liveCountdown(5400) == "90m")
+    }
+
+    /// Isaac 2026-10-01: as the child circle the break shows its time as text, digits large and the unit small.
+    @Test func childValueSplitsDigitsFromTheUnit() {
+        #expect(BreakText.childValue("12m") == BreakText.ChildValue(number: "12", unit: "m"))
+        #expect(BreakText.childValue("45s") == BreakText.ChildValue(number: "45", unit: "s"))
+        #expect(BreakText.childValue("90m") == BreakText.ChildValue(number: "90", unit: "m"))
+        #expect(BreakText.childValue("7") == BreakText.ChildValue(number: "7", unit: ""))
+        #expect(BreakText.childValue(BreakText.liveCountdown(719)) == BreakText.ChildValue(number: "12", unit: "m"))
+    }
+
+    @Test func liveCountdownTurnsAmberInTheLastMinute() {
+        #expect(!BreakText.liveCountdownIsUrgent(60))
+        #expect(!BreakText.liveCountdownIsUrgent(59.2))
+        #expect(BreakText.liveCountdownIsUrgent(59))
+        #expect(BreakText.liveCountdownIsUrgent(1))
+    }
+
+    @Test func liveCountdownShowsOnlyWhileFocusing() {
+        var scheduler = BreakScheduler(now: t0)
+        #expect(scheduler.showsLiveCountdown)
+        scheduler.pause(until: t0 + 600, now: t0)
+        _ = scheduler.tick(now: t0 + 1, input: BreakInput(secondsSinceInput: 0, secondsSinceTyping: 10))
+        #expect(!scheduler.showsLiveCountdown)
+        scheduler.resume(now: t0 + 2)
+        #expect(scheduler.showsLiveCountdown)
+        _ = scheduler.startNow(now: t0 + 3)
+        #expect(!scheduler.showsLiveCountdown)
+    }
+
+    @Test func liveCountdownProgressRunsTowardTheNextBreak() {
+        var scheduler = BreakScheduler(now: t0)
+        #expect(scheduler.progressToBreak == 0)
+        scheduler.setFocus(300)
+        #expect(abs(scheduler.progressToBreak - 0.25) < 0.0001)
+        scheduler.setFocus(1200)
+        #expect(scheduler.progressToBreak == 1)
+    }
+}

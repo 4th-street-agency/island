@@ -129,4 +129,39 @@ public struct IslandMetrics: Equatable, Sendable {
         let size = size(for: kind)
         return CGRect(x: (Self.canvas.width - size.width) / 2, y: topInset, width: size.width, height: size.height)
     }
+
+    // MARK: Child circle (spec 4.4)
+
+    /// Space between the island's right edge and its child circle, in both styles. In notch style the shoulder's
+    /// flare reaches exactly this far at the very top, where the circle is only a point, so they never touch.
+    public static let childGap: CGFloat = 6
+
+    /// The child circle beside a collapsed shape, in canvas coordinates: capsule height across, top aligned with the
+    /// island (flush with the top edge in notch style), `childGap` right of the island. The island itself stays
+    /// centered; the child hangs off to the right. Nil for the shapes that never have a child.
+    public func childFrameInCanvas(for kind: IslandShapeKind) -> CGRect? {
+        switch kind {
+        case .compact, .compactWide, .peek:
+            let island = frameInCanvas(for: kind)
+            return CGRect(x: island.maxX + Self.childGap, y: island.minY, width: capsuleHeight, height: capsuleHeight)
+        case .idle, .expanded, .dropZone:
+            return nil
+        }
+    }
+
+    /// The child's frame part way through the split: 0 is the island's own frame (the circle starts hidden under it),
+    /// 1 the circle's place, the two edges and the top moving linearly between. Past 1 (a spring overshooting) the
+    /// circle keeps its size and only travels further out; below 0 it never grows past the island.
+    public func childFrame(for kind: IslandShapeKind, split t: CGFloat) -> CGRect {
+        let start = frameInCanvas(for: kind)
+        guard let end = childFrameInCanvas(for: kind) else { return start }
+        if t == 0 { return start }
+        if t == 1 { return end }
+        let sizeT = min(1, max(0, t))
+        let width = start.width + (end.width - start.width) * sizeT
+        let height = start.height + (end.height - start.height) * sizeT
+        let maxX = start.maxX + (end.maxX - start.maxX) * t
+        let minY = start.minY + (end.minY - start.minY) * t
+        return CGRect(x: maxX - width, y: minY, width: width, height: height)
+    }
 }

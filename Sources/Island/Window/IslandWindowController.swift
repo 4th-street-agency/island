@@ -22,8 +22,11 @@ final class IslandWindowController {
 
         tracker = MouseTracker(
             panel: panel,
-            islandRect: { [weak self] in self?.islandScreenRect() ?? .zero },
-            onInsideChange: { [weak model] inside in model?.pointerInside(inside) },
+            hitTest: { [weak self] point in self?.hover(at: point) ?? .none },
+            onHoverChange: { [weak model] hover in
+                model?.pointerInside(hover == .island)
+                model?.childHover(hover == .child)
+            },
             onClickOutside: { [weak model] in
                 guard let model, model.machine.isExpanded else { return }
                 model.send(.escape)
@@ -69,6 +72,8 @@ final class IslandWindowController {
     /// activating Island, so the app Isaac was in stays frontmost. Ordering the panel out and straight back in
     /// is the reliable way for a non-activating panel to give keyboard focus back to that app on collapse.
     private func expandedChanged(_ expanded: Bool, explicit: Bool) {
+        // A click on the child opens the panel under a pointer that has not moved: it is over the panel now.
+        tracker?.update()
         if expanded {
             if explicit { panel.makeKey() }
         } else if panel.isKeyWindow {
@@ -107,6 +112,21 @@ final class IslandWindowController {
             view = current.superview
         }
         return true
+    }
+
+    /// What a screen point is over. Outside both the island and its child circle, clicks pass through.
+    private func hover(at point: NSPoint) -> IslandHover {
+        if islandScreenRect().contains(point) { return .island }
+        if childScreenRect().contains(point) { return .child }
+        return .none
+    }
+
+    /// The child circle's place in screen coordinates, with a small slack; empty when there is none.
+    func childScreenRect() -> NSRect {
+        guard !model.isHidden, model.child != nil, let r = model.metrics.childFrameInCanvas(for: model.shapeKind)
+        else { return .zero }
+        let p = panel.frame
+        return NSRect(x: p.minX + r.minX, y: p.maxY - r.maxY, width: r.width, height: r.height).insetBy(dx: -2, dy: -2)
     }
 
     /// The island's target shape in screen coordinates (bottom-left origin), with a small slack.

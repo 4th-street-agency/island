@@ -191,6 +191,7 @@ struct BreaksPane: View {
     @AppStorage(PrefKey.breaksSmartPauseFullScreen.rawValue) private var fullScreen = true
     @AppStorage(PrefKey.breaksCountdownLead.rawValue) private var lead = 10.0
     @AppStorage(PrefKey.breaksOvertimeNudge.rawValue) private var overtime = true
+    @AppStorage(PrefKey.breaksLiveActivity.rawValue) private var live = true
     @AppStorage(PrefKey.breaksAwayMinutes.rawValue) private var awayMinutes = 5
     @AppStorage(PrefKey.breaksSoundStart.rawValue) private var soundStart = false
     @AppStorage(PrefKey.breaksSoundEnd.rawValue) private var soundEnd = false
@@ -240,6 +241,7 @@ struct BreaksPane: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Section("Before and after a break") {
+                    Toggle("Show the countdown in the island", isOn: $live)
                     Picker("Countdown before a break", selection: $lead) {
                         Text("Off").tag(0.0)
                         ForEach([5.0, 10.0, 15.0], id: \.self) { Text("\(Int($0)) seconds").tag($0) }

@@ -29,6 +29,35 @@ public enum BreakText {
         return "\(kind == .long ? "Long" : "Short") · \(length)"
     }
 
+    /// The break live activity's value in the island (round 7): whole minutes to the next break, rounded up ("12m"),
+    /// then seconds in the last minute ("45s").
+    public static func liveCountdown(_ seconds: TimeInterval) -> String {
+        let secs = max(0, Int(seconds.rounded(.up)))
+        return secs >= 60 ? "\(Int((Double(secs) / 60).rounded(.up)))m" : "\(secs)s"
+    }
+
+    /// The live countdown as the child circle draws it: the digits large and the unit after them small ("12" "m").
+    public struct ChildValue: Equatable, Sendable {
+        public var number: String
+        public var unit: String
+
+        public init(number: String, unit: String) {
+            self.number = number
+            self.unit = unit
+        }
+    }
+
+    /// Splits "12m" into its digits and its trailing unit.
+    public static func childValue(_ text: String) -> ChildValue {
+        let number = String(text.prefix { $0.isNumber })
+        return ChildValue(number: number, unit: String(text.dropFirst(number.count)))
+    }
+
+    /// The live activity turns amber once it shows seconds.
+    public static func liveCountdownIsUrgent(_ seconds: TimeInterval) -> Bool {
+        Int(max(0, seconds).rounded(.up)) < 60
+    }
+
     /// The line above the big countdown: "Break starts in", or why the count is stopped.
     public static func title(for phase: BreakPhase, now: Date, calendar: Calendar = .autoupdatingCurrent) -> String {
         switch phase {

@@ -16,11 +16,20 @@ public enum IslandMotion {
     public static let pressRelease = SpringSpec(stiffness: 160, damping: 18)
     public static let contentIn = SpringSpec(stiffness: 150, damping: 14)
     public static let contentOut = SpringSpec(stiffness: 250, damping: 25)
+    /// The child circle pinching off the island's right end (ratio 0.6, one soft overshoot like the iPhone's) and
+    /// merging back into it (the peek close spring, settling without a bounce worth seeing).
+    public static let split = SpringSpec(stiffness: 220, damping: 18)
+    public static let merge = SpringSpec(stiffness: 250, damping: 25)
 
     /// The demo uses 1.075 on a 40 px island; at menu bar size that reads large.
     public static let hoverScale: Double = 1.06
     public static let pressScale: Double = 0.94
     public static let peekContentDelay: Double = 0.05
+
+    /// Which spring carries a change of child: a new child (or a swap) splits out, no child merges back.
+    public static func childSpring(from old: String?, to new: String?) -> SpringSpec {
+        new == nil ? merge : split
+    }
 
     /// Which spring carries the island from one shape to the next.
     public static func spring(from old: IslandShapeKind, to new: IslandShapeKind) -> SpringSpec {

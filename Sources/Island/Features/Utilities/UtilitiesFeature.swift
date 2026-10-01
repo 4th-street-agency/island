@@ -121,7 +121,9 @@ final class UtilitiesFeature: ObservableObject, IslandFeature {
         if let timer {
             hub.send(.upsert(LiveActivity(id: "timer", kind: .timer, presentation: .compact, startedAt: timer.startedAt,
                                           subtitle: ClockText.format(timer.remaining(at: now).rounded(.up)),
-                                          symbol: "timer", tintHex: "#FF9F0A")))
+                                          symbol: "timer", tintHex: "#FF9F0A",
+                                          // Time elapsed, for the ring when the timer is the island's child circle.
+                                          progress: timer.progress(at: now))))
         }
         if keepAwakeOn {
             hub.send(.upsert(LiveActivity(id: "keepAwake", kind: .keepAwake, presentation: .compact,

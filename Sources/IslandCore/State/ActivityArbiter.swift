@@ -25,6 +25,21 @@ public struct ActivityArbiter: Sendable {
     public func primary(now: Date) -> LiveActivity? {
         activities.values
             .filter { !$0.isExpired(at: now) }
-            .max { ($0.priority, $0.startedAt) < ($1.priority, $1.startedAt) }
+            .max(by: Self.ranksBelow)
+    }
+
+    /// The island's child circle (spec 4.4): the ongoing activity ranked right after the top ongoing one, of a
+    /// different kind. The top ongoing activity is the primary unless something transient covers it, and then the
+    /// child stays what it was rather than swapping to the covered one. At most one; nil when there is no second.
+    public func child(now: Date) -> LiveActivity? {
+        let ongoing = activities.values
+            .filter { $0.isOngoing && !$0.isExpired(at: now) }
+            .sorted { Self.ranksBelow($1, $0) }
+        guard let top = ongoing.first else { return nil }
+        return ongoing.dropFirst().first { $0.kind != top.kind }
+    }
+
+    private static func ranksBelow(_ a: LiveActivity, _ b: LiveActivity) -> Bool {
+        (a.priority, a.startedAt) < (b.priority, b.startedAt)
     }
 }

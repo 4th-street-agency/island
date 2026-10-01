@@ -4,6 +4,8 @@ public enum IslandInput: Equatable, Sendable {
     case click, pointerEntered, pointerExited, swipeDown, swipeUp, escape
     case selectTab(PanelTab)
     case dragStarted, dragEnded
+    /// A click on the child circle: opens the panel on that activity's page (its click tab).
+    case clickChild(ActivityKind)
 }
 
 /// Open, hover and drag state. Pure: the app feeds it inputs and asks it which shape to draw.
@@ -40,7 +42,16 @@ public struct IslandStateMachine: Equatable, Sendable {
             if isExpanded { selectedTab = .tray }
         case .dragEnded:
             isDragging = false
+        case .clickChild(let kind):
+            guard !isExpanded else { return }
+            if let tab = kind.clickTab { selectedTab = tab }
+            isExpanded = true
         }
+    }
+
+    /// The child circle shows only beside a collapsed island: never with the panel open or the drop zone up.
+    public func child(_ candidate: LiveActivity?) -> LiveActivity? {
+        isExpanded || isDragging ? nil : candidate
     }
 
     public func shapeKind(primary: LiveActivity?) -> IslandShapeKind {
