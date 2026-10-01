@@ -41,7 +41,7 @@ struct PeekView: View {
     @ViewBuilder
     private var title: some View {
         if let title = activity.title {
-            Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
+            TickerText(text: title)
         }
     }
 

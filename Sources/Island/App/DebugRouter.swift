@@ -9,7 +9,7 @@ extension Notification.Name {
 
 /// `island://debug?...` forces states so layouts can be checked without waiting for real events.
 extension AppModel {
-    static let demoIDs = ["demo.meeting", "demo.agent", "demo.agentPeek", "demo.download", "demo.hud", "demo.peek", "demo.timer", "demo.accessory"]
+    static let demoIDs = ["demo.meeting", "demo.agent", "demo.agentPeek", "demo.download", "demo.hud", "demo.peek", "demo.longTitle", "demo.timer", "demo.accessory"]
     static let simulatedNotch = CGSize(width: 185, height: 32)
 
     func handleDebugURL(_ url: URL) {
@@ -91,6 +91,11 @@ extension AppModel {
             activity = LiveActivity(id: "demo.peek", kind: .charging, presentation: .peek, startedAt: now,
                                     expiresAt: until, title: "Charging", subtitle: "82%",
                                     symbol: "bolt.fill", tintHex: "#34C759")
+        case "longtitle":
+            // A title too long for its pill: scrolls or collapses to the symbol, per Settings (`island.longTitles`).
+            activity = LiveActivity(id: "demo.longTitle", kind: .agentWaiting, presentation: .peek, startedAt: now,
+                                    expiresAt: until, title: "Claude needs your approval to run the database migration",
+                                    subtitle: "Island", symbol: "hand.raised.fill", tintHex: "#FF5FA2")
         case "timer":
             activity = LiveActivity(id: "demo.timer", kind: .timer, presentation: .compact, startedAt: now,
                                     expiresAt: until, subtitle: "4:59", symbol: "timer", tintHex: "#FF9F0A")

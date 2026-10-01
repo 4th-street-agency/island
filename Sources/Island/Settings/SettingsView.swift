@@ -79,6 +79,7 @@ struct IslandPane: View {
     @AppStorage(PrefKey.hoverDelay.rawValue) private var hoverDelay = 0.1
     @AppStorage(PrefKey.contrastOutline.rawValue) private var outline = false
     @AppStorage(PrefKey.glassPanel.rawValue) private var glass = false
+    @AppStorage(PrefKey.longTitles.rawValue) private var longTitles = LongTitleMode.prefDefault.rawValue
 
     var body: some View {
         Form {
@@ -91,6 +92,11 @@ struct IslandPane: View {
             }
             Toggle("Thin outline around the island", isOn: $outline)
             Toggle("Glass panel instead of black", isOn: $glass)
+            Picker("Long notification titles", selection: $longTitles) {
+                Text("Scroll").tag(LongTitleMode.scroll.rawValue)
+                Text("Icon only").tag(LongTitleMode.icon.rawValue)
+            }
+            Text("When a title is too long for the pill.").font(.caption).foregroundStyle(.secondary)
         }
         .formStyle(.grouped)
     }

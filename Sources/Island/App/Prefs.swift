@@ -9,6 +9,8 @@ enum PrefKey: String {
     case hideFromScreenCapture = "island.hideFromScreenCapture"
     case contrastOutline = "island.contrastOutline"
     case glassPanel = "island.glassPanel"
+    /// What a notification title too long for its pill does: "scroll" (ticker) or "icon" (symbol only), `LongTitleMode`.
+    case longTitles = "island.longTitles"
     case welcome = "island.welcome"
     case mediaEnabled = "media.enabled"
     case mediaPeekOnChange = "media.peekOnChange"
@@ -66,7 +68,7 @@ enum Prefs {
     static func registerDefaults() {
         let defaults: [PrefKey: Any] = [
             .expandOnHover: false, .hoverDelay: 0.1, .display: "main", .hideInFullScreen: true,
-            .hideFromScreenCapture: false, .contrastOutline: false, .glassPanel: false, .welcome: true,
+            .hideFromScreenCapture: false, .contrastOutline: false, .glassPanel: false, .longTitles: LongTitleMode.prefDefault.rawValue, .welcome: true,
             .mediaEnabled: true, .mediaPeekOnChange: true,
             .calendarEnabled: true, .calendarLeadMinutes: 5,
             .claudeEnabled: true, .codexEnabled: true, .cursorEnabled: true,

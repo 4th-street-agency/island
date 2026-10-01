@@ -37,10 +37,7 @@ struct GenericCompactView: View {
                         .frame(width: height - 7, height: height - 7)
                 }
                 if activity.presentation == .compactWide, let title = activity.title {
-                    Text(title)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
+                    TickerText(text: title, canHide: activity.symbol != nil)
                 }
             }
         } right: {
