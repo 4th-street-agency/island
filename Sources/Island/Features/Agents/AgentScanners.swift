@@ -78,6 +78,8 @@ final class ClaudeUsageTracker: @unchecked Sendable {
     private var seen = Set<String>()
     private var dayStart = Date.distantPast
     private var tally = TokenTally()
+    private let formatter = ClaudeUsageLedger.transcriptFormatter()
+    private static let chunkSize = 1 << 20
 
     func refresh(now: Date, completion: @escaping @Sendable (TokenTally) -> Void) {
         queue.async { [self] in
@@ -104,18 +106,28 @@ final class ClaudeUsageTracker: @unchecked Sendable {
         }
     }
 
+    /// Reads what was appended to a transcript since the last scan, 1 MB at a time: a day's transcripts reach hundreds
+    /// of megabytes, and reading them whole made the launch peak several times the steady footprint. Lines cut by a
+    /// chunk boundary carry over; an unfinished last line is read again next time.
     private func readNew(_ url: URL, day: DateInterval) -> TokenTally {
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return TokenTally() }
-        defer { try? handle.close() }
-        let size = (try? handle.seekToEnd()) ?? 0
-        var offset = offsets[url.path] ?? 0
-        if size < offset { offset = 0 }
-        try? handle.seek(toOffset: offset)
-        let data = (try? handle.readToEnd()) ?? Data()
-        guard let lastNewline = data.lastIndex(of: 0x0A) else { return TokenTally() }
-        let complete = data[data.startIndex...lastNewline]
-        offsets[url.path] = offset + UInt64(complete.count)
-        let lines = String(decoding: complete, as: UTF8.self).split(separator: "\n")
-        return ClaudeUsageLedger.tally(lines: lines, day: day, seen: &seen)
+        autoreleasepool {
+            guard let handle = try? FileHandle(forReadingFrom: url) else { return TokenTally() }
+            defer { try? handle.close() }
+            let size = (try? handle.seekToEnd()) ?? 0
+            var offset = offsets[url.path] ?? 0
+            if size < offset { offset = 0 }
+            guard size > offset, (try? handle.seek(toOffset: offset)) != nil else { return TokenTally() }
+            var stream = ClaudeUsageStream(day: day, formatter: formatter)
+            while true {
+                let more: Bool = autoreleasepool {
+                    guard let chunk = try? handle.read(upToCount: Self.chunkSize), !chunk.isEmpty else { return false }
+                    stream.feed(chunk, seen: &seen)
+                    return true
+                }
+                if !more { break }
+            }
+            offsets[url.path] = offset + stream.consumed
+            return stream.tally
+        }
     }
 }
