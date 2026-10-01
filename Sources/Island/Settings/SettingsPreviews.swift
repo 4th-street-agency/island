@@ -513,7 +513,7 @@ struct PowerSettingsPreview: View {
     private var airPods: LiveActivity {
         Demo.activity(.accessory, .compact, title: "AirPods Max", subtitle: "80%", symbol: "headphones",
                       tint: AccessoryAnnouncement.ringTintHex(level: 80), progress: 0.8,
-                      video: AccessoryVideoFrames.available("airpods-max-\(maxColor)"))
+                      video: AccessoryVideoFrames.video(productID: "0x201F", name: "AirPods Max", maxColor: maxColor))
     }
 
     private static let charging = Demo.activity(.charging, .peek, title: "Charging", subtitle: "80%", symbol: "bolt.fill",

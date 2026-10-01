@@ -155,6 +155,121 @@ import Testing
     }
 }
 
+/// AirPods and Beats play macOS's own banner loops (BluetoothUIService, read at runtime on this Mac), our renders
+/// as the fallback (2026-10-01). The folder listing is injected, so these never touch the real system folder.
+@Suite struct SystemBannerTests {
+    /// The banner folders macOS 27 ships, with each one's files, trimmed to what the choices depend on.
+    static let macOS27: [String: [String]] = {
+        var folders: [String: [String]] = [:]
+        for pid in [8194, 8198, 8201, 8203, 8204, 8206, 8207, 8211, 8212, 8217, 8231] {
+            folders["Banner-PID-\(pid)-mov"] = ["Banner-PID-\(pid)-Loop.mov"]
+        }
+        folders["Banner-PID-8231-Case-mov"] = ["Banner-PID-8231-Case-Loop.mov"]
+        folders["Banner-PID-8202-mov"] = ["15", "16", "17", "2", "3"].map { "Banner-PID-8202-\($0)-Loop.mov" }
+            + ["Banner-PID-8202-Loop.mov", "Banner-PID-8202-default-Loop.mov"]
+        folders["Banner-PID-8223-mov"] = ["18", "19", "20", "21", "22"].map { "Banner-PID-8223-\($0)-Loop.mov" }
+            + ["Banner-PID-8223-Loop.mov", "Banner-PID-8223-default-Loop.mov"]
+        for pid in [8209, 8210, 8214, 8215, 8221, 8229, 8230, 8239, 8248] {
+            folders["Banner-PID-\(pid)-mov"] = ["Banner-PID-\(pid)-1-Loop.mov", "Banner-PID-\(pid)-Loop.mov",
+                                                "Banner-PID-\(pid)-default-Loop.mov"]
+        }
+        folders["Banner-PID-8215-Seed-mov"] = ["Banner-PID-8215-12-Loop.mov"]
+        return folders
+    }()
+
+    static func listing(_ folders: [String: [String]]) -> (String) -> [String]? { { folders[$0] } }
+
+    @Test func productIDsReadAsTheBannersDecimalNumbers() {
+        #expect(SystemBanner.productNumber("0x2027") == 8231)
+        #expect(SystemBanner.productNumber("0x201F") == 8223)
+        #expect(SystemBanner.productNumber("0x201f") == 8223)
+        #expect(SystemBanner.productNumber(nil) == nil)
+        #expect(SystemBanner.productNumber("AirPods") == nil)
+    }
+
+    @Test func theDevicesOwnLoopComesFirstThenDefaultThenAnyColour() {
+        #expect(SystemBanner.loop(productID: "0x2027", maxColor: nil, contents: Self.listing(Self.macOS27))
+            == "Banner-PID-8231-mov/Banner-PID-8231-Loop.mov")
+        let noPlain = Self.listing(["Banner-PID-8215-mov": ["Banner-PID-8215-9-Loop.mov", "Banner-PID-8215-default-Loop.mov"]])
+        #expect(SystemBanner.loop(productID: "0x2017", maxColor: nil, contents: noPlain)
+            == "Banner-PID-8215-mov/Banner-PID-8215-default-Loop.mov")
+        let coloursOnly = Self.listing(["Banner-PID-8215-mov": ["Banner-PID-8215-9-Loop.mov", "Banner-PID-8215-3-Loop.mov"]])
+        #expect(SystemBanner.loop(productID: "0x2017", maxColor: nil, contents: coloursOnly)
+            == "Banner-PID-8215-mov/Banner-PID-8215-3-Loop.mov")
+    }
+
+    @Test func casesAndOtherFilesAreNeverPicked() {
+        let caseOnly = Self.listing(["Banner-PID-8231-mov": ["Banner-PID-8231-Case-Loop.mov", "notes.txt"]])
+        #expect(SystemBanner.loop(productID: "0x2027", maxColor: nil, contents: caseOnly) == nil)
+        #expect(SystemBanner.loop(productID: "0x2027", maxColor: nil, contents: Self.listing([:])) == nil)
+        #expect(SystemBanner.loop(productID: nil, maxColor: nil, contents: Self.listing(Self.macOS27)) == nil)
+    }
+
+    @Test func airPodsMaxPlaysTheChosenColour() {
+        let all = Self.listing(Self.macOS27)
+        #expect(SystemBanner.loop(productID: "0x201F", maxColor: "purple", contents: all)
+            == "Banner-PID-8223-mov/Banner-PID-8223-22-Loop.mov")
+        #expect(SystemBanner.loop(productID: "0x201F", maxColor: "midnight", contents: all)
+            == "Banner-PID-8223-mov/Banner-PID-8223-18-Loop.mov")
+        #expect(SystemBanner.loop(productID: "0x200A", maxColor: "red", contents: all)
+            == "Banner-PID-8202-mov/Banner-PID-8202-2-Loop.mov")
+        // A colour only the other generation came in borrows that generation's banner (the same design).
+        #expect(SystemBanner.loop(productID: "0x201F", maxColor: "silver", contents: all)
+            == "Banner-PID-8202-mov/Banner-PID-8202-16-Loop.mov")
+        #expect(SystemBanner.loop(productID: "0x200A", maxColor: "starlight", contents: all)
+            == "Banner-PID-8223-mov/Banner-PID-8223-19-Loop.mov")
+        // Unknown colour, or the variant missing: the device's own loop.
+        #expect(SystemBanner.loop(productID: "0x201F", maxColor: "gold", contents: all)
+            == "Banner-PID-8223-mov/Banner-PID-8223-Loop.mov")
+        let plain = Self.listing(["Banner-PID-8223-mov": ["Banner-PID-8223-Loop.mov"]])
+        #expect(SystemBanner.loop(productID: "0x201F", maxColor: "silver", contents: plain)
+            == "Banner-PID-8223-mov/Banner-PID-8223-Loop.mov")
+        #expect(SystemBanner.maxVariants.values.flatMap(\.keys).sorted() == AccessoryVideo.maxColors.sorted())
+    }
+
+    @Test func lookAlikesWithoutTheirOwnBannerUseTheirTwin() {
+        let all = Self.listing(Self.macOS27)
+        #expect(SystemBanner.loop(productID: "0x2024", maxColor: nil, contents: all)
+            == "Banner-PID-8212-mov/Banner-PID-8212-Loop.mov")
+        #expect(SystemBanner.loop(productID: "0x201B", maxColor: nil, contents: all)
+            == "Banner-PID-8217-mov/Banner-PID-8217-Loop.mov")
+    }
+
+    @Test func everyBannerMacOSShipsIsNamed() {
+        let pids = Self.macOS27.keys.filter { !$0.contains("Case") && !$0.contains("Seed") }
+            .compactMap { Int($0.replacingOccurrences(of: "Banner-PID-", with: "").replacingOccurrences(of: "-mov", with: "")) }
+        #expect(pids.count == 22)
+        for pid in pids { #expect(SystemBanner.products[pid] != nil, "no name for \(pid)") }
+        #expect(SystemBanner.products[0x2017] == "Beats Studio Pro")
+        #expect(SystemBanner.products[0x2027] == "AirPods Pro 3")
+    }
+
+    @Test func theBannerComesFirstThenOurRenders() {
+        let all = Self.listing(Self.macOS27)
+        let root = SystemBanner.resources
+        #expect(AccessoryVideo.sources(productID: "0x2027", name: "Isaac’s AirPods Pro", maxColor: "midnight", bannerContents: all)
+            == [.systemBanner("\(root)/Banner-PID-8231-mov/Banner-PID-8231-Loop.mov"), .render("airpods-pro-3")])
+        #expect(AccessoryVideo.sources(productID: "0x2014", name: "AirPods Pro", maxColor: "midnight", bannerContents: all)
+            == [.systemBanner("\(root)/Banner-PID-8212-mov/Banner-PID-8212-Loop.mov"), .render("airpods-pro-2"),
+                .render("airpods-pro-3")])
+        // No banner on this Mac: our renders, as before.
+        #expect(AccessoryVideo.sources(productID: "0x201F", name: "AirPods Max", maxColor: "green", bannerContents: Self.listing([:]))
+            == [.render("airpods-max-green"), .render("airpods-max-midnight")])
+        // Beats have no render of ours, so the banner or nothing.
+        #expect(AccessoryVideo.sources(productID: "0x2017", name: "Isaac’s Beats Studio Pro", maxColor: "midnight", bannerContents: all)
+            == [.systemBanner("\(root)/Banner-PID-8215-mov/Banner-PID-8215-Loop.mov")])
+        #expect(AccessoryVideo.sources(productID: "0x2017", name: "Beats Studio Pro", maxColor: "midnight", bannerContents: Self.listing([:])).isEmpty)
+        #expect(AccessoryVideo.sources(productID: nil, name: "MX Master 3", maxColor: "midnight", bannerContents: all).isEmpty)
+    }
+
+    @Test func bannersAreOnlyEverReadFromTheSystemFolder() {
+        #expect(SystemBanner.resources == "/System/Library/CoreServices/BluetoothUIService.app/Contents/Resources")
+        for case let .systemBanner(path) in AccessoryVideo.sources(productID: "0x2027", name: "", maxColor: "", bannerContents: Self.listing(Self.macOS27)) {
+            #expect(path.hasPrefix("/System/Library/CoreServices/BluetoothUIService.app/"))
+        }
+    }
+}
+
 /// macOS 27 sends AirPods connect notifications with no name or address, so Island finds what is new by comparing
 /// the connected list with the one it last saw.
 @Suite struct AccessoryArrivalTests {

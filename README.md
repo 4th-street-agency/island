@@ -43,7 +43,7 @@ To make a tester build:
 9. Clipboard history: text, links, images, files; encrypted; retention 1 day to 1 year (default 30 days); pins; ignored apps.
 10. Volume and brightness HUD in the island; optional suppression of the system HUD (off by default).
 11. Power: plugged in, unplugged, low battery, full, low power mode.
-12. Accessories: AirPods and other Bluetooth audio battery per bud and case on connect, with Island's own spinning AirPods renders (Pro, regular, and Max in every colour) from `tools/airpods-renders`.
+12. Accessories: AirPods and other Bluetooth audio battery per bud and case on connect, with macOS's own spinning banner animation for AirPods and Beats (read at runtime from BluetoothUIService on your Mac, never copied into the app), and Island's own AirPods renders (Pro, regular, and Max in every colour) from `tools/airpods-renders` where macOS has none.
 13. Keep awake (15 min, 1 h, 2 h, until stopped) and a Timer tab with a 1 to 60 minute dial, pause, resume and +5m.
 14. Welcome peek on launch and unlock, and a first-run welcome tour (permissions one by one, features, where things live).
 15. Settings window, menu bar item, launch at login, hide in full screen, hide from screen capture, glass mode, contrast outline.
@@ -61,6 +61,8 @@ To make a tester build:
     swift -O tools/airpods-renders/render.swift Resources/AccessoryVideos            # all 15 files (about 1.4 MB)
     swift -O tools/airpods-renders/render.swift --sheet build/snaps/better-airpods Resources/AccessoryVideos   # contact sheet at 4x
     swift -O tools/airpods-renders/render.swift --stills build/snaps/better-airpods      # one 512 px still per model
+
+These are the fallback: where macOS has a banner loop for the device (`/System/Library/CoreServices/BluetoothUIService.app/Contents/Resources/Banner-PID-<product ID>-mov`), Island plays that instead, read at runtime and never bundled (`scripts/check-shared-assets.sh` fails a build that contains one). `open -g "island://debug?demo=airpods&pid=0x201F"` shows a device's banner; add `&banner=off` for our render.
 
 Our own models, built as distance fields from real AirPods proportions (an asymmetric teardrop head, a silicone tip about 30 degrees off the body, a long flattened stem; the open ear bud with its grille; the Max cups, cushions, arms and canopy), meshed smoothly with ambient occlusion baked in, lit by a procedural studio on pure black. One turn in 6 s at 30 fps, 96 x 96 px H.264 drawn at 2x. `-O` matters: meshing takes about 50 s for all 15 files with it.
 

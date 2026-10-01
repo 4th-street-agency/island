@@ -37,7 +37,7 @@ extension AppModel {
         if let timer = query["timer"] { runTimerDebug(timer) }
         if let command = query["breaks"] { runBreaksDebug(command, seconds: query["seconds"].flatMap(Double.init)) }
         // Demos that change the drag state return that input, so it joins the batch below.
-        var inputs: [IslandInput] = query["demo"].map(runDemo) ?? []
+        var inputs: [IslandInput] = query["demo"].map { runDemo($0, query: query) } ?? []
         // Open or close first: opening reselects the primary activity's tab, so the requested tab must come after.
         // `.swipeDown` opens without the click-only shortcuts (for example jumping to a waiting agent's app).
         // All of this is sent as one batch (see AppModel.send([IslandInput])): publishing per input lets SwiftUI's
@@ -86,7 +86,9 @@ extension AppModel {
         }
     }
 
-    private func runDemo(_ name: String) -> [IslandInput] {
+    /// `demo=airpods` also takes `pid` (a product ID, AirPods Pro 3 by default) and `banner=off` (Island's own render
+    /// instead of macOS's banner loop).
+    private func runDemo(_ name: String, query: [String: String]) -> [IslandInput] {
         let now = Date()
         let until = now.addingTimeInterval(20)
         let activity: LiveActivity?
@@ -113,7 +115,9 @@ extension AppModel {
             activity = LiveActivity(id: "demo.accessory", kind: .accessory, presentation: .compact, startedAt: now,
                                     expiresAt: until, title: "AirPods Pro", subtitle: "L 80% · R 76% · Case 99%",
                                     symbol: "airpodspro", tintHex: AccessoryAnnouncement.ringTintHex(level: 76), progress: 0.76,
-                                    videoName: AccessoryVideoFrames.available("airpods-pro-3"))
+                                    videoName: AccessoryVideoFrames.video(
+                                        productID: query["pid"] ?? "0x2027", name: "AirPods Pro",
+                                        maxColor: Prefs.string(.airPodsMaxColor), banners: query["banner"] != "off"))
         case "peek":
             activity = LiveActivity(id: "demo.peek", kind: .charging, presentation: .peek, startedAt: now,
                                     expiresAt: until, title: "Charging", subtitle: "82%",

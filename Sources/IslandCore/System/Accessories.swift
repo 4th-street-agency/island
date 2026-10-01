@@ -144,10 +144,11 @@ public struct AccessoryAnnouncement: Equatable, Sendable {
     }
 }
 
-/// Which spinning video shows a connected accessory. The videos are Island's own renders (tools/airpods-renders),
-/// committed in Resources/AccessoryVideos and bundled under the same folder name in every build.
+/// Which spinning video shows a connected accessory: macOS's own banner loop when the Mac has one
+/// (`SystemBanner`, `sources`), else one of Island's own renders (tools/airpods-renders), committed in
+/// Resources/AccessoryVideos and bundled under the same folder name in every build.
 public enum AccessoryVideo {
-    /// The app bundle's resource folder holding the renders; the only place Island looks.
+    /// The app bundle's resource folder holding the renders; the only place Island looks for its own.
     public static let folder = "AccessoryVideos"
 
     /// Every name `name(productID:name:maxColor:)` can return, so one file each.

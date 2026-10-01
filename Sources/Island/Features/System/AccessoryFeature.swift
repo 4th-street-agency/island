@@ -241,8 +241,8 @@ final class AccessoryFeature: NSObject, IslandFeature, CBCentralManagerDelegate 
                 id: "accessory", kind: .accessory, presentation: .compact, startedAt: shownAt, expiresAt: shownAt.addingTimeInterval(5),
                 title: peek.title, subtitle: peek.subtitle, symbol: peek.symbol,
                 tintHex: AccessoryAnnouncement.ringTintHex(level: level), progress: Double(level) / 100,
-                videoName: AccessoryVideoFrames.available(AccessoryVideo.name(
-                    productID: peek.productID, name: peek.title, maxColor: Prefs.string(.airPodsMaxColor))))))
+                videoName: AccessoryVideoFrames.video(productID: peek.productID, name: peek.title,
+                                                      maxColor: Prefs.string(.airPodsMaxColor)))))
         } else {
             hub.send(.upsert(LiveActivity(
                 id: "accessory", kind: .accessory, presentation: .peek, startedAt: shownAt, expiresAt: shownAt.addingTimeInterval(4),

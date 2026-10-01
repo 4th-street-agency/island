@@ -86,9 +86,9 @@ struct AccessoryCompactView: View {
     var body: some View {
         NotchEars(spacing: 6, minGap: 4, leading: 5, trailing: 9) {
             if let video = activity.videoName {
-                // The renders sit on black like the island, so a slightly larger frame reads as the device itself.
+                // Like iOS: the art fills the capsule's height edge to edge at the leading end, on the island's black
+                // with no tile (banners keep their alpha; renders are cropped to the device).
                 AccessoryVideoView(name: video, fallbackSymbol: activity.symbol ?? "headphones", height: height, paused: paused)
-                    .frame(width: height + 2, height: height + 2)
             } else {
                 Image(systemName: activity.symbol ?? "headphones")
                     .font(.system(size: height * 0.5, weight: .semibold))

@@ -17,8 +17,9 @@ enum SettingsSnapshots {
         let model = AppModel()
         model.calendar.showPreview(demoCalendars)
         // The AirPods spin decodes off the main thread; wait for it so the Power preview shows the render.
-        if let video = AccessoryVideoFrames.available("airpods-max-\(Prefs.string(.airPodsMaxColor))") {
-            AccessoryVideoFrames.shared.load(video)
+        if let video = AccessoryVideoFrames.video(productID: "0x201F", name: "AirPods Max",
+                                                  maxColor: Prefs.string(.airPodsMaxColor)) {
+            AccessoryVideoFrames.shared.load(video, pixelHeight: AccessoryVideoFrames.pixelHeight(for: model.metrics.capsuleHeight))
             let deadline = Date().addingTimeInterval(10)
             while AccessoryVideoFrames.shared.loaded?.name != video, Date() < deadline {
                 RunLoop.main.run(until: Date().addingTimeInterval(0.05))
