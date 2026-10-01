@@ -343,7 +343,8 @@ final class AppModel: ObservableObject {
         let target: CGFloat
         if machine.isExpanded { target = 1 }
         else if isPressed { target = CGFloat(IslandMotion.pressScale) }
-        else if machine.isHovering { target = CGFloat(IslandMotion.hoverScale) }
+        // Beside a child the hover stops short of the circle (IslandMetrics.hoverScale).
+        else if machine.isHovering { target = CGFloat(metrics.hoverScale(for: shapeKind, besideChild: child != nil)) }
         else { target = 1 }
         guard target != interactionScale else { return }
         let spring: SpringSpec

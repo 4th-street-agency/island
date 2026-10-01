@@ -72,7 +72,7 @@ private struct BreakCountdownCard: View {
         // No HStack spacing and explicit padding instead: it would also apply around the Spacer and cost the
         // title 20 pt, which the longest pause titles ("Paused: full screen app") need.
         HStack(spacing: 0) {
-            Image(systemName: "eye")
+            Image(systemName: IslandSymbols.screenBreak)
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(amber)
                 .frame(width: 28, height: 28)

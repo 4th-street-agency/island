@@ -220,7 +220,7 @@ final class BreaksFeature: ObservableObject, IslandFeature {
     private func peek(_ title: String, for seconds: TimeInterval, now: Date) {
         hub.send(.upsert(LiveActivity(id: Self.peekID, kind: .screenBreak, presentation: .peek, startedAt: now,
                                       expiresAt: now.addingTimeInterval(seconds), title: title,
-                                      symbol: "eye", tintHex: Self.tintHex, priority: 70)))
+                                      symbol: IslandSymbols.screenBreak, tintHex: Self.tintHex, priority: 70)))
     }
 
     private func syncOnBreak() {
@@ -252,7 +252,7 @@ final class BreaksFeature: ObservableObject, IslandFeature {
             return
         }
         hub.send(.upsert(LiveActivity(id: Self.countdownID, kind: .screenBreak, presentation: .compact,
-                                      startedAt: startedAt, subtitle: text, symbol: "eye", tintHex: Self.tintHex)))
+                                      startedAt: startedAt, subtitle: text, symbol: IslandSymbols.screenBreak, tintHex: Self.tintHex)))
     }
 
     /// What the live activity shows; it is sent only when this changes. The ring moves in 0.5% steps, about every
@@ -263,7 +263,7 @@ final class BreaksFeature: ObservableObject, IslandFeature {
         var progress: Double
     }
 
-    /// The break live activity (spec 5.1): eye symbol and "12m" ("45s" in the last minute, amber), with a ring of
+    /// The break live activity (spec 5.1): steaming cup symbol and "12m" ("45s" in the last minute, amber), with a ring of
     /// focus toward the next break for the child circle. Only while breaks are on, the setting is on and focus is
     /// counting: paused it is hidden, and the pre-break countdown and the break take over from it.
     private func publishLive(_ now: Date) {
@@ -279,7 +279,7 @@ final class BreaksFeature: ObservableObject, IslandFeature {
         if shownLive == nil { liveSince = now }
         shownLive = snapshot
         hub.send(.upsert(LiveActivity(id: Self.liveID, kind: .screenBreak, presentation: .compact, startedAt: liveSince,
-                                      title: "Next break", subtitle: snapshot.text, symbol: "eye",
+                                      title: "Next break", subtitle: snapshot.text, symbol: IslandSymbols.screenBreak,
                                       tintHex: snapshot.urgent ? Self.tintHex : nil, progress: snapshot.progress,
                                       priority: Self.livePriority, ongoing: true)))
     }

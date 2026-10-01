@@ -129,7 +129,7 @@ final class UtilitiesFeature: ObservableObject, IslandFeature {
             hub.send(.upsert(LiveActivity(id: "keepAwake", kind: .keepAwake, presentation: .compact,
                                           startedAt: keepAwakeSince,
                                           subtitle: keepAwakeUntil.map { ClockText.format($0.timeIntervalSince(now)) } ?? "On",
-                                          symbol: "cup.and.saucer.fill", tintHex: "#FFD60A")))
+                                          symbol: IslandSymbols.keepAwake(on: true), tintHex: "#FFD60A")))
         }
     }
 }

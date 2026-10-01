@@ -71,7 +71,7 @@ struct KeepAwakeRow: View {
     @ObservedObject var utilities: UtilitiesFeature
 
     var body: some View {
-        GlanceRow(symbol: "cup.and.saucer.fill", tint: utilities.keepAwakeOn ? (Color(hex: "#FFD60A") ?? .yellow) : .white.opacity(0.7),
+        GlanceRow(symbol: IslandSymbols.keepAwake(on: utilities.keepAwakeOn), tint: utilities.keepAwakeOn ? (Color(hex: "#FFD60A") ?? .yellow) : .white.opacity(0.7),
                   label: "Keep Awake") {
             HStack(spacing: 8) {
                 TimelineView(.periodic(from: .now, by: 15)) { context in

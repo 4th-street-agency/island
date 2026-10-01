@@ -58,6 +58,22 @@ public enum BreakText {
         Int(max(0, seconds).rounded(.up)) < 60
     }
 
+    /// The break screen's clock: the locale's short time ("10:42 AM", "15:05").
+    public static func clock(_ date: Date, locale: Locale = .autoupdatingCurrent,
+                             timeZone: TimeZone = .autoupdatingCurrent) -> String {
+        var style = Date.FormatStyle(date: .omitted, time: .shortened, locale: locale)
+        style.timeZone = timeZone
+        return date.formatted(style)
+    }
+
+    /// The line under the clock: "Thursday, October 1".
+    public static func clockDate(_ date: Date, locale: Locale = .autoupdatingCurrent,
+                                 timeZone: TimeZone = .autoupdatingCurrent) -> String {
+        var style = Date.FormatStyle(locale: locale).weekday(.wide).month(.wide).day()
+        style.timeZone = timeZone
+        return date.formatted(style)
+    }
+
     /// The line above the big countdown: "Break starts in", or why the count is stopped.
     public static func title(for phase: BreakPhase, now: Date, calendar: Calendar = .autoupdatingCurrent) -> String {
         switch phase {

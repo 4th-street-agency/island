@@ -30,7 +30,7 @@ struct UtilityControls: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            MenuIconButton(symbol: utilities.keepAwakeOn ? "cup.and.saucer.fill" : "cup.and.saucer",
+            MenuIconButton(symbol: IslandSymbols.keepAwake(on: utilities.keepAwakeOn),
                            active: utilities.keepAwakeOn, help: "Keep this Mac awake") {
                 if utilities.keepAwakeOn {
                     return [.item("Stop keeping awake") { utilities.stopKeepAwake() }]
@@ -41,7 +41,7 @@ struct UtilityControls: View {
             Button {
                 withAnimation(IslandMotion.contentIn.animation) { model.send(.selectTab(.breaks)) }
             } label: {
-                HeaderIcon(symbol: "eye", selected: model.machine.selectedTab == .breaks)
+                HeaderIcon(symbol: IslandSymbols.screenBreak, selected: model.machine.selectedTab == .breaks)
             }
             .buttonStyle(PressScaleStyle())
             .help("Screen breaks")

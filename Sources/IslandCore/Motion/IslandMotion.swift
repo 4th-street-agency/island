@@ -16,10 +16,11 @@ public enum IslandMotion {
     public static let pressRelease = SpringSpec(stiffness: 160, damping: 18)
     public static let contentIn = SpringSpec(stiffness: 150, damping: 14)
     public static let contentOut = SpringSpec(stiffness: 250, damping: 25)
-    /// The child circle pinching off the island's right end (ratio 0.6, one soft overshoot like the iPhone's) and
-    /// merging back into it (the peek close spring, settling without a bounce worth seeing).
-    public static let split = SpringSpec(stiffness: 220, damping: 18)
-    public static let merge = SpringSpec(stiffness: 250, damping: 25)
+    /// The child circle pinching off the island's right end and merging back into it. Softened in round 8 (Isaac,
+    /// from 220/18, which separated in about 0.15 s): the split separates at about 0.25 s, overshoots about 6% and
+    /// settles by about 0.55 s (ratio 0.68); the merge is a touch firmer (ratio 0.71, settled by about 0.52 s).
+    public static let split = SpringSpec(stiffness: 140, damping: 16)
+    public static let merge = SpringSpec(stiffness: 160, damping: 18)
 
     /// The demo uses 1.075 on a 40 px island; at menu bar size that reads large.
     public static let hoverScale: Double = 1.06

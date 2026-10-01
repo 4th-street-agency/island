@@ -10,7 +10,7 @@ struct SettingsView: View {
             GeneralPane().tabItem { Label("General", systemImage: "gearshape") }
             IslandPane().tabItem { Label("Island", systemImage: "capsule") }
             ActivitiesPane(agents: model.agents, calendars: model.calendar).tabItem { Label("Activities", systemImage: "sparkles") }
-            BreaksPane().tabItem { Label("Breaks", systemImage: "eye") }
+            BreaksPane().tabItem { Label("Breaks", systemImage: IslandSymbols.screenBreak) }
             FilesPane().tabItem { Label("Files", systemImage: "tray.full") }
             SystemPane().tabItem { Label("System", systemImage: "speaker.wave.2") }
         }

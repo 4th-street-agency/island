@@ -21,7 +21,8 @@ struct IslandRootView: View {
         VStack(spacing: 0) {
             ZStack(alignment: .topLeading) {
                 // The child circle (spec 4.4) sits behind the island, so it starts hidden under the island's right end
-                // and splits out of it. It shares the island's hover scale (the gap stays even) and takes its own clicks.
+                // and splits out of it. It takes its own clicks and has its own hover scale; the island's hover scale
+                // is the island's alone, so the circle never moves and its hit rect always matches what is drawn.
                 ZStack(alignment: .topLeading) {
                     ForEach(model.childSlots) { slot in
                         ChildBubble(slot: slot, kind: model.placementKind(for: slot), model: model)
@@ -57,9 +58,9 @@ struct IslandRootView: View {
                 .frame(width: IslandMetrics.canvas.width, height: layerHeight, alignment: .top)
                 .contentShape(cutout)
                 .gesture(pressGesture, including: model.shapeKind == .expanded ? .subviews : .all)
+                .scaleEffect(model.interactionScale, anchor: .top)
             }
             .frame(width: IslandMetrics.canvas.width, height: layerHeight, alignment: .topLeading)
-            .scaleEffect(model.interactionScale, anchor: .top)
             .padding(.top, model.metrics.topInset)
             Spacer(minLength: 0)
         }

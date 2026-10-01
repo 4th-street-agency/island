@@ -209,6 +209,39 @@ import Testing
         }
     }
 
+    // MARK: Hover (round 8): the island scales alone, and never into its child
+
+    @Test func islandHoverIsTheFullScaleWithoutAChild() {
+        for metrics in [floating, notched] {
+            for kind in IslandShapeKind.allCases {
+                #expect(metrics.hoverScale(for: kind, besideChild: false) == IslandMotion.hoverScale)
+            }
+        }
+    }
+
+    @Test func islandHoverStopsShortOfTheChild() throws {
+        for metrics in [floating, notched] {
+            for kind in [IslandShapeKind.compact, .compactWide, .peek] {
+                let scale = metrics.hoverScale(for: kind, besideChild: true)
+                let island = metrics.frameInCanvas(for: kind)
+                let child = try #require(metrics.childFrameInCanvas(for: kind))
+                // Scaled about its top center, the island's right edge moves out by half the growth.
+                let grownMaxX = island.midX + island.width * scale / 2
+                #expect(scale > 1)
+                #expect(scale <= IslandMotion.hoverScale)
+                #expect(child.minX - grownMaxX >= IslandMetrics.childHoverClearance - 0.0001, "\(kind)")
+            }
+        }
+        // The narrow floating capsule keeps nearly all of it; the notch capsule, far wider, gets less.
+        #expect(floating.hoverScale(for: .compact, besideChild: true) > 1.05)
+        #expect(notched.hoverScale(for: .compact, besideChild: true) < 1.03)
+    }
+
+    @Test func childFrameIgnoresTheIslandsHover() {
+        // The child's frame (and so its hit rect) depends on the shape alone, never on the island's scale.
+        #expect(floating.childFrameInCanvas(for: .compact)?.minX == floating.frameInCanvas(for: .compact).maxX + 6)
+    }
+
     // MARK: Split interpolation
 
     @Test func splitStartsAsTheIslandAndEndsAsTheCircle() throws {
@@ -241,6 +274,32 @@ import Testing
         let under = floating.childFrame(for: .compact, split: -0.1)
         #expect(under.width <= floating.frameInCanvas(for: .compact).width)
         #expect(under.width >= end.width)
+    }
+
+    /// Isaac (round 8): softer than 220/18. The circle separates at about 0.25 s, overshoots a little and settles
+    /// by about 0.55 s; the merge matches it, a touch firmer.
+    @Test func splitSpringSeparatesAtAQuarterSecondAndSettlesByAboutHalfASecond() throws {
+        #expect(IslandMotion.split == SpringSpec(stiffness: 140, damping: 16))
+        #expect(IslandMotion.merge == SpringSpec(stiffness: 160, damping: 18))
+        for metrics in [floating, notched] {
+            let separation = metrics.childSeparation(for: .compact)
+            let island = metrics.frameInCanvas(for: .compact)
+            #expect(abs(metrics.childFrame(for: .compact, split: separation).minX - island.maxX) < 0.001)
+            let times = Array(stride(from: 0.0, through: 1.5, by: 0.001))
+            let separates = try #require(times.first { IslandMotion.split.value(at: $0) >= Double(separation) })
+            #expect(separates > 0.2 && separates < 0.3, "separates at \(separates)")
+            let peak = times.map { IslandMotion.split.value(at: $0) }.max() ?? 0
+            #expect(peak > 1.02 && peak < 1.1, "overshoot \(peak)")
+            let lastOff = times.last { abs(IslandMotion.split.value(at: $0) - 1) > 0.01 } ?? 0
+            #expect(lastOff > 0.45 && lastOff < 0.65, "settles at \(lastOff)")
+        }
+    }
+
+    @Test func springValueStartsAtZeroAndEndsAtOne() {
+        let spring = SpringSpec(stiffness: 140, damping: 16)
+        #expect(spring.value(at: 0) == 0)
+        #expect(abs(spring.value(at: 3) - 1) < 0.0001)
+        #expect(SpringSpec(stiffness: 100, damping: 40).value(at: 0.5) < 1)
     }
 
     @Test func splitAndMergeUseIslandSprings() {

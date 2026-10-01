@@ -281,6 +281,31 @@ struct BreakScreenView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Every display, not only the one with the buttons: what time it is, without leaving the break.
+        .overlay(alignment: .top) {
+            if model.session != nil { BreakClock().padding(.top, BreakClock.topInset) }
+        }
+    }
+}
+
+/// The time and date at the top center of a break screen (round 8). 40 pt down, which also clears a MacBook's
+/// notch (about 33 pt). It redraws exactly on each minute, and only then.
+private struct BreakClock: View {
+    static let topInset: CGFloat = 40
+
+    var body: some View {
+        TimelineView(.everyMinute) { context in
+            VStack(spacing: 4) {
+                Text(BreakText.clock(context.date))
+                    .font(.system(size: 22, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.7))
+                Text(BreakText.clockDate(context.date))
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.5))
+            }
+            .accessibilityElement(children: .combine)
+        }
+        .allowsHitTesting(false)
     }
 }
 
@@ -292,7 +317,7 @@ private struct BreakContent: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Image(systemName: "eye")
+            Image(systemName: IslandSymbols.screenBreak)
                 .font(.system(size: 40, weight: .medium))
                 .foregroundStyle(.white.opacity(0.9))
             Text(message)

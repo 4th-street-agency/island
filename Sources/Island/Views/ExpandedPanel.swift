@@ -6,7 +6,7 @@ extension PanelTab {
         switch self {
         case .media: return "music.note"
         case .timer: return "timer"
-        case .breaks: return "eye"
+        case .breaks: return IslandSymbols.screenBreak
         case .calendar: return "calendar"
         case .agents: return "sparkles"
         case .tray: return "tray.full"

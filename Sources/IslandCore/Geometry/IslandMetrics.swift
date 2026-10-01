@@ -149,6 +149,28 @@ public struct IslandMetrics: Equatable, Sendable {
         }
     }
 
+    /// The split value where the circle's left edge leaves the island's right edge, the moment it reads as separate:
+    /// the island's width over the width plus the gap, about 0.96 floating and 0.98 in notch style.
+    public func childSeparation(for kind: IslandShapeKind) -> CGFloat {
+        let width = size(for: kind).width
+        return width / (width + Self.childGap)
+    }
+
+    /// What is left of the gap while the island is hovered beside its child.
+    public static let childHoverClearance: CGFloat = 2
+
+    /// The island's hover scale (round 8). Only the island scales, about its top center, so the child never moves and
+    /// its hit rect always matches what is drawn. Beside a child the scale stops where the island's right edge would
+    /// come within `childHoverClearance` of the circle: a wide island (the notch capsule, the peek) would otherwise
+    /// grow over it.
+    public func hoverScale(for kind: IslandShapeKind, besideChild: Bool) -> Double {
+        let full = IslandMotion.hoverScale
+        guard besideChild, childFrameInCanvas(for: kind) != nil else { return full }
+        let width = size(for: kind).width
+        let room = 1 + 2 * (Self.childGap - Self.childHoverClearance) / width
+        return min(full, Double(room))
+    }
+
     /// The child's frame part way through the split: 0 is the island's own frame (the circle starts hidden under it),
     /// 1 the circle's place, the two edges and the top moving linearly between. Past 1 (a spring overshooting) the
     /// circle keeps its size and only travels further out; below 0 it never grows past the island.

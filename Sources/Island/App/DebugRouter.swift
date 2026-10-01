@@ -64,7 +64,7 @@ extension AppModel {
             let now = Date()
             hub.send(.upsert(LiveActivity(id: "demo.breakLive", kind: .screenBreak, presentation: .compact,
                                           startedAt: now, expiresAt: now.addingTimeInterval(20), title: "Next break",
-                                          subtitle: "12m", symbol: "eye", progress: 0.4,
+                                          subtitle: "12m", symbol: IslandSymbols.screenBreak, progress: 0.4,
                                           priority: BreaksFeature.livePriority, ongoing: true)))
         default: break
         }
