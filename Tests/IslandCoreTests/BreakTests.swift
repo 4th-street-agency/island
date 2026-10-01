@@ -1222,3 +1222,43 @@ private struct Rig {
         #expect(BreakText.title(for: .paused(.manual(until: midnight)), now: now, calendar: utc) == "Paused until tomorrow")
     }
 }
+
+/// Debug breaks (`island://debug?breaks=now&seconds=8`) must never touch Isaac's real schedule.
+@Suite struct PracticeBreakTests {
+    @Test func aPracticeBreakThatEndsLeavesTheScheduleAsItWas() {
+        var rig = Rig()
+        rig.run(300)
+        let before = (rig.scheduler.focusSeconds, rig.scheduler.breakNumber, rig.scheduler.lastBreakAt)
+        rig.scheduler.startNow(now: rig.now, duration: 8, practice: true)
+        let events = rig.run(9)
+        #expect(events.contains(.breakEnded(taken: true)))
+        #expect(rig.scheduler.breakNumber == before.1)
+        #expect(rig.scheduler.lastBreakAt == before.2)
+        #expect(rig.scheduler.focusSeconds >= before.0)
+        #expect(rig.scheduler.phase == .focusing)
+    }
+
+    @Test func aSkippedOrSnoozedPracticeBreakCountsNothing() {
+        var rig = Rig(BreakSettings(enforcement: .casual))
+        rig.run(300)
+        let number = rig.scheduler.breakNumber
+        rig.scheduler.startNow(now: rig.now, duration: 8, practice: true)
+        rig.scheduler.skip(now: rig.now)
+        #expect(rig.scheduler.skippedToday == 0)
+        #expect(rig.scheduler.consecutiveMisses == 0)
+        #expect(rig.scheduler.breakNumber == number)
+        rig.scheduler.startNow(now: rig.now, duration: 8, practice: true)
+        _ = rig.scheduler.postpone(60, now: rig.now)
+        #expect(rig.scheduler.snoozesToday == 0)
+        #expect(rig.scheduler.breakNumber == number)
+    }
+
+    @Test func aRealBreakStartedByHandStillCounts() {
+        var rig = Rig()
+        rig.run(300)
+        let number = rig.scheduler.breakNumber
+        rig.scheduler.startNow(now: rig.now, duration: 8)
+        rig.run(9)
+        #expect(rig.scheduler.breakNumber == number + 1)
+    }
+}

@@ -54,7 +54,8 @@ extension AppModel {
     private func runBreaksDebug(_ command: String, seconds: TimeInterval?) {
         switch command {
         case "soon": breaks.debugSoon()
-        case "now": breaks.startNow(duration: seconds.map { min(60, max(3, $0)) })
+        // Debug breaks are practice: they never move the real schedule.
+        case "now": breaks.startNow(duration: seconds.map { min(60, max(3, $0)) }, practice: true)
         case "end": breaks.debugEnd()
         case "reset": breaks.debugReset()
         case "live":

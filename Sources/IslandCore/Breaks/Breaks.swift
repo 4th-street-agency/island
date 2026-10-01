@@ -177,6 +177,20 @@ public struct BreakScheduler: Equatable, Sendable {
     /// The break on screen was started by hand (`startNow`): a call does not end it.
     private var breakStartedByHand = false
     private var overtimeFired = false
+    /// The schedule as it was when a practice (debug) break began; restored however that break ends.
+    private var practiceSnapshot: PracticeSnapshot?
+
+    private struct PracticeSnapshot: Equatable, Sendable {
+        var focusSeconds: TimeInterval
+        var breakNumber: Int
+        var skippedToday: Int
+        var snoozesToday: Int
+        var consecutiveMisses: Int
+        var lastBreakAt: Date
+        var focusResetAt: Date
+        var postponedDue: TimeInterval?
+        var overtimeFired: Bool
+    }
     public private(set) var day: Date
     private let calendar: Calendar
 
@@ -303,11 +317,39 @@ public struct BreakScheduler: Equatable, Sendable {
 
     /// Starts the upcoming break now, from any phase but a break. `duration` overrides its length (debug).
     @discardableResult
-    public mutating func startNow(now: Date, duration: TimeInterval? = nil) -> [BreakEvent] {
+    /// `practice` is for debug breaks: the break runs as usual, but however it ends the schedule (focus, break
+    /// number, today's counts, misses) goes back to how it was, so testing never moves Isaac's real breaks.
+    public mutating func startNow(now: Date, duration: TimeInterval? = nil, practice: Bool = false) -> [BreakEvent] {
         guard !isOnBreak else { return [] }
+        if practice {
+            practiceSnapshot = PracticeSnapshot(
+                focusSeconds: focusSeconds, breakNumber: breakNumber, skippedToday: skippedToday,
+                snoozesToday: snoozesToday, consecutiveMisses: consecutiveMisses, lastBreakAt: lastBreakAt,
+                focusResetAt: focusResetAt, postponedDue: postponedDue, overtimeFired: overtimeFired)
+        }
         let events = begin(now, duration: duration)
         breakStartedByHand = true
         return events
+    }
+
+    /// Puts a practice break's schedule back; true when there was one.
+    private mutating func endPractice() -> Bool {
+        guard let snapshot = practiceSnapshot else { return false }
+        practiceSnapshot = nil
+        focusSeconds = snapshot.focusSeconds
+        breakNumber = snapshot.breakNumber
+        skippedToday = snapshot.skippedToday
+        snoozesToday = snapshot.snoozesToday
+        consecutiveMisses = snapshot.consecutiveMisses
+        lastBreakAt = snapshot.lastBreakAt
+        focusResetAt = snapshot.focusResetAt
+        postponedDue = snapshot.postponedDue
+        overtimeFired = snapshot.overtimeFired
+        phase = .focusing
+        breakStartedAt = nil
+        breakStartedByHand = false
+        cooldownUntil = nil
+        return true
     }
 
     /// Ends the current break as taken (the debug route; the break normally ends on its own).
@@ -322,6 +364,7 @@ public struct BreakScheduler: Equatable, Sendable {
     @discardableResult
     public mutating func postpone(_ seconds: TimeInterval, now: Date) -> [BreakEvent]? {
         rollDay(now)
+        if isOnBreak, endPractice() { return [.breakEnded(taken: false)] }
         guard canPostpone else { return nil }
         snoozesToday += 1
         var events: [BreakEvent] = []
@@ -347,6 +390,7 @@ public struct BreakScheduler: Equatable, Sendable {
     @discardableResult
     public mutating func skip(now: Date) -> [BreakEvent] {
         guard canSkip(now: now) else { return [] }
+        if endPractice() { return [.breakEnded(taken: false)] }
         skippedToday += 1
         resetForNextBreak()
         return [.breakEnded(taken: false)] + missed(now)
@@ -461,6 +505,7 @@ public struct BreakScheduler: Equatable, Sendable {
     /// A call started mid-break: the break ends at once, neither taken nor skipped nor a miss, and waits in the
     /// meeting pause. Focus and the break number stay, so the same break comes back after the call and the cooldown.
     private mutating func interruptForCall() -> [BreakEvent] {
+        if endPractice() { return [.breakEnded(taken: false)] }
         phase = .paused(.meeting)
         breakStartedAt = nil
         breakStartedByHand = false
@@ -468,6 +513,7 @@ public struct BreakScheduler: Equatable, Sendable {
     }
 
     private mutating func finish(_ now: Date) -> [BreakEvent] {
+        if endPractice() { return [.breakEnded(taken: true)] }
         taken(now)
         return [.breakEnded(taken: true)]
     }

@@ -86,7 +86,9 @@ final class BreaksFeature: ObservableObject, IslandFeature {
     var snoozesLeft: Int? { scheduler.snoozesLeft }
 
     /// `duration` overrides the break's length (the debug route's `seconds`).
-    func startNow(duration: TimeInterval? = nil) { act { $0.startNow(now: $1, duration: duration) } }
+    func startNow(duration: TimeInterval? = nil, practice: Bool = false) {
+        act { $0.startNow(now: $1, duration: duration, practice: practice) }
+    }
 
     func skip() { act { $0.skip(now: $1) } }
 
