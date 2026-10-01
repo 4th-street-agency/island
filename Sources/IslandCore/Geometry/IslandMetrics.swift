@@ -144,7 +144,7 @@ public struct IslandMetrics: Equatable, Sendable {
         case .compact, .compactWide, .peek:
             // 85% of the capsule height, centred on the island's capsule band, so it never touches the screen's top.
             let island = frameInCanvas(for: kind)
-            let diameter = capsuleHeight * Self.childScale
+            let diameter = childDiameter
             return CGRect(x: island.maxX + Self.childGap, y: island.minY + (capsuleHeight - diameter) / 2,
                           width: diameter, height: diameter)
         case .idle, .expanded, .dropZone:
@@ -161,6 +161,9 @@ public struct IslandMetrics: Equatable, Sendable {
 
     /// The child circle's diameter as a share of the capsule height (Isaac, 2026-10-01: 15% smaller, with a gap above).
     public static let childScale: CGFloat = 0.85
+
+    /// The child circle's diameter; its contents are laid out at this size, never the full capsule height.
+    public var childDiameter: CGFloat { capsuleHeight * Self.childScale }
 
     /// What is left of the gap while the island is hovered beside its child.
     public static let childHoverClearance: CGFloat = 2

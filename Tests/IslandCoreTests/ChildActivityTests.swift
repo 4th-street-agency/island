@@ -181,6 +181,20 @@ import Testing
         #expect(child.minX >= flareTip)
     }
 
+    /// The circle's contents are laid out at `childDiameter`, so it must be the 85% size the frame is: laid out at the
+    /// full capsule height instead, the glyph stretched the circle back to about 32 pt on screen.
+    @Test func childDiameterIsEightyFivePercentAndTheFrameUsesIt() throws {
+        for metrics in [floating, notched, IslandMetrics(menuBarHeight: 38, notch: CGSize(width: 185, height: 33.5))] {
+            #expect(abs(metrics.childDiameter - metrics.capsuleHeight * 0.85) < 0.001)
+            #expect(metrics.childDiameter < metrics.capsuleHeight)
+            for kind in [IslandShapeKind.compact, .compactWide, .peek] {
+                let child = try #require(metrics.childFrameInCanvas(for: kind))
+                #expect(child.width == metrics.childDiameter)
+                #expect(child.height == metrics.childDiameter)
+            }
+        }
+    }
+
     @Test func childFollowsTheIslandsWidthWithoutMovingTheIsland() throws {
         for metrics in [floating, notched] {
             for kind in [IslandShapeKind.compact, .compactWide, .peek] {

@@ -16,7 +16,7 @@ struct ChildBubble: View {
 
     var body: some View {
         let leaving = slot.leavingInto != nil
-        ChildGlyph(activity: slot.activity, model: model, diameter: model.metrics.capsuleHeight)
+        ChildGlyph(activity: slot.activity, model: model, diameter: model.metrics.childDiameter)
             .modifier(SplitPlacement(split: slot.split, metrics: model.metrics, kind: kind,
                                      outline: model.showsOutline, scale: leaving ? 1 : model.childScale))
             .allowsHitTesting(!leaving)
@@ -39,7 +39,7 @@ private struct SplitPlacement: ViewModifier, Animatable {
 
     func body(content: Content) -> some View {
         let frame = metrics.childFrame(for: kind, split: split)
-        let diameter = metrics.capsuleHeight
+        let diameter = metrics.childDiameter
         // The icon shows only once the circle is mostly out, so nothing pokes out of the stretching capsule.
         let iconOpacity = Double(min(1, max(0, (split - 0.55) / 0.45)))
         ZStack {
