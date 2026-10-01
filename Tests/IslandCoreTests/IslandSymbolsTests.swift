@@ -2,23 +2,29 @@ import Foundation
 import Testing
 @testable import IslandCore
 
-/// Round 8 (Isaac 2026-10-01): breaks use a steaming cup ("the eye feels intense"), keep awake a sun, so the two
-/// never look alike.
+/// Round 8 (Isaac 2026-10-01): breaks use a steaming cup ("the eye feels intense"), keep awake a bolt (it was a sun
+/// until later that day), so the two never look alike.
 @Suite struct IslandSymbolsTests {
     @Test func breaksAreASteamingCup() {
         #expect(IslandSymbols.screenBreak == "cup.and.heat.waves.fill")
     }
 
-    @Test func keepAwakeIsASunFilledWhileOn() {
-        #expect(IslandSymbols.keepAwake(on: false) == "sun.max")
-        #expect(IslandSymbols.keepAwake(on: true) == "sun.max.fill")
+    @Test func keepAwakeIsABoltFilledWhileOn() {
+        #expect(IslandSymbols.keepAwake(on: false) == "bolt")
+        #expect(IslandSymbols.keepAwake(on: true) == "bolt.fill")
+    }
+
+    /// The Breaks page's focus time row used a bolt too; it is an hourglass now, so the two never look alike.
+    @Test func focusTimeIsAnHourglassNotKeepAwakesBolt() {
+        #expect(IslandSymbols.focusTime == "hourglass")
+        for on in [false, true] { #expect(IslandSymbols.focusTime != IslandSymbols.keepAwake(on: on)) }
     }
 
     @Test func breaksAndKeepAwakeNeverShareASymbol() {
         for on in [false, true] {
             #expect(!IslandSymbols.keepAwake(on: on).hasPrefix("cup"))
         }
-        #expect(!IslandSymbols.screenBreak.hasPrefix("sun"))
+        #expect(!IslandSymbols.screenBreak.hasPrefix("bolt"))
     }
 }
 

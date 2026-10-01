@@ -266,7 +266,7 @@ struct TimerSettings: View {
             }
             SettingsGroup(title: "Keep awake") {
                 SettingsRow(title: "Keep this Mac awake",
-                            caption: "Start it from the sun in the panel header, for 15 minutes, 1 hour, 2 hours or until you stop it. The sun fills in while it is on.") {
+                            caption: "Start it from the bolt in the panel header, for 15 minutes, 1 hour, 2 hours or until you stop it. The bolt fills in while it is on.") {
                     Image(systemName: IslandSymbols.keepAwake(on: false)).foregroundStyle(.secondary)
                 }
             }

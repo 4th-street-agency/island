@@ -166,7 +166,7 @@ private struct BreakFactsCard: View {
     var body: some View {
         let scheduler = breaks.scheduler
         VStack(spacing: 0) {
-            GlanceRow(symbol: "bolt.fill", tint: Color(hex: "#FFD60A") ?? .yellow, label: "Current focus time") {
+            GlanceRow(symbol: IslandSymbols.focusTime, tint: Color(hex: "#FFD60A") ?? .yellow, label: "Current focus time") {
                 value(BreakText.focus(scheduler.focusSeconds))
             }
             Hairline()

@@ -4,6 +4,9 @@ public enum IslandSymbols {
     /// screen and the Breaks page in Settings. A steaming cup; the eye it replaced felt intense.
     public static let screenBreak = "cup.and.heat.waves.fill"
 
-    /// Keep awake: a sun, filled while it is on, so it never looks like the break's cup.
-    public static func keepAwake(on: Bool) -> String { on ? "sun.max.fill" : "sun.max" }
+    /// Keep awake: a bolt, filled while it is on (Isaac 2026-10-01; it was a sun), so it never looks like the break's cup.
+    public static func keepAwake(on: Bool) -> String { on ? "bolt.fill" : "bolt" }
+
+    /// The Breaks page's "Current focus time" row: an hourglass, since keep awake took the bolt.
+    public static let focusTime = "hourglass"
 }
