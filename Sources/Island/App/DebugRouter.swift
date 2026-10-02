@@ -35,7 +35,7 @@ extension AppModel {
         default: break
         }
         if let timer = query["timer"] { runTimerDebug(timer) }
-        if let command = query["breaks"] { runBreaksDebug(command, seconds: query["seconds"].flatMap(Double.init)) }
+        if let command = query["breaks"] { runBreaksDebug(command, seconds: query["seconds"].flatMap(Double.init), query: query) }
         // Demos that change the drag state return that input, so it joins the batch below.
         var inputs: [IslandInput] = query["demo"].map { runDemo($0, query: query) } ?? []
         // Open or close first: opening reselects the primary activity's tab, so the requested tab must come after.
@@ -68,7 +68,7 @@ extension AppModel {
     /// long), `live` replays the
     /// break live activity (merge, then split 1.5 s later) or, when it is not showing, a 20 s stand-in (cleared by
     /// `demo=clear`).
-    private func runBreaksDebug(_ command: String, seconds: TimeInterval?) {
+    private func runBreaksDebug(_ command: String, seconds: TimeInterval?, query: [String: String]) {
         switch command {
         case "soon": breaks.debugSoon()
         // Debug breaks are practice: they never move the real schedule.
@@ -80,11 +80,14 @@ extension AppModel {
         case "live":
             // Replays the real live activity (it merges into the island, then splits out again); with none showing,
             // a stand-in for it for 20 s, for when breaks are paused or off.
-            guard !breaks.debugReplayLive() else { break }
+            // `text` (for example "45s") always shows the stand-in, with that value.
+            guard query["text"] != nil || !breaks.debugReplayLive() else { break }
             let now = Date()
             hub.send(.upsert(LiveActivity(id: "demo.breakLive", kind: .screenBreak, presentation: .compact,
                                           startedAt: now, expiresAt: now.addingTimeInterval(20), title: "Next break",
-                                          subtitle: "12m", symbol: IslandSymbols.screenBreak, progress: 0.4,
+                                          subtitle: query["text"] ?? "12m", symbol: IslandSymbols.screenBreak,
+                                          tintHex: query["text"]?.hasSuffix("s") == true ? BreaksFeature.tintHex : nil,
+                                          progress: query["text"]?.hasSuffix("s") == true ? 0.97 : 0.4,
                                           priority: BreaksFeature.livePriority, ongoing: true)))
         default: break
         }
