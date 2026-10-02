@@ -26,7 +26,8 @@ public struct IslandStateMachine: Equatable, Sendable {
             if isExpanded { isExpanded = false } else { open(for: primary, click: true) }
         case .pointerEntered:
             isHovering = true
-            if expandOnHover && !isExpanded { open(for: primary) }
+            // Hovering opens on the live activity's own page, as a click does (Isaac 2026-10-02).
+            if expandOnHover && !isExpanded { open(for: primary, click: true) }
         case .pointerExited:
             isHovering = false
             if isExpanded && !isDragging { isExpanded = false }
