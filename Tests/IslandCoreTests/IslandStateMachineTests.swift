@@ -95,7 +95,7 @@ import Testing
         #expect(machine.shapeKind(primary: meeting) == .compactWide)
     }
 
-    // A running timer: only a click on it asks for the Timer page.
+    // A running timer: a click or a hover on it asks for the Timer page (a swipe keeps the last tab).
     let timer = LiveActivity(id: "timer", kind: .timer, presentation: .compact, startedAt: Date())
 
     @Test func clickingARunningTimerOpensTheTimerPage() {
@@ -132,12 +132,27 @@ import Testing
         #expect(machine.selectedTab == .clipboard)
     }
 
-    @Test func hoverOpeningWithATimerKeepsTheLastTab() {
-        var machine = IslandStateMachine(expandOnHover: true)
-        machine.handle(.selectTab(.tray), primary: nil)
-        machine.handle(.pointerEntered, primary: timer)
-        #expect(machine.isExpanded)
-        #expect(machine.selectedTab == .tray)
+    /// Isaac 2026-10-02: hovering over a live activity opens its tab, as a click does (it used to keep the last tab
+    /// for a timer or a break).
+    @Test func hoverOpensTheLiveActivitysTab() {
+        for (activity, tab) in [(timer, PanelTab.timer), (breakCountdown, .breaks), (meeting, .calendar)] {
+            var machine = IslandStateMachine(expandOnHover: true)
+            machine.handle(.selectTab(.tray), primary: nil)
+            machine.handle(.pointerEntered, primary: activity)
+            #expect(machine.isExpanded)
+            #expect(machine.selectedTab == tab)
+        }
+    }
+
+    @Test func hoverWithNothingLiveOrNoTabKeepsTheLastTab() {
+        let hud = LiveActivity(id: "hud", kind: .hud, presentation: .compact, startedAt: Date())
+        for primary in [nil, hud] {
+            var machine = IslandStateMachine(expandOnHover: true)
+            machine.handle(.selectTab(.tray), primary: nil)
+            machine.handle(.pointerEntered, primary: primary)
+            #expect(machine.isExpanded)
+            #expect(machine.selectedTab == .tray)
+        }
     }
 
     @Test func otherActivitiesStillOpenTheirTabOnEveryEntrance() {
