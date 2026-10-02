@@ -59,8 +59,9 @@ private struct SplitPlacement: ViewModifier, Animatable {
 
 /// What the circle holds: the activity's symbol (or the artwork for Now Playing) and, when it has progress, a thin
 /// ring around it (break: focus toward the next break, timer: time elapsed, download: received). The break live
-/// activity is the one with text instead of a symbol (2026-10-01): its time left, "12" with a small "m" (or
-/// "45" with a small "s" in the last minute), white, amber in the last minute.
+/// activity is the one with text instead of a symbol (2026-10-01): its time left as a bare number, "12" (minutes, or
+/// seconds in the last minute, then amber), large, with its ring on the circle's outer edge (Isaac 2026-10-02: the
+/// "12 m" inside an inset ring was too small to read).
 struct ChildGlyph: View {
     let activity: LiveActivity
     @ObservedObject var model: AppModel
@@ -72,8 +73,12 @@ struct ChildGlyph: View {
                 MediaGlyph(media: model.media, size: diameter - 7)
             } else {
                 if let progress = activity.progress {
-                    ProgressRing(progress: progress, tint: tint, lineWidth: 2)
-                        .frame(width: diameter - 6, height: diameter - 6)
+                    // The break's ring sits on the edge (the stroke's outside flush with the circle), leaving the
+                    // middle to its number; the others keep theirs inset around the symbol.
+                    let ring = activity.kind == .screenBreak ? diameter - Self.breakRingWidth : diameter - 6
+                    ProgressRing(progress: progress, tint: tint,
+                                 lineWidth: activity.kind == .screenBreak ? Self.breakRingWidth : 2)
+                        .frame(width: ring, height: ring)
                 }
                 if activity.kind == .screenBreak, let text = activity.subtitle {
                     BreakValue(value: BreakText.childValue(text), tint: tint, diameter: diameter)
@@ -94,6 +99,8 @@ struct ChildGlyph: View {
 
     private var tint: Color { activity.tintHex.flatMap { Color(hex: $0) } ?? .white }
 
+    static let breakRingWidth: CGFloat = 2
+
     private var press: some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { _ in model.setChildPressed(true) }
@@ -104,23 +111,19 @@ struct ChildGlyph: View {
     }
 }
 
-/// The break's time left inside its ring: monospaced digits, the unit smaller beside them on the same baseline.
+/// The break's time left inside its ring: the number alone, as large as the ring allows (no unit).
 private struct BreakValue: View {
     let value: BreakText.ChildValue
     let tint: Color
     let diameter: CGFloat
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 0.5) {
-            Text(value.number)
-                .font(.system(size: diameter * 0.36, weight: .semibold).monospacedDigit())
-            Text(value.unit)
-                .font(.system(size: diameter * 0.24, weight: .semibold))
-        }
-        .foregroundStyle(tint)
-        .lineLimit(1)
-        .minimumScaleFactor(0.6)
-        .frame(width: diameter - 9)
+        Text(value.number)
+            .font(.system(size: diameter * 0.44, weight: .bold).monospacedDigit())
+            .foregroundStyle(tint)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .frame(width: diameter - 2 * ChildGlyph.breakRingWidth - 2)
     }
 }
 
