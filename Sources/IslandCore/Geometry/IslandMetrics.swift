@@ -30,6 +30,17 @@ public struct IslandMetrics: Equatable, Sendable {
     public var menuBarHeight: CGFloat
     /// Size of the physical notch when the screen has one; nil on external displays.
     public var notch: CGSize?
+    /// The floating peek's content width (symbol, title, subtitle and padding), measured by the app for the peek on
+    /// screen; nil before the first one. The floating pill fits it (`floatingPeekWidth`).
+    public var peekContentWidth: CGFloat?
+
+    /// The floating peek never gets narrower than the idle island, nor wider than its old fixed width.
+    public static let floatingPeekWidths: ClosedRange<CGFloat> = 84...320
+
+    /// The floating peek pill's width for content this wide, in whole points (Isaac 2026-10-02: no space left over).
+    public static func floatingPeekWidth(content: CGFloat) -> CGFloat {
+        min(floatingPeekWidths.upperBound, max(floatingPeekWidths.lowerBound, content.rounded(.up)))
+    }
 
     public init(menuBarHeight: CGFloat, notch: CGSize? = nil) {
         self.menuBarHeight = menuBarHeight
@@ -63,8 +74,12 @@ public struct IslandMetrics: Equatable, Sendable {
         case .compact: return CGSize(width: isNotchStyle ? notchWidth + 160 : 136, height: height)
         case .compactWide: return CGSize(width: isNotchStyle ? notchWidth + 200 : 220, height: height)
         // Notifications are one-line extended pills at capsule height (2026-10-01), with 150 pt ears in notch
-        // style so a title such as "Claude needs you" fits in the left ear beside the symbol.
-        case .peek: return CGSize(width: isNotchStyle ? notchWidth + 300 : 320, height: height)
+        // style so a title such as "Claude needs you" fits in the left ear beside the symbol. Floating, the pill fits
+        // its content (2026-10-02).
+        case .peek:
+            if isNotchStyle { return CGSize(width: notchWidth + 300, height: height) }
+            let width = peekContentWidth.map(Self.floatingPeekWidth) ?? Self.floatingPeekWidths.upperBound
+            return CGSize(width: width, height: height)
         case .expanded: return CGSize(width: 580, height: 204 + inset)
         case .dropZone:
             return CGSize(width: max(360, notchWidth + 176), height: (floatingCapsuleHeight * 3.6).rounded() + inset)

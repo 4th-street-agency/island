@@ -183,3 +183,35 @@ import Testing
         #expect(IslandMetrics(menuBarHeight: 0).capsuleHeight == 20)
     }
 }
+
+/// Isaac 2026-10-02: the floating peek pill was wider than its text, leaving space on the right. It now fits its
+/// content, from the idle island's width up to the old 320. The notch peek keeps its fixed ears.
+@Suite struct PeekWidthTests {
+    let studio = IslandMetrics(menuBarHeight: 30)
+
+    @Test func theFloatingPeekFitsItsContentBetweenTheCapsuleAndTheOldWidth() {
+        #expect(IslandMetrics.floatingPeekWidth(content: 210) == 210)
+        #expect(IslandMetrics.floatingPeekWidth(content: 209.2) == 210)
+        #expect(IslandMetrics.floatingPeekWidth(content: 106) == 106)
+        #expect(IslandMetrics.floatingPeekWidth(content: 60) == 84)
+        #expect(IslandMetrics.floatingPeekWidth(content: 900) == 320)
+    }
+
+    @Test func theShapeUsesTheContentWidthWhenItIsKnown() {
+        var metrics = studio
+        #expect(metrics.size(for: .peek).width == 320)
+        metrics.peekContentWidth = 180
+        #expect(metrics.size(for: .peek) == CGSize(width: 180, height: 24.5))
+        // The child circle hangs off the narrower pill's right edge.
+        let island = metrics.frameInCanvas(for: .peek)
+        #expect(metrics.childFrameInCanvas(for: .peek)?.minX == island.maxX + IslandMetrics.childGap)
+        // Other shapes are untouched.
+        #expect(metrics.size(for: .compact).width == 136)
+    }
+
+    @Test func theNotchPeekKeepsItsEars() {
+        var notched = IslandMetrics(menuBarHeight: 33.5, notch: CGSize(width: 185, height: 33.5))
+        notched.peekContentWidth = 150
+        #expect(notched.size(for: .peek) == CGSize(width: 185 + 300, height: 33.5))
+    }
+}
