@@ -55,6 +55,10 @@ public enum PrefKey: String, CaseIterable, Sendable {
     case breaksSmartPauseCooldown = "breaks.smartPauseCooldown"
     case breaksSmartPauseMeetings = "breaks.smartPauseMeetings"
     case breaksSmartPauseFullScreen = "breaks.smartPauseFullScreen"
+    /// A calendar meeting with a join link in progress counts as a call too (with the meetings pause on).
+    case breaksSmartPauseCalendar = "breaks.smartPauseCalendar"
+    /// Pause what is playing when a break starts, and play it again when it ends.
+    case breaksPauseMedia = "breaks.pauseMedia"
     case breaksMessage = "breaks.message"
     case breaksSoundStart = "breaks.soundStart"
     case breaksSoundEnd = "breaks.soundEnd"

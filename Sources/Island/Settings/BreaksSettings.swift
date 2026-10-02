@@ -16,6 +16,8 @@ struct BreaksSettings: View {
     @AppStorage(PrefKey.breaksWaitForTyping.rawValue) private var waitForTyping = true
     @AppStorage(PrefKey.breaksSmartPauseMeetings.rawValue) private var meetings = true
     @AppStorage(PrefKey.breaksSmartPauseFullScreen.rawValue) private var fullScreen = true
+    @AppStorage(PrefKey.breaksSmartPauseCalendar.rawValue) private var calendarCalls = true
+    @AppStorage(PrefKey.breaksPauseMedia.rawValue) private var pauseMedia = true
     @AppStorage(PrefKey.breaksCountdownLead.rawValue) private var lead = 10.0
     @AppStorage(PrefKey.breaksOvertimeNudge.rawValue) private var overtime = true
     @AppStorage(PrefKey.breaksLiveActivity.rawValue) private var live = true
@@ -69,7 +71,12 @@ struct BreaksSettings: View {
                 }
                 SettingsGroup(title: "Smart pause") {
                     ToggleRow(title: "Wait for me to finish typing or dragging", isOn: $waitForTyping)
-                    ToggleRow(title: "Pause during meetings and calls", isOn: $meetings)
+                    ToggleRow(title: "Pause during meetings and calls",
+                              caption: "While an app uses the microphone or the camera.", isOn: $meetings)
+                    ToggleRow(title: "Also pause during calendar meetings with a join link",
+                              caption: "Catches a muted call with the camera off. Declined meetings never count.",
+                              isOn: $calendarCalls)
+                        .disabled(!meetings)
                     ToggleRow(title: "Pause while a full screen app is in front", isOn: $fullScreen)
                 }
                 SettingsGroup(title: "Time away") {
@@ -92,6 +99,8 @@ struct BreaksSettings: View {
                         ForEach([5.0, 10.0, 15.0], id: \.self) { Text("\(Int($0)) seconds").tag($0) }
                     }
                     ToggleRow(title: "Nudge me after breaks in a row are skipped", isOn: $overtime)
+                    ToggleRow(title: "Pause media during breaks",
+                              caption: "Plays again when the break ends, unless a call ended it.", isOn: $pauseMedia)
                 }
                 SettingsGroup(title: "Sounds") {
                     ToggleRow(title: "Play a sound when a break starts", isOn: $soundStart)

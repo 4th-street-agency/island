@@ -174,7 +174,8 @@ final class CalendarFeature: ObservableObject, IslandFeature {
             start: event.startDate, end: event.endDate, isAllDay: event.isAllDay,
             colorHex: event.calendar.flatMap { legibleHex(for: $0.color) },
             meetingLink: MeetingLinkExtractor.firstLink(in: [event.url?.absoluteString, event.location, event.notes]),
-            location: event.location)
+            location: event.location,
+            declined: event.attendees?.first(where: \.isCurrentUser)?.participantStatus == .declined)
     }
 
     /// Calendar colors can be too dark to read on black; keep the hue, lift the brightness.

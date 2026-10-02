@@ -59,9 +59,12 @@ public struct CalendarItem: Identifiable, Equatable, Sendable {
     public var colorHex: String?
     public var meetingLink: MeetingLink?
     public var location: String?
+    /// The user declined it: never a call for the break pause.
+    public var declined: Bool
 
     public init(id: String, title: String, start: Date, end: Date, isAllDay: Bool,
-                colorHex: String?, meetingLink: MeetingLink?, location: String?) {
+                colorHex: String?, meetingLink: MeetingLink?, location: String?, declined: Bool = false) {
+        self.declined = declined
         self.id = id
         self.title = title
         self.start = start
@@ -97,6 +100,12 @@ public enum EventPicker {
         let joinable = inProgress.filter { $0.meetingLink != nil }
         let other = inProgress.filter { $0.meetingLink == nil }
         return Array((joinable + other + rows.filter { $0.start > now }).prefix(limit))
+    }
+
+    /// A meeting with a join link in progress, not all day and not declined: a call, for the break pause (Isaac
+    /// 2026-10-02: a muted call in a browser never touches the microphone).
+    public static func callInProgress(_ items: [CalendarItem], now: Date) -> CalendarItem? {
+        items.first { $0.meetingLink != nil && !$0.isAllDay && !$0.declined && $0.start <= now && now < $0.end }
     }
 
     /// How much of a meeting in progress has passed, 0 to 1; nil before it starts or once it has ended.

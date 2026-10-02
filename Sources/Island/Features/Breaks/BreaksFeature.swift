@@ -1,6 +1,7 @@
 import AppKit
 import CoreAudio
 import CoreGraphics
+import CoreMediaIO
 import IslandCore
 
 /// Screen breaks (spec 5.1): senses input, meetings and full screen apps once a second, drives `BreakScheduler`,
@@ -26,10 +27,18 @@ final class BreaksFeature: ObservableObject, IslandFeature {
     @Published private(set) var isEnabled = true
     /// Set by `AppModel`: whether the frontmost app fills a screen (from `FullScreenWatcher`).
     var frontmostIsFullScreen: () -> Bool = { false }
+    /// Set by `AppModel`: a calendar meeting with a join link in progress (`EventPicker.callInProgress`).
+    var calendarCallInProgress: () -> Bool = { false }
+    /// Set by `AppModel`: whether real media is playing, and how to pause or play it.
+    var mediaIsPlaying: () -> Bool = { false }
+    var sendMedia: (MediaCommand) -> Void = { _ in }
 
     private let hub: ActivityHub
     private let microphone = MicrophoneMonitor()
+    private let camera = CameraMonitor()
+    private var mediaPause = BreakMediaPause()
     private var pauseForMeetings = true
+    private var pauseForCalendar = true
     private var pauseForFullScreen = true
     private var shownCountdown: String?
     private var showLive = true
@@ -70,6 +79,7 @@ final class BreaksFeature: ObservableObject, IslandFeature {
     func syncWithPrefs() {
         pauseForMeetings = Prefs.bool(.breaksSmartPauseMeetings)
         pauseForFullScreen = Prefs.bool(.breaksSmartPauseFullScreen)
+        pauseForCalendar = Prefs.bool(.breaksSmartPauseCalendar)
         showLive = Prefs.bool(.breaksLiveActivity)
         let settings = Self.storedSettings()
         let enabled = Prefs.bool(.breaksEnabled)
@@ -85,7 +95,13 @@ final class BreaksFeature: ObservableObject, IslandFeature {
         } else if settings != scheduler.settings {
             scheduler.updateSettings(settings)
         }
-        if isEnabled && pauseForMeetings { microphone.start() } else { microphone.stop() }
+        if isEnabled && pauseForMeetings {
+            microphone.start()
+            camera.start()
+        } else {
+            microphone.stop()
+            camera.stop()
+        }
         publishLive(Date())
     }
 
@@ -169,6 +185,13 @@ final class BreaksFeature: ObservableObject, IslandFeature {
         debugIdleHeldUntil = seconds.map { now.addingTimeInterval($0) }
     }
 
+    /// Acts as if a call is on for `seconds`, through the same smart pause as a real one.
+    func debugCall(for seconds: TimeInterval) {
+        debugCallUntil = Date().addingTimeInterval(seconds)
+    }
+
+    private var debugCallUntil: Date?
+
     /// Set by `debugIdle`.
     private var debugIdleSince: Date?
     private var debugIdleHeldUntil: Date?
@@ -180,6 +203,8 @@ final class BreaksFeature: ObservableObject, IslandFeature {
 
     private func reset(settings: BreakSettings, keepToday: Bool) {
         let now = Date()
+        // Breaks turned off mid-break: what the break paused plays again.
+        if let command = mediaPause.breakEnded(onCall: false) { sendMedia(command) }
         var fresh = BreakScheduler(settings: settings, now: now)
         if keepToday { restoreSavedState(into: &fresh, now: now) }
         scheduler = fresh
@@ -228,7 +253,12 @@ final class BreaksFeature: ObservableObject, IslandFeature {
     }
 
     private func smartPause() -> BreakPauseReason {
-        if pauseForMeetings && microphone.isInUse { return .meeting }
+        if let until = debugCallUntil, Date() < until { return .meeting }
+        if pauseForMeetings && CallDetection.isOnCall(microphone: microphone.isInUse, camera: camera.isInUse,
+                                                      calendarCall: calendarCallInProgress(),
+                                                      useCalendar: pauseForCalendar) {
+            return .meeting
+        }
         if pauseForFullScreen && frontmostIsFullScreen() { return .fullScreen }
         return .none
     }
@@ -240,7 +270,12 @@ final class BreaksFeature: ObservableObject, IslandFeature {
                 break
             case .breakStarted:
                 if Prefs.bool(.breaksSoundStart) { NSSound(named: "Glass")?.play() }
+                if let command = mediaPause.breakStarted(isPlaying: mediaIsPlaying(), enabled: Prefs.bool(.breaksPauseMedia)) {
+                    sendMedia(command)
+                }
             case .breakEnded(let taken):
+                // Taken, skipped or snoozed, what the break paused plays again; a call that ended it keeps it paused.
+                if let command = mediaPause.breakEnded(onCall: smartPause() == .meeting) { sendMedia(command) }
                 guard taken else { break }
                 if Prefs.bool(.breaksSoundEnd) { NSSound(named: "Hero")?.play() }
                 peek("Break done", for: 2.5, now: now)
@@ -474,6 +509,58 @@ final class MicrophoneMonitor {
         watcher?.stop()
         watcher = nil
         isInUse = false
+    }
+}
+
+/// Whether any camera is in use by any app (`kCMIODevicePropertyDeviceIsRunningSomewhere`), for the call pause. Read
+/// every 2 s on a private queue; the tick only reads `isInUse`.
+@MainActor
+final class CameraMonitor {
+    private(set) var isInUse = false
+    private var timer: DispatchSourceTimer?
+    private let queue = DispatchQueue(label: "island.breaks.camera")
+
+    func start() {
+        guard timer == nil else { return }
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now(), repeating: 2)
+        timer.setEventHandler { [weak self] in
+            let running = Self.anyCameraRunning()
+            DispatchQueue.main.async { MainActor.assumeIsolated { if self?.timer != nil { self?.isInUse = running } } }
+        }
+        self.timer = timer
+        timer.resume()
+    }
+
+    func stop() {
+        timer?.cancel()
+        timer = nil
+        isInUse = false
+    }
+
+    nonisolated private static func anyCameraRunning() -> Bool {
+        var address = CMIOObjectPropertyAddress(mSelector: CMIOObjectPropertySelector(kCMIOHardwarePropertyDevices),
+                                                mScope: CMIOObjectPropertyScope(kCMIOObjectPropertyScopeGlobal),
+                                                mElement: CMIOObjectPropertyElement(kCMIOObjectPropertyElementMain))
+        let system = CMIOObjectID(kCMIOObjectSystemObject)
+        var size: UInt32 = 0
+        guard CMIOObjectGetPropertyDataSize(system, &address, 0, nil, &size) == noErr, size > 0 else { return false }
+        var devices = [CMIOObjectID](repeating: 0, count: Int(size) / MemoryLayout<CMIOObjectID>.size)
+        var used: UInt32 = 0
+        guard CMIOObjectGetPropertyData(system, &address, 0, nil, size, &used, &devices) == noErr else { return false }
+        for device in devices.prefix(Int(used) / MemoryLayout<CMIOObjectID>.size) {
+            var running = CMIOObjectPropertyAddress(
+                mSelector: CMIOObjectPropertySelector(kCMIODevicePropertyDeviceIsRunningSomewhere),
+                mScope: CMIOObjectPropertyScope(kCMIOObjectPropertyScopeWildcard),
+                mElement: CMIOObjectPropertyElement(kCMIOObjectPropertyElementWildcard))
+            var value: UInt32 = 0
+            var got: UInt32 = 0
+            if CMIOObjectGetPropertyData(device, &running, 0, nil, UInt32(MemoryLayout<UInt32>.size), &got, &value) == noErr,
+               value != 0 {
+                return true
+            }
+        }
+        return false
     }
 }
 
