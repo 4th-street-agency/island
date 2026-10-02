@@ -119,7 +119,7 @@ private struct BreakValue: View {
 
     var body: some View {
         Text(value.number)
-            .font(.system(size: diameter * 0.52, weight: .bold).monospacedDigit())
+            .font(.system(size: diameter * 0.44, weight: .bold).monospacedDigit())
             .foregroundStyle(tint)
             .lineLimit(1)
             .minimumScaleFactor(0.7)
