@@ -86,6 +86,8 @@ public enum NowPlayingDecoder {
 
 public enum MediaCommand: Equatable, Sendable {
     case togglePlayPause, next, previous
+    /// Play and pause on their own, for breaks (pause at the start, play after) where a toggle could start playback.
+    case play, pause
     case seek(TimeInterval)
 
     public var wireLine: String {
@@ -93,6 +95,8 @@ public enum MediaCommand: Equatable, Sendable {
         case .togglePlayPause: return "toggle"
         case .next: return "next"
         case .previous: return "previous"
+        case .play: return "play"
+        case .pause: return "pause"
         case .seek(let seconds): return "seek \(seconds)"
         }
     }

@@ -1261,6 +1261,82 @@ private struct Rig {
     }
 }
 
+/// Isaac 2026-10-02: a muted call in a browser tab never touched the microphone, so breaks kept counting. A call is
+/// now the microphone, the camera, or a calendar meeting with a join link in progress (that last one a setting, on).
+@Suite struct CallDetectionTests {
+    let now = Date(timeIntervalSince1970: 1_790_000_000)
+
+    func event(_ id: String, start: TimeInterval, length: TimeInterval = 1800, link: Bool = true,
+               allDay: Bool = false, declined: Bool = false) -> CalendarItem {
+        CalendarItem(id: id, title: id, start: now + start, end: now + start + length, isAllDay: allDay,
+                     colorHex: nil,
+                     meetingLink: link ? MeetingLink(url: URL(string: "https://meet.google.com/abc-defg-hij")!, provider: .meet) : nil,
+                     location: nil, declined: declined)
+    }
+
+    @Test func aMeetingWithALinkInProgressIsACall() {
+        #expect(EventPicker.callInProgress([event("standup", start: -300)], now: now)?.id == "standup")
+    }
+
+    @Test func notACallBeforeItStartsOrOnceItEnds() {
+        #expect(EventPicker.callInProgress([event("later", start: 60)], now: now) == nil)
+        #expect(EventPicker.callInProgress([event("done", start: -1800, length: 1800)], now: now) == nil)
+        #expect(EventPicker.callInProgress([event("now", start: 0)], now: now)?.id == "now")
+    }
+
+    @Test func noLinkAllDayOrDeclinedIsNotACall() {
+        #expect(EventPicker.callInProgress([event("lunch", start: -300, link: false)], now: now) == nil)
+        #expect(EventPicker.callInProgress([event("offsite", start: -300, allDay: true)], now: now) == nil)
+        #expect(EventPicker.callInProgress([event("skipped", start: -300, declined: true)], now: now) == nil)
+    }
+
+    @Test func anyOneSignalIsACall() {
+        #expect(!CallDetection.isOnCall(microphone: false, camera: false, calendarCall: false, useCalendar: true))
+        #expect(CallDetection.isOnCall(microphone: true, camera: false, calendarCall: false, useCalendar: true))
+        #expect(CallDetection.isOnCall(microphone: false, camera: true, calendarCall: false, useCalendar: true))
+        #expect(CallDetection.isOnCall(microphone: false, camera: false, calendarCall: true, useCalendar: true))
+        // The calendar only counts while its setting is on.
+        #expect(!CallDetection.isOnCall(microphone: false, camera: false, calendarCall: true, useCalendar: false))
+    }
+}
+
+/// Isaac 2026-10-02: "pause media when a break starts", and resume it after.
+@Suite struct BreakMediaPauseTests {
+    @Test func playingMediaPausesAtTheStartAndResumesAtTheEnd() {
+        var media = BreakMediaPause()
+        #expect(media.breakStarted(isPlaying: true, enabled: true) == .pause)
+        #expect(media.pausedForBreak)
+        #expect(media.breakEnded(onCall: false) == .play)
+        #expect(!media.pausedForBreak)
+    }
+
+    @Test func nothingPlayingMeansNothingToResume() {
+        var media = BreakMediaPause()
+        #expect(media.breakStarted(isPlaying: false, enabled: true) == nil)
+        #expect(media.breakEnded(onCall: false) == nil)
+    }
+
+    @Test func turnedOffItLeavesMediaAlone() {
+        var media = BreakMediaPause()
+        #expect(media.breakStarted(isPlaying: true, enabled: false) == nil)
+        #expect(media.breakEnded(onCall: false) == nil)
+    }
+
+    @Test func aCallThatEndsTheBreakKeepsMediaPaused() {
+        var media = BreakMediaPause()
+        _ = media.breakStarted(isPlaying: true, enabled: true)
+        #expect(media.breakEnded(onCall: true) == nil)
+        #expect(!media.pausedForBreak)
+    }
+
+    @Test func resumesOnlyOnce() {
+        var media = BreakMediaPause()
+        _ = media.breakStarted(isPlaying: true, enabled: true)
+        _ = media.breakEnded(onCall: false)
+        #expect(media.breakEnded(onCall: false) == nil)
+    }
+}
+
 @Suite struct MicrophoneUseTests {
     @Test func onlyAnotherAppRecordingCounts() {
         let island: Int32 = 100

@@ -53,6 +53,8 @@ import Testing
         #expect(MediaCommand.togglePlayPause.wireLine == "toggle")
         #expect(MediaCommand.next.wireLine == "next")
         #expect(MediaCommand.previous.wireLine == "previous")
+        #expect(MediaCommand.play.wireLine == "play")
+        #expect(MediaCommand.pause.wireLine == "pause")
         #expect(MediaCommand.seek(42.5).wireLine == "seek 42.5")
     }
 }

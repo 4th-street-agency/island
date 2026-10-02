@@ -12,7 +12,7 @@ typedef Boolean (*MRSendCommandFn)(int, NSDictionary *);
 typedef void (*MRSetElapsedFn)(double);
 
 // MediaRemote command ids.
-enum { kCommandTogglePlayPause = 2, kCommandNextTrack = 4, kCommandPreviousTrack = 5 };
+enum { kCommandPlay = 0, kCommandPause = 1, kCommandTogglePlayPause = 2, kCommandNextTrack = 4, kCommandPreviousTrack = 5 };
 
 static void *mediaRemote;
 static MRGetInfoFn getInfo;
@@ -77,6 +77,8 @@ static void emitState(void) {
 
 static void handleCommand(NSString *line) {
     if ([line isEqualToString:@"toggle"]) sendCommand(kCommandTogglePlayPause, nil);
+    else if ([line isEqualToString:@"play"]) sendCommand(kCommandPlay, nil);
+    else if ([line isEqualToString:@"pause"]) sendCommand(kCommandPause, nil);
     else if ([line isEqualToString:@"next"]) sendCommand(kCommandNextTrack, nil);
     else if ([line isEqualToString:@"previous"]) sendCommand(kCommandPreviousTrack, nil);
     else if ([line hasPrefix:@"seek "]) setElapsed([[line substringFromIndex:5] doubleValue]);

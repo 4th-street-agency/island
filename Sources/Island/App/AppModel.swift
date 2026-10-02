@@ -103,6 +103,12 @@ final class AppModel: ObservableObject {
         register(utilities)
         register(breaks)
         breaks.frontmostIsFullScreen = { [weak self] in self?.frontmostIsFullScreen ?? false }
+        breaks.calendarCallInProgress = { [weak self] in
+            guard let self else { return false }
+            return EventPicker.callInProgress(self.calendar.events, now: Date()) != nil
+        }
+        breaks.mediaIsPlaying = { [weak self] in self?.media.nowPlaying?.isPlaying ?? false }
+        breaks.sendMedia = { [weak self] command in self?.media.send(command) }
         tray.collapseIsland = { [weak self] in
             guard let self, self.machine.isExpanded else { return }
             self.send(.escape)

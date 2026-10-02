@@ -600,6 +600,34 @@ public struct BreakScheduler: Equatable, Sendable {
     }
 }
 
+/// Whether the Mac is on a call, for the break pause: another app recording from the microphone, the camera in use,
+/// or (with its setting on) a calendar meeting with a join link in progress.
+public enum CallDetection {
+    public static func isOnCall(microphone: Bool, camera: Bool, calendarCall: Bool, useCalendar: Bool) -> Bool {
+        microphone || camera || (useCalendar && calendarCall)
+    }
+}
+
+/// Media during a break: what was playing when it started is paused, and played again when it ends, unless a call
+/// ended it. Only what Island paused is resumed.
+public struct BreakMediaPause: Equatable, Sendable {
+    public private(set) var pausedForBreak = false
+
+    public init() {}
+
+    public mutating func breakStarted(isPlaying: Bool, enabled: Bool) -> MediaCommand? {
+        guard enabled, isPlaying else { return nil }
+        pausedForBreak = true
+        return .pause
+    }
+
+    public mutating func breakEnded(onCall: Bool) -> MediaCommand? {
+        guard pausedForBreak else { return nil }
+        pausedForBreak = false
+        return onCall ? nil : .play
+    }
+}
+
 /// One CoreAudio process object as the meeting check sees it.
 public struct AudioProcessInput: Equatable, Sendable {
     public var pid: Int32
