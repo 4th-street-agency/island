@@ -20,12 +20,17 @@ struct GeneralSettings: View {
         SettingsPageView(page: .general) {
             SettingsGroup(title: "Startup") {
                 ToggleRow(title: "Open Island at login", isOn: $launchAtLogin)
+                    .disabled(!LaunchAtLogin.isAvailable)
                     .onChange(of: launchAtLogin) { _, wanted in
                         // Only a change from what macOS reports registers or unregisters, so resetting the
                         // toggle to the actual status below (which fires onChange again) never re-enters.
                         if wanted != LaunchAtLogin.isOn { LaunchAtLogin.set(wanted) }
                         refreshLaunchAtLogin()
                     }
+                if !LaunchAtLogin.isAvailable {
+                    SettingsRow(title: "Move Island to Applications",
+                                caption: "Open at login works only for the copy in your Applications folder.") { EmptyView() }
+                }
                 if needsApproval {
                     SettingsRow(title: "Waiting for your approval",
                                 caption: "Approve Island in System Settings, Login Items.") {

@@ -17,6 +17,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var prefsObserver: NSObjectProtocol?
     private var terminateSignal: DispatchSourceSignal?
 
+    /// One Island at a time (`InstancePolicy`): the copy in /Applications ends any other; a copy elsewhere quits when
+    /// the installed one is already running. False means this copy is quitting and must not start its features.
+    private func ensureSingleInstance() -> Bool {
+        let me = NSRunningApplication.current
+        guard let bundleID = Bundle.main.bundleIdentifier else { return true }
+        let others = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+            .filter { $0.processIdentifier != me.processIdentifier }
+        let instances = others.map { InstancePolicy.Instance(pid: $0.processIdentifier, path: $0.bundleURL?.path ?? "") }
+        switch InstancePolicy.decide(selfPath: Bundle.main.bundlePath, others: instances) {
+        case .carryOn:
+            return true
+        case .endOthers:
+            for other in others where !other.terminate() { other.forceTerminate() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                for other in others where !other.isTerminated { other.forceTerminate() }
+            }
+            return true
+        case .quitSelf:
+            NSApp.terminate(nil)
+            return false
+        }
+    }
+
     func applicationWillFinishLaunching(_ notification: Notification) {
         Prefs.registerDefaults()
         showsOnboarding = Prefs.prepareOnboarding()
@@ -26,6 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        guard ensureSingleInstance() else { return }
         windowController = IslandWindowController(model: model)
         settings = SettingsWindowController(model: model)
         statusItem = StatusItemController(model: model) { [weak self] in self?.openSettings() }
