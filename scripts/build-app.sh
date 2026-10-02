@@ -41,6 +41,8 @@ fi
 if [ -f "$BIN/libIslandMediaBridge.dylib" ]; then
   cp "$BIN/libIslandMediaBridge.dylib" "$APP/Contents/Frameworks/"
 fi
+# The app icon (tools/app-icon/render.swift).
+cp Resources/Island.icns "$APP/Contents/Resources/"
 # Island's own AirPods spin renders (tools/airpods-renders), in every build.
 cp -R Resources/AccessoryVideos "$APP/Contents/Resources/"
 # A shared build must hold nothing from Resources/Borrowed (licensed for one Mac only).
