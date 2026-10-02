@@ -7,6 +7,9 @@ public enum IslandSymbols {
     /// Keep awake: a bolt, filled while it is on (Isaac 2026-10-01; it was a sun), so it never looks like the break's cup.
     public static func keepAwake(on: Bool) -> String { on ? "bolt.fill" : "bolt" }
 
+    /// The break countdown while it is paused because nobody is at the Mac, and its "Breaks paused" peek.
+    public static let breaksPaused = "pause.fill"
+
     /// The Breaks page's "Current focus time" row: an hourglass, since keep awake took the bolt.
     public static let focusTime = "hourglass"
 }

@@ -40,6 +40,8 @@ final class BreaksFeature: ObservableObject, IslandFeature {
     private var liveHiddenUntil: Date?
     private var restored = false
     private var sleepObservers: [NSObjectProtocol] = []
+    private static let screenLocked = Notification.Name("com.apple.screenIsLocked")
+    private static let screenUnlocked = Notification.Name("com.apple.screenIsUnlocked")
 
     init(hub: ActivityHub) {
         self.hub = hub
@@ -55,6 +57,14 @@ final class BreaksFeature: ObservableObject, IslandFeature {
                 MainActor.assumeIsolated { self?.act { $0.wake(now: $1) } }
             })
         }
+        // A locked screen is time away too, like a sleeping one (Isaac 2026-10-02).
+        let distributed = DistributedNotificationCenter.default()
+        sleepObservers.append(distributed.addObserver(forName: Self.screenLocked, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.act { $0.sleep(now: $1); return [] } }
+        })
+        sleepObservers.append(distributed.addObserver(forName: Self.screenUnlocked, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.act { $0.wake(now: $1) } }
+        })
     }
 
     func syncWithPrefs() {
@@ -151,6 +161,18 @@ final class BreaksFeature: ObservableObject, IslandFeature {
         return true
     }
 
+    /// Acts as if the last input was the idle pause time ago, so the idle pause starts on the next tick. Input
+    /// after this call ends it, as real input ends a real idle; `holdFor` ignores input for that long first.
+    func debugIdle(holdFor seconds: TimeInterval? = nil) {
+        let now = Date()
+        debugIdleSince = now.addingTimeInterval(-scheduler.settings.idlePause)
+        debugIdleHeldUntil = seconds.map { now.addingTimeInterval($0) }
+    }
+
+    /// Set by `debugIdle`.
+    private var debugIdleSince: Date?
+    private var debugIdleHeldUntil: Date?
+
     /// Starts over completely, today's counts included.
     func debugReset() { reset(settings: scheduler.settings, keepToday: false) }
 
@@ -181,7 +203,21 @@ final class BreaksFeature: ObservableObject, IslandFeature {
 
     private func tick(_ now: Date) {
         guard isEnabled else { return }
-        let input = BreakInput(secondsSinceInput: InputSensing.secondsSinceInput(),
+        var sinceInput = InputSensing.secondsSinceInput()
+        if let since = debugIdleSince {
+            // Real input after `debugIdle` (the call itself is input-free) ends the pretend idle.
+            let lastInput = now.addingTimeInterval(-sinceInput)
+            let held = debugIdleHeldUntil.map { now < $0 } ?? false
+            if held {
+                sinceInput = now.timeIntervalSince(since)
+            } else if lastInput > max(since.addingTimeInterval(scheduler.settings.idlePause), debugIdleHeldUntil ?? .distantPast) {
+                debugIdleSince = nil
+                debugIdleHeldUntil = nil
+            } else {
+                sinceInput = max(sinceInput, now.timeIntervalSince(since))
+            }
+        }
+        let input = BreakInput(secondsSinceInput: sinceInput,
                                secondsSinceTyping: InputSensing.secondsSinceTyping(),
                                pausedReason: smartPause())
         var next = scheduler
@@ -212,6 +248,8 @@ final class BreaksFeature: ObservableObject, IslandFeature {
                 guard Prefs.bool(.breaksOvertimeNudge) else { break }
                 // Short enough for the notch pill's left ear (about 111 pt beside the symbol).
                 peek("No break for \(minutes)m", for: 4, now: now)
+            case .pausedForIdle:
+                peek("Breaks paused, idle", for: 4, now: now, symbol: IslandSymbols.breaksPaused)
             }
         }
         syncOnBreak()
@@ -219,10 +257,10 @@ final class BreaksFeature: ObservableObject, IslandFeature {
         publishLive(now)
     }
 
-    private func peek(_ title: String, for seconds: TimeInterval, now: Date) {
+    private func peek(_ title: String, for seconds: TimeInterval, now: Date, symbol: String = IslandSymbols.screenBreak) {
         hub.send(.upsert(LiveActivity(id: Self.peekID, kind: .screenBreak, presentation: .peek, startedAt: now,
                                       expiresAt: now.addingTimeInterval(seconds), title: title,
-                                      symbol: IslandSymbols.screenBreak, tintHex: Self.tintHex, priority: 70)))
+                                      symbol: symbol, tintHex: Self.tintHex, priority: 70)))
     }
 
     private func syncOnBreak() {
@@ -263,11 +301,13 @@ final class BreaksFeature: ObservableObject, IslandFeature {
         var text: String
         var urgent: Bool
         var progress: Double
+        var paused: Bool
     }
 
     /// The break live activity (spec 5.1): steaming cup symbol and "12m" ("45s" in the last minute, amber), with a ring of
     /// focus toward the next break for the child circle. Only while breaks are on, the setting is on and focus is
-    /// counting: paused it is hidden, and the pre-break countdown and the break take over from it.
+    /// counting, or idle paused (then a pause symbol, never amber); other pauses hide it, and the pre-break countdown
+    /// and the break take over from it.
     private func publishLive(_ now: Date) {
         guard isEnabled, showLive, scheduler.showsLiveCountdown, liveHiddenUntil.map({ now >= $0 }) ?? true else {
             if shownLive != nil { hub.send(.remove(id: Self.liveID)) }
@@ -275,13 +315,16 @@ final class BreaksFeature: ObservableObject, IslandFeature {
             return
         }
         let left = scheduler.focusUntilBreak
-        let snapshot = LiveSnapshot(text: BreakText.liveCountdown(left), urgent: BreakText.liveCountdownIsUrgent(left),
-                                    progress: (scheduler.progressToBreak * 200).rounded() / 200)
+        let paused = scheduler.isIdlePaused
+        let snapshot = LiveSnapshot(text: BreakText.liveCountdown(left),
+                                    urgent: !paused && BreakText.liveCountdownIsUrgent(left),
+                                    progress: (scheduler.progressToBreak * 200).rounded() / 200, paused: paused)
         guard snapshot != shownLive else { return }
         if shownLive == nil { liveSince = now }
         shownLive = snapshot
         hub.send(.upsert(LiveActivity(id: Self.liveID, kind: .screenBreak, presentation: .compact, startedAt: liveSince,
-                                      title: "Next break", subtitle: snapshot.text, symbol: IslandSymbols.screenBreak,
+                                      title: paused ? "Breaks paused" : "Next break", subtitle: snapshot.text,
+                                      symbol: paused ? IslandSymbols.breaksPaused : IslandSymbols.screenBreak,
                                       tintHex: snapshot.urgent ? Self.tintHex : nil, progress: snapshot.progress,
                                       priority: Self.livePriority, ongoing: true)))
     }
@@ -388,7 +431,8 @@ final class BreaksFeature: ObservableObject, IslandFeature {
             typingQuiet: max(0, Prefs.double(.breaksTypingQuiet)),
             typingMaxWait: max(0, Prefs.double(.breaksTypingMaxWait)),
             smartPauseCooldown: max(0, Prefs.double(.breaksSmartPauseCooldown)),
-            awayThreshold: max(60, Prefs.double(.breaksAwayMinutes) * 60))
+            awayThreshold: max(60, Prefs.double(.breaksAwayMinutes) * 60),
+            idlePause: max(60, Prefs.double(.breaksIdlePauseMinutes) * 60))
     }
 }
 

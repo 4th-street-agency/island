@@ -131,10 +131,11 @@ private struct Rig {
     // MARK: Natural breaks
 
     @Test func beingAwayForTheAwayThresholdCountsAsTakingTheBreak() {
+        // Away is the Mac asleep or stalled (a gap between ticks); idle with the screen on only pauses.
         var rig = Rig()
         rig.run(600)
-        let away = rig.now
-        let events = rig.run(300, idleSince: away)
+        rig.jump(299)
+        let events = rig.run(1)
         #expect(rig.scheduler.focusSeconds == 0)
         #expect(rig.scheduler.breakNumber == 2)
         #expect(rig.scheduler.skippedToday == 0)
@@ -145,8 +146,8 @@ private struct Rig {
     @Test func aLongAwayIsOneNaturalBreakNotMany() {
         var rig = Rig()
         rig.run(600)
-        let away = rig.now
-        rig.run(600, idleSince: away)
+        rig.jump(599)
+        rig.run(1)
         #expect(rig.scheduler.breakNumber == 2)
         #expect(rig.scheduler.focusSeconds == 0)
         // Back at the Mac: counting starts again.
@@ -170,10 +171,11 @@ private struct Rig {
     @Test func theUpcomingLongBreakStillNeedsTheFullAwayThreshold() {
         var rig = Rig()
         rig.scheduler.setFocus(600, breakNumber: 4)
-        let away = rig.now
-        rig.run(60, idleSince: away)
+        rig.jump(179)
+        rig.run(1)
         #expect(rig.scheduler.breakNumber == 4)
-        rig.run(240, idleSince: away)
+        rig.jump(299)
+        rig.run(1)
         #expect(rig.scheduler.breakNumber == 5)
         #expect(rig.scheduler.focusSeconds == 0)
     }
@@ -446,11 +448,14 @@ private struct Rig {
     @Test func idleTimeAfterASmartPauseStillCountsFromWhenItEnded() {
         var rig = Rig()
         rig.run(700)
-        rig.run(10 * 60, paused: .meeting)
-        // The call ends and Isaac leaves the Mac: from then on the quiet is real time away.
-        let leftAt = rig.now
-        rig.run(300, idleSince: leftAt)
-        #expect(rig.scheduler.breakNumber == 2)
+        // Nobody touches the Mac through the call or after it: the idle pause counts from when the call ended.
+        let quietSince = rig.now
+        rig.run(10 * 60, idleSince: quietSince, paused: .meeting)
+        rig.run(179, idleSince: quietSince)
+        #expect(rig.scheduler.phase == .focusing)
+        #expect(rig.run(1, idleSince: quietSince) == [.pausedForIdle])
+        #expect(rig.scheduler.phase == .paused(.idle))
+        #expect(rig.scheduler.breakNumber == 1)
     }
 
     // MARK: Postpone
@@ -700,24 +705,26 @@ private struct Rig {
     @Test func aShortFocusThenAwayOnlyResetsFocus() {
         var rig = Rig()
         rig.run(300)
-        let away = rig.now
-        #expect(rig.run(300, idleSince: away).isEmpty)
+        rig.jump(299)
+        #expect(rig.run(1).isEmpty)
         #expect(rig.scheduler.focusSeconds == 0)
         #expect(rig.scheduler.breakNumber == 1)
-        // Once, not again every second of the same absence.
-        rig.run(60, idleSince: away)
-        #expect(rig.scheduler.focusSeconds == 0)
         rig.run(10)
         #expect(rig.scheduler.focusSeconds == 10)
     }
 
     @Test func halfTheIntervalOfFocusMakesAnAbsenceABreak() {
         var rig = Rig()
-        rig.run(481)
-        let away = rig.now
-        // 119 more seconds count while idle, reaching 600 (half of 1200) as the absence reaches 5 minutes.
-        rig.run(300, idleSince: away)
+        rig.run(600)
+        rig.jump(299)
+        rig.run(1)
         #expect(rig.scheduler.breakNumber == 2)
+        var short = Rig()
+        short.run(599)
+        short.jump(299)
+        short.run(1)
+        #expect(short.scheduler.breakNumber == 1)
+        #expect(short.scheduler.focusSeconds == 0)
     }
 
     @Test func readingPausesAfterALongBreakDoNotMakeTheNextBreakLong() {
@@ -851,7 +858,7 @@ private struct Rig {
         rig.scheduler.skip(now: rig.now)
         rig.run(60)
         #expect(rig.scheduler.consecutiveMisses == 1)
-        // Display awake, ticks keep coming, nobody there: a short focus only resets, but the run of misses clears.
+        // Display awake, ticks keep coming, nobody there: the count only pauses, but the run of misses clears.
         let away = rig.now
         rig.run(29 * 60, idleSince: away)
         #expect(rig.scheduler.consecutiveMisses == 1)
@@ -985,37 +992,30 @@ private struct Rig {
         #expect(rig.scheduler.breakNumber == 1)
     }
 
-    @Test func fiveMinutesAwayResetsFocusWithTheHalfIntervalRule() {
-        // Under half the interval of focus: focus starts over, the break number stays.
+    @Test func fiveMinutesIdleNeverResetsFocus() {
+        // Isaac 2026-10-02: idle with the screen on pauses the count; it never starts over or counts as a break.
         var rig = Rig()
         rig.run(300)
         let away = rig.now
-        rig.run(299, idleSince: away)
+        rig.run(300, idleSince: away)
         #expect(rig.scheduler.focusSeconds == 419)
-        rig.run(1, idleSince: away)
-        #expect(rig.scheduler.focusSeconds == 0)
         #expect(rig.scheduler.breakNumber == 1)
-        // Half the interval or more (480 + the 119 idle seconds that count = 599, then 600): a taken break.
-        var taken = Rig()
-        taken.run(481)
-        let leftAt = taken.now
-        taken.run(300, idleSince: leftAt)
-        #expect(taken.scheduler.breakNumber == 2)
-        var notQuite = Rig()
-        notQuite.run(480)
-        let leftToo = notQuite.now
-        notQuite.run(300, idleSince: leftToo)
-        #expect(notQuite.scheduler.breakNumber == 1)
-        #expect(notQuite.scheduler.focusSeconds == 0)
+        var lots = Rig()
+        lots.run(700)
+        let leftAt = lots.now
+        lots.run(30 * 60, idleSince: leftAt)
+        #expect(lots.scheduler.focusSeconds == 819)
+        #expect(lots.scheduler.breakNumber == 1)
     }
 
     @Test func aLongBreakStillNeedsFiveMinutesAway() {
         var rig = Rig()
         rig.scheduler.setFocus(600, breakNumber: 4)
-        let away = rig.now
-        rig.run(299, idleSince: away)
+        rig.jump(298)
+        rig.run(1)
         #expect(rig.scheduler.breakNumber == 4)
-        rig.run(1, idleSince: away)
+        rig.jump(299)
+        rig.run(1)
         #expect(rig.scheduler.breakNumber == 5)
     }
 
@@ -1025,10 +1025,11 @@ private struct Rig {
         settings.awayThreshold = 120
         var rig = Rig(settings)
         rig.scheduler.setFocus(600, breakNumber: 4)
-        let away = rig.now
-        rig.run(179, idleSince: away)
+        rig.jump(178)
+        rig.run(1)
         #expect(rig.scheduler.breakNumber == 4)
-        rig.run(1, idleSince: away)
+        rig.jump(179)
+        rig.run(1)
         #expect(rig.scheduler.breakNumber == 5)
     }
 
@@ -1147,6 +1148,119 @@ private struct Rig {
     }
 }
 
+/// Isaac 2026-10-02: "add a paused state to the timer that has a notif when I've been idle for more than 3 minutes".
+/// Idle with the screen on pauses the count (and says so once); input resumes it where it was. Only sleep, a stalled
+/// tick or a relaunch gap (time away) starts it over or counts as a break.
+@Suite struct BreakIdlePauseTests {
+    @Test func idlePauseDefaultsToThreeMinutes() {
+        #expect(BreakSettings().idlePause == 180)
+    }
+
+    @Test func threeMinutesWithNoInputPausesOnceAndHoldsTheCount() {
+        var rig = Rig()
+        rig.run(300)
+        let away = rig.now
+        #expect(rig.run(179, idleSince: away).isEmpty)
+        #expect(rig.scheduler.phase == .focusing)
+        #expect(!rig.scheduler.isIdlePaused)
+        #expect(rig.run(1, idleSince: away) == [.pausedForIdle])
+        #expect(rig.scheduler.phase == .paused(.idle))
+        #expect(rig.scheduler.isIdlePaused)
+        // The idle stop already held focus after 2 minutes: 300 + 119.
+        #expect(rig.scheduler.focusSeconds == 419)
+        // The notification is once per absence.
+        #expect(rig.run(20 * 60, idleSince: away).isEmpty)
+        #expect(rig.scheduler.focusSeconds == 419)
+        #expect(rig.scheduler.breakNumber == 1)
+    }
+
+    @Test func inputResumesTheCountWhereItWas() {
+        var rig = Rig()
+        rig.run(300)
+        let away = rig.now
+        rig.run(600, idleSince: away)
+        #expect(rig.scheduler.isIdlePaused)
+        rig.run(1)
+        #expect(rig.scheduler.phase == .focusing)
+        #expect(rig.scheduler.focusSeconds == 420)
+        rig.run(9)
+        #expect(rig.scheduler.focusSeconds == 429)
+    }
+
+    @Test func theCountdownStaysInTheIslandWhileIdlePaused() {
+        var rig = Rig()
+        rig.run(300)
+        let away = rig.now
+        rig.run(180, idleSince: away)
+        #expect(rig.scheduler.showsLiveCountdown)
+        // Other pauses still hide it.
+        rig.run(1, paused: .meeting)
+        #expect(!rig.scheduler.showsLiveCountdown)
+    }
+
+    @Test func theIdleTimeIsSetInSettings() {
+        var settings = BreakSettings()
+        settings.idlePause = 120
+        var rig = Rig(settings)
+        rig.run(60)
+        let away = rig.now
+        rig.run(119, idleSince: away)
+        #expect(rig.scheduler.phase == .focusing)
+        #expect(rig.run(1, idleSince: away) == [.pausedForIdle])
+    }
+
+    @Test func idleFromBeforeABreakEndsDoesNotPauseRightAway() {
+        // Nobody touches the Mac through the break: the 3 minutes count from when it ended, not from before it.
+        var rig = Rig()
+        rig.runToBreak()
+        let away = rig.now
+        rig.run(45, idleSince: away)
+        #expect(rig.scheduler.breakNumber == 2)
+        #expect(rig.run(179, idleSince: away).isEmpty)
+        #expect(rig.scheduler.phase == .focusing)
+        #expect(rig.run(1, idleSince: away) == [.pausedForIdle])
+    }
+
+    @Test func aBreakOnScreenIsNeverIdlePaused() {
+        var rig = Rig()
+        rig.runToBreak()
+        let away = rig.now
+        #expect(rig.run(44, idleSince: away).isEmpty)
+        #expect(rig.scheduler.isOnBreak)
+    }
+
+    @Test func aCallOrManualPauseWinsOverIdle() {
+        var rig = Rig()
+        rig.run(300)
+        let away = rig.now
+        rig.run(600, idleSince: away, paused: .meeting)
+        #expect(rig.scheduler.phase == .paused(.meeting))
+        var manual = Rig()
+        manual.run(300)
+        let until = manual.now + 3600
+        manual.scheduler.pause(until: until, now: manual.now)
+        let quiet = manual.now
+        #expect(manual.run(600, idleSince: quiet).isEmpty)
+        #expect(manual.scheduler.phase == .paused(.manual(until: until)))
+    }
+
+    @Test func sleepWhileIdlePausedStillCountsAsAway() {
+        // Idle, then the display sleeps: the time asleep is time away as before.
+        var rig = Rig()
+        rig.run(700)
+        let away = rig.now
+        rig.run(200, idleSince: away)
+        #expect(rig.scheduler.isIdlePaused)
+        rig.scheduler.sleep(now: rig.now)
+        rig.jump(600)
+        rig.scheduler.wake(now: rig.now)
+        #expect(rig.scheduler.breakNumber == 2)
+        #expect(rig.scheduler.focusSeconds == 0)
+        rig.run(1)
+        #expect(rig.scheduler.phase == .focusing)
+    }
+}
+
 @Suite struct MicrophoneUseTests {
     @Test func onlyAnotherAppRecordingCounts() {
         let island: Int32 = 100
@@ -1205,6 +1319,7 @@ private struct Rig {
         #expect(BreakText.title(for: .onBreak(kind: .short, endsAt: now + 30), now: now, calendar: utc) == "On a break")
         #expect(BreakText.title(for: .paused(.meeting), now: now, calendar: utc) == "Paused: in a meeting")
         #expect(BreakText.title(for: .paused(.fullScreen), now: now, calendar: utc) == "Paused: full screen app")
+        #expect(BreakText.title(for: .paused(.idle), now: now, calendar: utc) == "Paused: idle")
     }
 
     @Test func aManualPauseNamesWhatIsLeft() {

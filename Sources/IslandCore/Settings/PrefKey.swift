@@ -47,6 +47,8 @@ public enum PrefKey: String, CaseIterable, Sendable {
     case breaksIdleStop = "breaks.idleStop"
     /// Minutes without input that count as time away (focus resets, or a break is taken): 2, 3, 5 or 10.
     case breaksAwayMinutes = "breaks.awayMinutes"
+    /// Minutes without input, screen on, that pause the countdown until input comes back: 2, 3 or 5.
+    case breaksIdlePauseMinutes = "breaks.idlePauseMinutes"
     case breaksWaitForTyping = "breaks.waitForTyping"
     case breaksTypingQuiet = "breaks.typingQuiet"
     case breaksTypingMaxWait = "breaks.typingMaxWait"

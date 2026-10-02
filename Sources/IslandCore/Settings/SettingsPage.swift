@@ -117,6 +117,7 @@ extension SettingsPage {
         case .breaksEnabled, .breaksInterval, .breaksShortDuration, .breaksLongEnabled, .breaksLongEvery,
              .breaksLongDuration, .breaksEnforcement, .breaksSnoozesPerDay, .breaksDoubleEscapeSkips,
              .breaksWaitForTyping, .breaksSmartPauseMeetings, .breaksSmartPauseFullScreen, .breaksAwayMinutes,
+             .breaksIdlePauseMinutes,
              .breaksLiveActivity, .breaksCountdownLead, .breaksOvertimeNudge, .breaksSoundStart, .breaksSoundEnd,
              .breaksMessage:
             return .control(.breaks)

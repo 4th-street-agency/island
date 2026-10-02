@@ -20,6 +20,7 @@ struct BreaksSettings: View {
     @AppStorage(PrefKey.breaksOvertimeNudge.rawValue) private var overtime = true
     @AppStorage(PrefKey.breaksLiveActivity.rawValue) private var live = true
     @AppStorage(PrefKey.breaksAwayMinutes.rawValue) private var awayMinutes = 5
+    @AppStorage(PrefKey.breaksIdlePauseMinutes.rawValue) private var idleMinutes = 3
     @AppStorage(PrefKey.breaksSoundStart.rawValue) private var soundStart = false
     @AppStorage(PrefKey.breaksSoundEnd.rawValue) private var soundEnd = false
     @AppStorage(PrefKey.breaksMessage.rawValue) private var message = "Look at something far away"
@@ -72,8 +73,13 @@ struct BreaksSettings: View {
                     ToggleRow(title: "Pause while a full screen app is in front", isOn: $fullScreen)
                 }
                 SettingsGroup(title: "Time away") {
+                    PickerRow(title: "Pause when idle for",
+                              caption: "No keyboard or mouse input this long pauses the countdown, with a notification. It carries on when you are back.",
+                              selection: $idleMinutes) {
+                        ForEach([2, 3, 5], id: \.self) { Text("\($0) minutes").tag($0) }
+                    }
                     PickerRow(title: "Count time away as a break after",
-                              caption: "Reading or watching with no input never resets the countdown; being away this long does, or counts as a break once half the interval has passed.",
+                              caption: "Time away is the display or Mac asleep, or the screen locked. Away this long starts the countdown over, or counts as a break once half the interval has passed.",
                               selection: $awayMinutes) {
                         ForEach([2, 3, 5, 10], id: \.self) { Text("\($0) minutes").tag($0) }
                     }
