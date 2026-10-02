@@ -156,7 +156,10 @@ final class AppModel: ObservableObject {
     }
 
     func updateMetrics(_ newMetrics: IslandMetrics) {
-        if newMetrics != metrics { metrics = newMetrics }
+        // The screen's metrics never know the peek on show; keep its measured width.
+        var next = newMetrics
+        next.peekContentWidth = metrics.peekContentWidth
+        if next != metrics { metrics = next }
     }
 
     func apply(_ update: ActivityUpdate) {
@@ -208,15 +211,21 @@ final class AppModel: ObservableObject {
         let newPrimary = arbiter.primary(now: now)
         let newKind = machine.shapeKind(primary: newPrimary)
         let newKey = Self.contentKey(kind: newKind, primary: newPrimary)
+        // The floating peek pill fits its text: measured here so the width springs with the shape change.
+        let peekWidth = newKind == .peek ? newPrimary.map { PeekView.contentWidth(of: $0, metrics: metrics) } : nil
         if newKind != shapeKind || newKey != contentKey {
             let spring = newKind != shapeKind ? IslandMotion.spring(from: shapeKind, to: newKind) : IslandMotion.contentIn
             withAnimation(spring.animation) {
+                if let peekWidth, peekWidth != metrics.peekContentWidth { metrics.peekContentWidth = peekWidth }
                 shapeKind = newKind
                 primary = newPrimary
                 contentKey = newKey
             }
         } else if newPrimary != primary {
-            primary = newPrimary
+            withAnimation(IslandMotion.contentIn.animation) {
+                if let peekWidth, peekWidth != metrics.peekContentWidth { metrics.peekContentWidth = peekWidth }
+                primary = newPrimary
+            }
         }
         // The child splits out of the island or merges back into it on its own spring; with the same id it only
         // updates (its ring, its artwork) in place.
