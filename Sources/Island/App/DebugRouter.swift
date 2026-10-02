@@ -63,7 +63,9 @@ extension AppModel {
     }
 
     /// `breaks=soon` starts the countdown in about 3 s; `now` starts a break (`&seconds=8` for a short one, 3 to
-    /// 60), `end` ends it as taken, `reset` starts the count over and clears the break activities, `live` replays the
+    /// 60), `end` ends it as taken, `reset` starts the count over and clears the break activities, `idle` acts as if
+    /// there has been no input since the idle pause time ago (real input ends it, or with `seconds`, only after that
+    /// long), `live` replays the
     /// break live activity (merge, then split 1.5 s later) or, when it is not showing, a 20 s stand-in (cleared by
     /// `demo=clear`).
     private func runBreaksDebug(_ command: String, seconds: TimeInterval?) {
@@ -73,6 +75,7 @@ extension AppModel {
         case "now": breaks.startNow(duration: seconds.map { min(60, max(3, $0)) }, practice: true)
         case "end": breaks.debugEnd()
         case "reset": breaks.debugReset()
+        case "idle": breaks.debugIdle(holdFor: seconds.map { min(60, max(1, $0)) })
         case "live":
             // Replays the real live activity (it merges into the island, then splits out again); with none showing,
             // a stand-in for it for 20 s, for when breaks are paused or off.

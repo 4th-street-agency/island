@@ -52,7 +52,7 @@ import Testing
             .breaks: [.breaksEnabled, .breaksInterval, .breaksShortDuration, .breaksLongEnabled, .breaksLongEvery,
                       .breaksLongDuration, .breaksEnforcement, .breaksSnoozesPerDay, .breaksDoubleEscapeSkips,
                       .breaksWaitForTyping, .breaksSmartPauseMeetings, .breaksSmartPauseFullScreen,
-                      .breaksAwayMinutes, .breaksLiveActivity, .breaksCountdownLead, .breaksOvertimeNudge,
+                      .breaksAwayMinutes, .breaksIdlePauseMinutes, .breaksLiveActivity, .breaksCountdownLead, .breaksOvertimeNudge,
                       .breaksSoundStart, .breaksSoundEnd, .breaksMessage],
             .timer: [.timerDefaultMinutes],
             .tray: [.screenshotsToTray, .downloadsEnabled, .dropWhileDragging, .clipboardEnabled,

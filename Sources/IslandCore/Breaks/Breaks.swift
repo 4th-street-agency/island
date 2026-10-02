@@ -10,9 +10,9 @@ public enum BreakKind: String, Sendable {
 }
 
 /// Why the focus count is stopped. Meetings and full screen come from the app each tick; a manual pause is kept
-/// by the scheduler itself (`pause(until:now:)`).
+/// by the scheduler itself (`pause(until:now:)`), and so is idle (no input for `BreakSettings.idlePause`).
 public enum BreakPauseReason: Equatable, Sendable {
-    case none, meeting, fullScreen
+    case none, meeting, fullScreen, idle
     case manual(until: Date)
 }
 
@@ -36,16 +36,18 @@ public struct BreakSettings: Equatable, Sendable {
     public var typingMaxWait: TimeInterval
     /// How much longer a due break waits after a pause ends.
     public var smartPauseCooldown: TimeInterval
-    /// Away (no input, a gap between ticks, sleep, or the app being closed) this long counts as time away: focus
-    /// starts over, or counts as a taken break after half the interval. Never less than the upcoming break's own
-    /// length. Reading or watching for less than this just holds the count.
+    /// Away (a gap between ticks, sleep, a locked screen, or the app being closed) this long counts as time away:
+    /// focus starts over, or counts as a taken break after half the interval. Never less than the upcoming break's
+    /// own length. No input with the screen on is never time away: it pauses (`idlePause`).
     public var awayThreshold: TimeInterval
+    /// No input this long, with the screen on, pauses the count until input comes back (Isaac 2026-10-02).
+    public var idlePause: TimeInterval
 
     public init(interval: TimeInterval = 1200, shortDuration: TimeInterval = 45, longBreaksEnabled: Bool = true,
                 longEvery: Int = 4, longDuration: TimeInterval = 180, enforcement: BreakEnforcement = .balanced,
                 snoozesPerDay: Int? = nil, countdownLead: TimeInterval = 10, idleStop: TimeInterval = 120,
                 waitForTyping: Bool = true, typingQuiet: TimeInterval = 2, typingMaxWait: TimeInterval = 60,
-                smartPauseCooldown: TimeInterval = 60, awayThreshold: TimeInterval = 300) {
+                smartPauseCooldown: TimeInterval = 60, awayThreshold: TimeInterval = 300, idlePause: TimeInterval = 180) {
         self.interval = interval
         self.shortDuration = shortDuration
         self.longBreaksEnabled = longBreaksEnabled
@@ -60,6 +62,7 @@ public struct BreakSettings: Equatable, Sendable {
         self.typingMaxWait = typingMaxWait
         self.smartPauseCooldown = smartPauseCooldown
         self.awayThreshold = awayThreshold
+        self.idlePause = idlePause
     }
 
     /// Breaks count from 1; break n is long when long breaks are on and n is a multiple of `longEvery`.
@@ -112,6 +115,8 @@ public enum BreakEvent: Equatable, Sendable {
     case breakEnded(taken: Bool)
     /// Two skipped or postponed breaks in a row; minutes since the last break taken.
     case overtime(minutes: Int)
+    /// No input for `idlePause`: the count is paused until input comes back. Once per absence.
+    case pausedForIdle
 }
 
 public enum BreakPhase: Equatable, Sendable {
@@ -127,10 +132,12 @@ public enum BreakPhase: Equatable, Sendable {
 /// the events returned; the actions (start, postpone, skip, pause) return events the same way.
 ///
 /// Focus counts one second per tick while the user is using the Mac. The break is due at `interval` of focus (later
-/// when postponed); a countdown runs for `countdownLead` before it. Being away (no input, a gap between ticks, or
-/// sleep) for `awayLength` (the away threshold, at least the upcoming break's length) resets focus; it counts as
-/// taking the break only after at least half the interval of focus. Shorter quiet, such as reading, just holds it. Break numbers count from 1 and pick short or long (`BreakSettings.kind(ofBreak:)`);
-/// a taken, skipped or naturally taken break advances the number, a postponed one does not.
+/// when postponed); a countdown runs for `countdownLead` before it. Being away (a gap between ticks, or sleep) for
+/// `awayLength` (the away threshold, at least the upcoming break's length) resets focus; it counts as taking the
+/// break only after at least half the interval of focus. No input with the screen on never resets: it stops the count
+/// after `idleStop` and pauses it after `idlePause`, until input comes back. Break numbers count from 1 and pick
+/// short or long (`BreakSettings.kind(ofBreak:)`); a taken, skipped or naturally taken break advances the number, a
+/// postponed one does not.
 public struct BreakScheduler: Equatable, Sendable {
     /// How long a Balanced break runs before Skip is allowed.
     public static let balancedSkipDelay: TimeInterval = 5
@@ -216,9 +223,12 @@ public struct BreakScheduler: Equatable, Sendable {
     /// Focus time left before the break is due.
     public var focusUntilBreak: TimeInterval { max(0, dueFocus - focusSeconds) }
 
-    /// Whether the island shows the break live activity: only while focus counts toward the next break. Paused it
-    /// hides (the Breaks page says why); the pre-break countdown and the break itself take over from it.
-    public var showsLiveCountdown: Bool { phase == .focusing }
+    /// Whether the island shows the break live activity: while focus counts toward the next break, and while idle
+    /// paused (with a pause symbol, so it is there on coming back). Other pauses hide it (the Breaks page says why);
+    /// the pre-break countdown and the break itself take over from it.
+    public var showsLiveCountdown: Bool { phase == .focusing || isIdlePaused }
+
+    public var isIdlePaused: Bool { phase == .paused(.idle) }
 
     /// How far focus has come toward the next break, 0...1, for the child circle's ring.
     public var progressToBreak: Double {
@@ -277,21 +287,18 @@ public struct BreakScheduler: Equatable, Sendable {
         let reason = pauseReason(now: now, input: input)
         if reason != .none {
             // Cancels a countdown or a wait for typing; focus holds where it is.
+            let wasIdle = isIdlePaused
             phase = .paused(reason)
-            return []
+            return reason == .idle && !wasIdle ? [.pausedForIdle] : []
         }
         if case .paused = phase {
             phase = .focusing
             cooldownUntil = now.addingTimeInterval(settings.smartPauseCooldown)
         }
 
-        // Away time only counts once per absence, and never the idle time that ran through a break.
+        // Idle time that ran through a break or a smart pause never stops the count.
         let idleSince = now.addingTimeInterval(-input.secondsSinceInput)
         let freshIdle = idleSince >= max(focusResetAt, smartPausedAt)
-        if freshIdle && input.secondsSinceInput >= awayLength {
-            wasAway(now)
-            return []
-        }
         if freshIdle && input.secondsSinceInput < settings.idleStop { focusSeconds += 1 }
 
         let lead = settings.countdownLead
@@ -481,7 +488,10 @@ public struct BreakScheduler: Equatable, Sendable {
             if now < until { return .manual(until: until) }
             manualPauseUntil = nil
         }
-        return input.pausedReason
+        if input.pausedReason != .none { return input.pausedReason }
+        // Measured from the latest of the last input, the end of a break or reset, and the end of a smart pause.
+        let quietSince = max(now.addingTimeInterval(-input.secondsSinceInput), focusResetAt, smartPausedAt)
+        return now.timeIntervalSince(quietSince) >= settings.idlePause ? .idle : .none
     }
 
     private mutating func due(_ now: Date, input: BreakInput) -> [BreakEvent] {
