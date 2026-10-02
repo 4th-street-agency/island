@@ -23,11 +23,10 @@ public struct IslandStateMachine: Equatable, Sendable {
     public mutating func handle(_ input: IslandInput, primary: LiveActivity?) {
         switch input {
         case .click:
-            if isExpanded { isExpanded = false } else { open(for: primary, click: true) }
+            if isExpanded { isExpanded = false } else { open(for: primary) }
         case .pointerEntered:
             isHovering = true
-            // Hovering opens on the live activity's own page, as a click does (Isaac 2026-10-02).
-            if expandOnHover && !isExpanded { open(for: primary, click: true) }
+            if expandOnHover && !isExpanded { open(for: primary) }
         case .pointerExited:
             isHovering = false
             if isExpanded && !isDragging { isExpanded = false }
@@ -61,8 +60,10 @@ public struct IslandStateMachine: Equatable, Sendable {
         return primary?.shapeKind ?? .idle
     }
 
-    private mutating func open(for primary: LiveActivity?, click: Bool = false) {
-        if let tab = click ? primary?.kind.clickTab : primary?.kind.tab { selectedTab = tab }
+    /// Every way of opening (click, hover, swipe down) opens on the live activity's own page, else the last tab
+    /// (Isaac 2026-10-02).
+    private mutating func open(for primary: LiveActivity?) {
+        if let tab = primary?.kind.clickTab { selectedTab = tab }
         isExpanded = true
     }
 }
