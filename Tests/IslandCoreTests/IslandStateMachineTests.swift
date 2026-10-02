@@ -95,7 +95,7 @@ import Testing
         #expect(machine.shapeKind(primary: meeting) == .compactWide)
     }
 
-    // A running timer: a click or a hover on it asks for the Timer page (a swipe keeps the last tab).
+    // A running timer: a click, a hover or a swipe down on it asks for the Timer page.
     let timer = LiveActivity(id: "timer", kind: .timer, presentation: .compact, startedAt: Date())
 
     @Test func clickingARunningTimerOpensTheTimerPage() {
@@ -117,18 +117,21 @@ import Testing
         #expect(machine.selectedTab == .breaks)
     }
 
-    @Test func swipingDownWithABreakCountdownKeepsTheLastTab() {
-        var machine = IslandStateMachine()
-        machine.handle(.selectTab(.clipboard), primary: nil)
-        machine.handle(.swipeDown, primary: breakCountdown)
-        #expect(machine.selectedTab == .clipboard)
+    /// Isaac 2026-10-02: a swipe down opens the live activity's page too, like a click or a hover.
+    @Test func swipingDownOpensTheLiveActivitysTab() {
+        for (activity, tab) in [(timer, PanelTab.timer), (breakCountdown, .breaks), (meeting, .calendar)] {
+            var machine = IslandStateMachine()
+            machine.handle(.selectTab(.clipboard), primary: nil)
+            machine.handle(.swipeDown, primary: activity)
+            #expect(machine.isExpanded)
+            #expect(machine.selectedTab == tab)
+        }
     }
 
-    @Test func swipingDownWithATimerKeepsTheLastTab() {
+    @Test func swipingDownWithNothingLiveKeepsTheLastTab() {
         var machine = IslandStateMachine()
         machine.handle(.selectTab(.clipboard), primary: nil)
-        machine.handle(.swipeDown, primary: timer)
-        #expect(machine.isExpanded)
+        machine.handle(.swipeDown, primary: nil)
         #expect(machine.selectedTab == .clipboard)
     }
 

@@ -51,8 +51,8 @@ public enum ActivityKind: String, CaseIterable, Sendable, Codable {
 }
 
 extension ActivityKind {
-    /// The tab a click or a hover on the island opens: the activity's own tab, the Timer page for a timer and the
-    /// Breaks page for a screen break. A swipe keeps opening on the last tab (see `IslandStateMachine`).
+    /// The tab opening the island on this activity shows (a click, a hover or a swipe down): the activity's own tab,
+    /// the Timer page for a timer and the Breaks page for a screen break (see `IslandStateMachine`).
     public var clickTab: PanelTab? {
         switch self {
         case .timer: return .timer
