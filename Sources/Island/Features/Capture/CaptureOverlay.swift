@@ -126,6 +126,8 @@ final class SelectionView: NSView {
         self.freeze = freeze
         self.selection = CaptureSelection(bounds: display.frame)
         super.init(frame: CGRect(origin: .zero, size: display.frame.size))
+        // The crosshair and magnifier show at once, before the mouse moves.
+        pointer = CaptureFeature.pointer()
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeAlways, .inVisibleRect, .cursorUpdate],
                                        owner: self))
     }
@@ -320,6 +322,9 @@ final class WindowPickerView: NSView {
         self.display = display
         self.windows = windows
         super.init(frame: CGRect(origin: .zero, size: display.frame.size))
+        // The window under the pointer is highlighted at once, before the mouse moves.
+        highlighted = CaptureGeometry.window(at: CaptureFeature.pointer(), in: windows,
+                                             excludingPID: ProcessInfo.processInfo.processIdentifier)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeAlways, .inVisibleRect, .cursorUpdate],
                                        owner: self))
     }

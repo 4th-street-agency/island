@@ -25,6 +25,8 @@ final class CaptureFeature: ObservableObject, IslandFeature {
             guard let self, self.card != nil, self.policy.shouldClose(at: now) else { return }
             self.card = nil
         }
+        hub.everySecond { [weak self] now in self?.tickTimer(now) }
+        startShortcuts()
     }
 
     func syncWithPrefs() {}
@@ -148,6 +150,105 @@ final class CaptureFeature: ObservableObject, IslandFeature {
     func startWindow() {
         guard ready(), !CaptureOverlayController.shared.isOpen else { return }
         switchToWindowMode(displays: CaptureEngine.displays())
+    }
+
+    private let hotkeys = HotkeyCenter()
+    var shortcuts: [CaptureAction: CaptureShortcut] = Dictionary(
+        uniqueKeysWithValues: CaptureAction.allCases.map { ($0, CaptureShortcut.defaultFor($0)) })
+    @Published private(set) var failedShortcuts: Set<CaptureAction> = []
+    /// Set by the window controller: the island's bottom centre in AppKit screen points, where the menu drops from.
+    var menuAnchor: () -> NSPoint? = { nil }
+    private var timerEnd: Date?
+
+    /// Call once from `init` (after the stored properties are set).
+    private func startShortcuts() {
+        hotkeys.onPress = { [weak self] action in self?.perform(action) }
+        applyShortcuts()
+    }
+
+    func applyShortcuts() {
+        failedShortcuts = hotkeys.register(shortcuts)
+    }
+
+    func perform(_ action: CaptureAction) {
+        guard !isOnBreak() else { return }
+        switch action {
+        case .fullscreen: captureFullscreen()
+        case .area: startArea()
+        case .menu: timerEnd == nil ? showMenu() : cancelTimer()
+        case .retake: retake()
+        }
+    }
+
+    func retake() {
+        guard let area = lastArea, let display = area.resolve(in: CaptureEngine.displays()) else {
+            startArea()
+            return
+        }
+        capture(rect: area.rect, on: display)
+    }
+
+    // MARK: Menu (⌥⇧5)
+
+    func showMenu() {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        func item(_ title: String, _ handler: @escaping () -> Void) -> NSMenuItem {
+            let item = CaptureMenuItem(title: title, handler: handler)
+            menu.addItem(item)
+            return item
+        }
+        _ = item("Area") { [weak self] in self?.startArea() }
+        _ = item("Window") { [weak self] in self?.startWindow() }
+        _ = item("Fullscreen") { [weak self] in self?.captureFullscreen() }
+        let timer = NSMenuItem(title: "Timer", action: nil, keyEquivalent: "")
+        let seconds = NSMenu()
+        for length in [3, 5, 10] {
+            seconds.addItem(CaptureMenuItem(title: "\(length) seconds") { [weak self] in self?.startTimer(seconds: length) })
+        }
+        timer.submenu = seconds
+        menu.addItem(timer)
+        let retake = item("Retake last area") { [weak self] in self?.retake() }
+        retake.isEnabled = lastArea != nil
+        if hasLockedPins {
+            menu.addItem(.separator())
+            _ = item("Unlock pinned captures") { [weak self] in self?.unlockPins() }
+        }
+        NSApp.activate()
+        let point = menuAnchor() ?? NSEvent.mouseLocation
+        menu.popUp(positioning: nil, at: point, in: nil)
+    }
+
+    // MARK: Timer
+
+    func startTimer(seconds: Int) {
+        guard ready() else { return }
+        timerEnd = Date().addingTimeInterval(TimeInterval(seconds))
+        publishTimer(now: Date())
+    }
+
+    func cancelTimer() {
+        timerEnd = nil
+        hub.send(.remove(id: Self.timerID))
+    }
+
+    /// Called every second from the hub tick (added to `init` in Step 3).
+    private func tickTimer(_ now: Date) {
+        guard let end = timerEnd else { return }
+        if now >= end {
+            cancelTimer()
+            captureFullscreen()
+        } else {
+            publishTimer(now: now)
+        }
+    }
+
+    private func publishTimer(now: Date) {
+        guard let end = timerEnd else { return }
+        let left = max(1, Int(end.timeIntervalSince(now).rounded(.up)))
+        hub.send(.upsert(LiveActivity(id: Self.timerID, kind: .screenshot, presentation: .compact, startedAt: now,
+                                      subtitle: "Capture in \(left)", symbol: "timer", tintHex: "#FF9F0A",
+                                      priority: 96)))
     }
 
     // MARK: Private
@@ -337,4 +438,19 @@ final class CaptureFeature: ObservableObject, IslandFeature {
                                       expiresAt: now.addingTimeInterval(seconds), title: title, subtitle: subtitle,
                                       symbol: symbol, tintHex: Self.tintHex)))
     }
+}
+
+/// An `NSMenuItem` that runs a closure.
+final class CaptureMenuItem: NSMenuItem {
+    private let handler: () -> Void
+
+    init(title: String, handler: @escaping () -> Void) {
+        self.handler = handler
+        super.init(title: title, action: #selector(run), keyEquivalent: "")
+        target = self
+    }
+
+    required init(coder: NSCoder) { fatalError("not used") }
+
+    @objc private func run() { handler() }
 }

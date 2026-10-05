@@ -49,6 +49,11 @@ final class IslandWindowController {
         applyPrefs()
         model.onHiddenChange = { [weak self] in self?.tracker?.update() }
         model.onExpandedChange = { [weak self] expanded, explicit in self?.expandedChanged(expanded, explicit: explicit) }
+        model.capture.menuAnchor = { [weak self] in
+            guard let self else { return nil }
+            let island = self.model.metrics.frameInCanvas(for: self.model.shapeKind)
+            return NSPoint(x: self.panel.frame.minX + island.midX, y: self.panel.frame.maxY - island.maxY - 4)
+        }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             let isEscape = event.keyCode == 53
             let handled = MainActor.assumeIsolated { () -> Bool in

@@ -178,6 +178,11 @@ final class AppModel: ObservableObject {
     }
 
     func send(_ input: IslandInput) {
+        // A click on the capture countdown cancels it.
+        if input == .click, !machine.isExpanded, primary?.id == CaptureFeature.timerID {
+            capture.cancelTimer()
+            return
+        }
         // The "Allow Screen Recording" peek opens the Screen Recording pane instead of the panel.
         if input == .click, !machine.isExpanded, primary?.id == CaptureFeature.permissionID {
             capture.openPrivacy()
