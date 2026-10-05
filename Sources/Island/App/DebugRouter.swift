@@ -39,6 +39,17 @@ extension AppModel {
         switch query["capture"] {
         case "overlay": CaptureOverlayController.shared.showProof()
         case "close": CaptureOverlayController.shared.close()
+        case "fullscreen": capture.captureFullscreen()
+        case "rect":
+            // `x`, `y`, `w`, `h` in CoreGraphics global points: a fixed area without the overlay.
+            if let x = query["x"].flatMap(Double.init), let y = query["y"].flatMap(Double.init),
+               let w = query["w"].flatMap(Double.init), let h = query["h"].flatMap(Double.init) {
+                let rect = CGRect(x: x, y: y, width: w, height: h)
+                if let display = CaptureGeometry.display(containing: CGPoint(x: rect.midX, y: rect.midY),
+                                                         in: CaptureEngine.displays()) {
+                    capture.capture(rect: CaptureGeometry.clamp(rect, to: display), on: display)
+                }
+            }
         default: break
         }
         if let command = query["breaks"] { runBreaksDebug(command, seconds: query["seconds"].flatMap(Double.init), query: query) }

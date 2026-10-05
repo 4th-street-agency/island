@@ -97,6 +97,25 @@ final class TrayFeature: ObservableObject, IslandFeature {
         }
     }
 
+    /// A capture, written into the tray under its own name. No "Saved to the tray" peek: the capture card says it.
+    @discardableResult
+    func addCapture(_ png: Data, name: String) -> TrayItem? {
+        let id = UUID()
+        do {
+            let path = try TrayStore.writeIntoTray(png, name: name, root: store.root, id: id)
+            let item = TrayItem(id: id, kind: .image, name: name, storedPath: path, addedAt: Date())
+            insert(item, announce: false)
+            return item
+        } catch {
+            reportSaveFailure(name: name, error: error)
+            return nil
+        }
+    }
+
+    func fileURL(for item: TrayItem) -> URL? {
+        store.fileURL(for: item)
+    }
+
     func remove(_ item: TrayItem) {
         store.remove(item.id)
         items = store.items
