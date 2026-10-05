@@ -58,6 +58,18 @@ private let above = CaptureDisplay(id: 3, frame: CGRect(x: 300, y: -900, width: 
         #expect(CaptureGeometry.nudged(CGRect(x: 2500, y: 0, width: 50, height: 50), dx: 30, dy: 0, within: main)
                 == CGRect(x: 2510, y: 0, width: 50, height: 50))
     }
+
+    @Test func theFrontmostNormalWindowUnderThePointerIsPicked() {
+        let windows = [
+            CaptureWindowInfo(id: 9, frame: CGRect(x: 0, y: 0, width: 2560, height: 30), app: "Menu", layer: 24, ownerPID: 1),
+            CaptureWindowInfo(id: 8, frame: CGRect(x: 100, y: 100, width: 400, height: 300), app: "Island", layer: 0, ownerPID: 42),
+            CaptureWindowInfo(id: 7, frame: CGRect(x: 50, y: 50, width: 800, height: 600), app: "Safari", layer: 0, ownerPID: 2),
+            CaptureWindowInfo(id: 6, frame: CGRect(x: 0, y: 0, width: 2560, height: 1440), app: "Finder", layer: 0, ownerPID: 3),
+        ]
+        #expect(CaptureGeometry.window(at: CGPoint(x: 150, y: 150), in: windows, excludingPID: 42)?.id == 7)
+        #expect(CaptureGeometry.window(at: CGPoint(x: 10, y: 10), in: windows, excludingPID: 42)?.id == 6)
+        #expect(CaptureGeometry.window(at: CGPoint(x: 5000, y: 10), in: windows, excludingPID: 42) == nil)
+    }
 }
 
 @Suite struct CaptureSelectionTests {

@@ -69,3 +69,27 @@ public enum CaptureGeometry {
         return CGRect(x: x, y: y, width: rect.width, height: rect.height)
     }
 }
+
+/// A window as `CGWindowListCopyWindowInfo` reports it, front to back.
+public struct CaptureWindowInfo: Equatable, Sendable {
+    public var id: UInt32
+    public var frame: CGRect
+    public var app: String
+    public var layer: Int
+    public var ownerPID: Int32
+
+    public init(id: UInt32, frame: CGRect, app: String, layer: Int, ownerPID: Int32) {
+        self.id = id
+        self.frame = frame
+        self.app = app
+        self.layer = layer
+        self.ownerPID = ownerPID
+    }
+}
+
+extension CaptureGeometry {
+    /// The frontmost normal (layer 0) window under `point` that is not Island's own.
+    public static func window(at point: CGPoint, in windows: [CaptureWindowInfo], excludingPID: Int32) -> CaptureWindowInfo? {
+        windows.first { $0.layer == 0 && $0.ownerPID != excludingPID && $0.frame.contains(point) }
+    }
+}

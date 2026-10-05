@@ -136,8 +136,19 @@ final class CaptureFeature: ObservableObject, IslandFeature {
         }
     }
 
-    /// Replaced in Task 9; until then Space before a drag does nothing.
-    private func switchToWindowMode(displays: [CaptureDisplay]) {}
+    private func switchToWindowMode(displays: [CaptureDisplay]) {
+        stillTimer?.invalidate()
+        stillTimer = nil
+        CaptureOverlayController.shared.pickWindow(displays: displays) { [weak self] result in
+            self?.overlayFinished(result, stills: [:])
+        }
+    }
+
+    /// The capture menu's Window item.
+    func startWindow() {
+        guard ready(), !CaptureOverlayController.shared.isOpen else { return }
+        switchToWindowMode(displays: CaptureEngine.displays())
+    }
 
     // MARK: Private
 

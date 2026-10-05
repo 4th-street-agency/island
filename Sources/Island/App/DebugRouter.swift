@@ -42,6 +42,7 @@ extension AppModel {
         case "fullscreen": capture.captureFullscreen()
         case "card": capture.showNewestCard()
         case "area": capture.startArea()
+        case "window": capture.startWindow()
         case "rect":
             // `x`, `y`, `w`, `h` in CoreGraphics global points: a fixed area without the overlay.
             if let x = query["x"].flatMap(Double.init), let y = query["y"].flatMap(Double.init),

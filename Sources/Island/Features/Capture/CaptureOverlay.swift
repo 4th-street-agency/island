@@ -308,3 +308,88 @@ extension CaptureOverlayController {
         view.needsDisplay = true
     }
 }
+
+/// Window mode: the window under the pointer tinted and outlined; a click captures it, Escape cancels.
+final class WindowPickerView: NSView {
+    let display: CaptureDisplay
+    let windows: [CaptureWindowInfo]
+    var highlighted: CaptureWindowInfo?
+    var onFinish: (CaptureOverlayController.Result) -> Void = { _ in }
+
+    init(display: CaptureDisplay, windows: [CaptureWindowInfo]) {
+        self.display = display
+        self.windows = windows
+        super.init(frame: CGRect(origin: .zero, size: display.frame.size))
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeAlways, .inVisibleRect, .cursorUpdate],
+                                       owner: self))
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+    override func viewDidMoveToWindow() { window?.makeFirstResponder(self) }
+    override func cursorUpdate(with event: NSEvent) { NSCursor.pointingHand.set() }
+
+    override func mouseMoved(with event: NSEvent) {
+        let local = convert(event.locationInWindow, from: nil)
+        let point = CGPoint(x: display.frame.minX + local.x, y: display.frame.minY + local.y)
+        let next = CaptureGeometry.window(at: point, in: windows, excludingPID: ProcessInfo.processInfo.processIdentifier)
+        if next != highlighted {
+            highlighted = next
+            needsDisplay = true
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        mouseMoved(with: event)
+        if let highlighted { onFinish(.window(highlighted.id, highlighted.app)) }
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 { onFinish(.cancelled) } else { super.keyDown(with: event) }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let highlighted, let context = NSGraphicsContext.current?.cgContext else { return }
+        let rect = CaptureGeometry.localRect(highlighted.frame, on: display)
+        context.setFillColor(NSColor.systemBlue.withAlphaComponent(0.25).cgColor)
+        context.fill(rect)
+        context.setStrokeColor(NSColor.systemBlue.cgColor)
+        context.setLineWidth(2)
+        context.stroke(rect.insetBy(dx: 1, dy: 1))
+    }
+}
+
+extension CaptureOverlayController {
+    /// The on-screen windows, front to back.
+    static func onScreenWindows() -> [CaptureWindowInfo] {
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+            as? [[String: Any]] ?? []
+        return list.compactMap { info in
+            guard let id = info[kCGWindowNumber as String] as? UInt32,
+                  let bounds = info[kCGWindowBounds as String] as? [String: CGFloat],
+                  let layer = info[kCGWindowLayer as String] as? Int,
+                  let pid = info[kCGWindowOwnerPID as String] as? Int32 else { return nil }
+            let frame = CGRect(x: bounds["X"] ?? 0, y: bounds["Y"] ?? 0, width: bounds["Width"] ?? 0,
+                               height: bounds["Height"] ?? 0)
+            return CaptureWindowInfo(id: id, frame: frame, app: info[kCGWindowOwnerName as String] as? String ?? "",
+                                     layer: layer, ownerPID: pid)
+        }
+    }
+
+    func pickWindow(displays: [CaptureDisplay], completion: @escaping (Result) -> Void) {
+        let windows = Self.onScreenWindows()
+        open { screen in
+            let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID ?? 0
+            let display = displays.first { $0.id == id }
+                ?? CaptureDisplay(id: id, frame: CGDisplayBounds(id), scale: screen.backingScaleFactor)
+            let view = WindowPickerView(display: display, windows: windows)
+            view.onFinish = { [weak self] result in
+                self?.close()
+                completion(result)
+            }
+            return view
+        }
+    }
+}
