@@ -202,3 +202,52 @@ import Testing
         #expect(MarkGeometry.bounds(of: counter, textBounds: none) == CGRect(x: 34, y: 34, width: 32, height: 32))
     }
 }
+
+@Suite struct MarkDrawingTests {
+    @Test func shiftSnapsLinesTo45DegreeSteps() {
+        // The distance is kept, so the snapped point is hypot(CGFloat(100), 10) along the axis.
+        #expect(MarkGeometry.snapped45(from: .zero, to: CGPoint(x: 100, y: 10)) == CGPoint(x: hypot(CGFloat(100), 10), y: 0))
+        let diagonal = MarkGeometry.snapped45(from: .zero, to: CGPoint(x: 100, y: 90))
+        #expect(abs(diagonal.x - diagonal.y) < 0.001)
+        #expect(abs(hypot(diagonal.x, diagonal.y) - hypot(100, 90)) < 0.001)
+        #expect(MarkGeometry.snapped45(from: .zero, to: CGPoint(x: -3, y: 80)) == CGPoint(x: 0, y: hypot(CGFloat(3), 80)))
+    }
+
+    @Test func shiftMakesBoxesSquare() {
+        #expect(MarkGeometry.squared(from: CGPoint(x: 10, y: 10), to: CGPoint(x: 110, y: 50)) == CGPoint(x: 110, y: 110))
+        #expect(MarkGeometry.squared(from: CGPoint(x: 10, y: 10), to: CGPoint(x: -30, y: 0)) == CGPoint(x: -30, y: -30))
+    }
+
+    @Test func aCurvedArrowStartsBent20PercentOffTheLine() {
+        let bend = MarkGeometry.defaultBend(start: .zero, end: CGPoint(x: 100, y: 0))
+        #expect(abs(bend.x - 50) < 0.001)
+        #expect(abs(abs(bend.y) - 20) < 0.001)
+    }
+
+    @Test func pencilPointsAreThinnedThenSmoothed() {
+        let raw = [CGPoint(x: 0, y: 0), CGPoint(x: 1, y: 0), CGPoint(x: 10, y: 0), CGPoint(x: 10.5, y: 0), CGPoint(x: 10, y: 10)]
+        let thin = MarkGeometry.thinned(raw)
+        #expect(thin == [CGPoint(x: 0, y: 0), CGPoint(x: 10, y: 0), CGPoint(x: 10, y: 10)])
+        let smooth = MarkGeometry.chaikin(thin, passes: 1)
+        // Chaikin keeps the ends and cuts each corner at 1/4 and 3/4.
+        #expect(smooth.first == CGPoint(x: 0, y: 0))
+        #expect(smooth.last == CGPoint(x: 10, y: 10))
+        // Each of the 2 segments gives its 1/4 and 3/4 points, plus the two ends: 2n points for n.
+        #expect(smooth.count == 6)
+        #expect(MarkGeometry.smoothed(raw).count == 12)
+        #expect(MarkGeometry.smoothed([CGPoint(x: 3, y: 3)]) == [CGPoint(x: 3, y: 3)])
+    }
+
+    @Test func pixelateBlocksGrowWithTheBox() {
+        #expect(MarkGeometry.pixelateBlock(for: CGRect(x: 0, y: 0, width: 60, height: 40)) == 10)
+        #expect(MarkGeometry.pixelateBlock(for: CGRect(x: 0, y: 0, width: 600, height: 240)) == 20)
+    }
+
+    @Test func aCropStaysOnTheImageAndCanKeepItsRatio() {
+        let size = CGSize(width: 1000, height: 600)
+        #expect(MarkGeometry.cropRect(from: CGPoint(x: 900, y: 500), to: CGPoint(x: 1200, y: 700), imageSize: size, aspect: nil)
+                == CGRect(x: 900, y: 500, width: 100, height: 100))
+        let locked = MarkGeometry.cropRect(from: CGPoint(x: 100, y: 100), to: CGPoint(x: 500, y: 200), imageSize: size, aspect: 2)
+        #expect(locked == CGRect(x: 100, y: 100, width: 400, height: 200))
+    }
+}

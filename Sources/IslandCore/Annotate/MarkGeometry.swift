@@ -195,3 +195,81 @@ public enum MarkGeometry {
         return next
     }
 }
+
+extension MarkGeometry {
+    /// `b` moved onto the nearest 45° ray from `a`, keeping its distance (Shift on arrows and lines).
+    public static func snapped45(from a: CGPoint, to b: CGPoint) -> CGPoint {
+        let dx = b.x - a.x, dy = b.y - a.y
+        let length = hypot(dx, dy)
+        guard length > 0 else { return b }
+        let step = CGFloat.pi / 4
+        let angle = (atan2(dy, dx) / step).rounded() * step
+        let x = a.x + length * cos(angle), y = a.y + length * sin(angle)
+        // Exact zeros on the axes, so 0° and 90° are not off by a rounding error.
+        return CGPoint(x: abs(x - a.x) < 1e-9 ? a.x : x, y: abs(y - a.y) < 1e-9 ? a.y : y)
+    }
+
+    /// The far corner of a square from `a` toward `b`, its side the longer of the two (Shift on boxes).
+    public static func squared(from a: CGPoint, to b: CGPoint) -> CGPoint {
+        let side = max(abs(b.x - a.x), abs(b.y - a.y))
+        return CGPoint(x: a.x + (b.x < a.x ? -side : side), y: a.y + (b.y < a.y ? -side : side))
+    }
+
+    /// The curved arrow's control point: the midpoint, moved 20% of the length off the line, to the left of
+    /// start-to-end.
+    public static func defaultBend(start: CGPoint, end: CGPoint) -> CGPoint {
+        let dx = end.x - start.x, dy = end.y - start.y
+        return CGPoint(x: (start.x + end.x) / 2 + dy * 0.2, y: (start.y + end.y) / 2 - dx * 0.2)
+    }
+
+    /// Drops every point closer than `minimum` to the last one kept; the last point is always kept.
+    public static func thinned(_ points: [CGPoint], minimum: CGFloat = 1.5) -> [CGPoint] {
+        guard var last = points.first else { return [] }
+        var kept = [last]
+        for point in points.dropFirst() where hypot(point.x - last.x, point.y - last.y) >= minimum {
+            kept.append(point)
+            last = point
+        }
+        if let end = points.last, kept.last != end, kept.count > 1 { kept[kept.count - 1] = end }
+        return kept
+    }
+
+    /// Chaikin corner cutting: each segment becomes its 1/4 and 3/4 points, and the two ends stay (2n points for n).
+    public static func chaikin(_ points: [CGPoint], passes: Int = 2) -> [CGPoint] {
+        guard points.count > 2, passes > 0 else { return points }
+        var current = points
+        for _ in 0..<passes {
+            var next = [current[0]]
+            for (a, b) in zip(current, current.dropFirst()) {
+                next.append(CGPoint(x: 0.75 * a.x + 0.25 * b.x, y: 0.75 * a.y + 0.25 * b.y))
+                next.append(CGPoint(x: 0.25 * a.x + 0.75 * b.x, y: 0.25 * a.y + 0.75 * b.y))
+            }
+            next.append(current[current.count - 1])
+            current = next
+        }
+        return current
+    }
+
+    /// What a pencil or highlighter stroke keeps when it ends.
+    public static func smoothed(_ points: [CGPoint]) -> [CGPoint] {
+        chaikin(thinned(points), passes: 2)
+    }
+
+    public static func pixelateBlock(for rect: CGRect) -> CGFloat {
+        max(10, min(rect.width, rect.height) / 12)
+    }
+
+    /// A crop dragged from `a` to `b`: on the image, and with `aspect` (width / height) when Shift locks it.
+    public static func cropRect(from a: CGPoint, to b: CGPoint, imageSize: CGSize, aspect: CGFloat?) -> CGRect {
+        let bounds = CGRect(origin: .zero, size: imageSize)
+        var rect = MarkGeometry.rect(from: a, to: b)
+        if let aspect, aspect > 0 {
+            if rect.width / aspect >= rect.height { rect.size.height = rect.width / aspect }
+            else { rect.size.width = rect.height * aspect }
+            if b.x < a.x { rect.origin.x = a.x - rect.width }
+            if b.y < a.y { rect.origin.y = a.y - rect.height }
+        }
+        let clamped = rect.intersection(bounds)
+        return clamped.isNull ? .zero : clamped
+    }
+}
