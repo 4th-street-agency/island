@@ -229,23 +229,39 @@ private let above = CaptureDisplay(id: 3, frame: CGRect(x: 300, y: -900, width: 
         #expect(options.saveFolder == nil)
     }
 
+    let screen = CGRect(x: 0, y: 0, width: 2560, height: 1440)
+
     @Test func theLastAreaIsStoredAndResolvedAgainstTheDisplays() throws {
-        let area = CaptureArea(rect: CGRect(x: 100, y: 50, width: 300, height: 200), displayID: 7)
-        #expect(area.stored == "100.0,50.0,300.0,200.0,7")
+        let area = CaptureArea(rect: CGRect(x: 100, y: 50, width: 300, height: 200), displayID: 7, displayFrame: screen)
+        #expect(area.stored == "100.0,50.0,300.0,200.0,7,0.0,0.0,2560.0,1440.0")
         #expect(CaptureArea(stored: area.stored) == area)
         #expect(CaptureArea(stored: "") == nil)
         #expect(CaptureArea(stored: "1,2,3") == nil)
-        let display = CaptureDisplay(id: 7, frame: CGRect(x: 0, y: 0, width: 2560, height: 1440), scale: 2)
+        // Saved before the display frame was stored: never retaken.
+        #expect(CaptureArea(stored: "100.0,50.0,300.0,200.0,7") == nil)
+        let display = CaptureDisplay(id: 7, frame: screen, scale: 2)
         #expect(area.resolve(in: [display]) == display)
     }
 
     @Test func aLastAreaOnAMissingDisplayIsNotRetaken() {
-        let area = CaptureArea(rect: CGRect(x: 100, y: 50, width: 300, height: 200), displayID: 7)
-        let other = CaptureDisplay(id: 8, frame: CGRect(x: 0, y: 0, width: 2560, height: 1440), scale: 2)
+        let area = CaptureArea(rect: CGRect(x: 100, y: 50, width: 300, height: 200), displayID: 7, displayFrame: screen)
+        let other = CaptureDisplay(id: 8, frame: screen, scale: 2)
         #expect(area.resolve(in: [other]) == nil)
         // Same display, rearranged so the area is no longer on it.
         let moved = CaptureDisplay(id: 7, frame: CGRect(x: 2560, y: 0, width: 1920, height: 1080), scale: 1)
         #expect(area.resolve(in: [moved]) == nil)
+    }
+
+    /// Final review #5: a display raised 200 pt in Arrangement still contains the old rect, but the rect now lands
+    /// 200 pt lower on it. Any change to the display's frame falls back to Area mode.
+    @Test func aLastAreaOnARearrangedOrResizedDisplayIsNotRetaken() {
+        let left = CGRect(x: -1920, y: 0, width: 1920, height: 1080)
+        let area = CaptureArea(rect: CGRect(x: -1500, y: 100, width: 400, height: 300), displayID: 2, displayFrame: left)
+        let raised = CaptureDisplay(id: 2, frame: CGRect(x: -1920, y: -200, width: 1920, height: 1080), scale: 1)
+        #expect(area.resolve(in: [raised]) == nil)
+        let moreSpace = CaptureDisplay(id: 2, frame: CGRect(x: -2560, y: 0, width: 2560, height: 1440), scale: 1)
+        #expect(area.resolve(in: [moreSpace]) == nil)
+        #expect(area.resolve(in: [CaptureDisplay(id: 2, frame: left, scale: 1)]) != nil)
     }
 }
 

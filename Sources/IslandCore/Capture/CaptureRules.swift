@@ -102,29 +102,36 @@ public struct CaptureOptions: Equatable, Sendable {
     public init() {}
 }
 
-/// The last area captured, for Retake: CoreGraphics global points and the display it was on.
+/// The last area captured, for Retake: CoreGraphics global points, the display it was on and that display's frame
+/// then. Any change to the frame (rearranged, another resolution) means the area may no longer be what was chosen.
 public struct CaptureArea: Equatable, Sendable {
     public var rect: CGRect
     public var displayID: UInt32
+    public var displayFrame: CGRect
 
-    public init(rect: CGRect, displayID: UInt32) {
+    public init(rect: CGRect, displayID: UInt32, displayFrame: CGRect) {
         self.rect = rect
         self.displayID = displayID
+        self.displayFrame = displayFrame
     }
 
     public var stored: String {
-        "\(Double(rect.minX)),\(Double(rect.minY)),\(Double(rect.width)),\(Double(rect.height)),\(displayID)"
+        [rect.minX, rect.minY, rect.width, rect.height].map { "\(Double($0))" }.joined(separator: ",")
+            + ",\(displayID)," + [displayFrame.minX, displayFrame.minY, displayFrame.width, displayFrame.height]
+            .map { "\(Double($0))" }.joined(separator: ",")
     }
 
     public init?(stored: String) {
         let parts = stored.split(separator: ",").map(String.init)
-        guard parts.count == 5, let x = Double(parts[0]), let y = Double(parts[1]), let w = Double(parts[2]),
-              let h = Double(parts[3]), let id = UInt32(parts[4]), w > 0, h > 0 else { return nil }
-        self.init(rect: CGRect(x: x, y: y, width: w, height: h), displayID: id)
+        guard parts.count == 9, let id = UInt32(parts[4]) else { return nil }
+        let numbers = (parts[0..<4] + parts[5..<9]).compactMap(Double.init)
+        guard numbers.count == 8, numbers[2] > 0, numbers[3] > 0 else { return nil }
+        self.init(rect: CGRect(x: numbers[0], y: numbers[1], width: numbers[2], height: numbers[3]), displayID: id,
+                  displayFrame: CGRect(x: numbers[4], y: numbers[5], width: numbers[6], height: numbers[7]))
     }
 
-    /// The display to retake it on: the same display, with the whole area still on it; nil falls back to Area mode.
+    /// The display to retake it on: the same display with the same frame; nil falls back to Area mode.
     public func resolve(in displays: [CaptureDisplay]) -> CaptureDisplay? {
-        displays.first { $0.id == displayID && $0.frame.contains(rect) }
+        displays.first { $0.id == displayID && $0.frame == displayFrame && $0.frame.contains(rect) }
     }
 }

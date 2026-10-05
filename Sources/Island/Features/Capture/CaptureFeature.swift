@@ -145,7 +145,7 @@ final class CaptureFeature: ObservableObject, IslandFeature {
         case .cancelled:
             return
         case .area(let rect, let display):
-            lastArea = CaptureArea(rect: rect, displayID: display.id)
+            lastArea = CaptureArea(rect: rect, displayID: display.id, displayFrame: display.frame)
             if options.freezeScreen, let still = stills[display.id],
                let crop = still.cropping(to: CaptureGeometry.pixelRect(rect, on: display)) {
                 finish(CaptureEngine.Shot(image: crop, pointSize: rect.size), mode: .area)
