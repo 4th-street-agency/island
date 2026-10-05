@@ -35,6 +35,12 @@ extension AppModel {
         default: break
         }
         if let timer = query["timer"] { runTimerDebug(timer) }
+        // `capture=overlay` shows the capture overlay proof on every display; `capture=close` closes it.
+        switch query["capture"] {
+        case "overlay": CaptureOverlayController.shared.showProof()
+        case "close": CaptureOverlayController.shared.close()
+        default: break
+        }
         if let command = query["breaks"] { runBreaksDebug(command, seconds: query["seconds"].flatMap(Double.init), query: query) }
         // Demos that change the drag state return that input, so it joins the batch below.
         var inputs: [IslandInput] = query["demo"].map { runDemo($0, query: query) } ?? []
