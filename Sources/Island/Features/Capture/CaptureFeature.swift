@@ -26,10 +26,30 @@ final class CaptureFeature: ObservableObject, IslandFeature {
             self.card = nil
         }
         hub.everySecond { [weak self] now in self?.tickTimer(now) }
+        PinnedCaptures.shared.saveFolder = { [weak self] in self?.saveFolder ?? FileManager.default.homeDirectoryForCurrentUser }
         startShortcuts()
     }
 
-    func syncWithPrefs() {}
+    func syncWithPrefs() {
+        var next = CaptureOptions()
+        next.freezeScreen = Prefs.bool(.captureFreeze)
+        next.windowShadow = Prefs.bool(.captureWindowShadow)
+        next.hideDesktopIcons = Prefs.bool(.captureHideDesktopIcons)
+        next.copyAfterCapture = Prefs.bool(.captureCopy)
+        let seconds = Prefs.double(.captureCardSeconds)
+        next.cardSeconds = seconds > 0 ? seconds : nil
+        let folder = Prefs.string(.captureSaveFolder)
+        next.saveFolder = folder.isEmpty ? nil : URL(fileURLWithPath: folder, isDirectory: true)
+        options = next
+        if lastArea == nil { lastArea = CaptureArea(stored: Prefs.string(.captureLastArea)) }
+        let bindings = Dictionary(uniqueKeysWithValues: CaptureAction.allCases.compactMap { action in
+            CaptureShortcut(stored: Prefs.string(.captureShortcut(for: action))).map { (action, $0) }
+        })
+        if bindings != shortcuts {
+            shortcuts = bindings
+            applyShortcuts()
+        }
+    }
 
     // MARK: Capturing
 
@@ -71,7 +91,9 @@ final class CaptureFeature: ObservableObject, IslandFeature {
     }
 
     /// The last area captured, for Retake.
-    var lastArea: CaptureArea?
+    var lastArea: CaptureArea? {
+        didSet { if let lastArea, lastArea != oldValue { Prefs.set(lastArea.stored, .captureLastArea) } }
+    }
     private var stillTimer: Timer?
 
     /// ⌥⇧4: stills of every display (the magnifier's source, and the image itself when frozen), then the overlay.
@@ -356,9 +378,7 @@ final class CaptureFeature: ObservableObject, IslandFeature {
             NSWorkspace.shared.activateFileViewerSelecting([saved])
             return
         }
-        let folder = options.saveFolder ?? ScreenshotFiles.directory(
-            fromDefaultsValue: UserDefaults(suiteName: "com.apple.screencapture")?.string(forKey: "location"),
-            home: FileManager.default.homeDirectoryForCurrentUser)
+        let folder = saveFolder
         let url = CaptureNaming.unique(CaptureNaming.savedName(at: card.item.addedAt), in: folder) {
             FileManager.default.fileExists(atPath: $0.path)
         }
@@ -369,6 +389,12 @@ final class CaptureFeature: ObservableObject, IslandFeature {
         } catch {
             peek(id: "capture.failed", title: "Could not save", symbol: "exclamationmark.triangle.fill", seconds: 3)
         }
+    }
+
+    var saveFolder: URL {
+        options.saveFolder ?? ScreenshotFiles.directory(
+            fromDefaultsValue: UserDefaults(suiteName: "com.apple.screencapture")?.string(forKey: "location"),
+            home: FileManager.default.homeDirectoryForCurrentUser)
     }
 
     /// Preview, until piece 2's editor replaces it.

@@ -2,14 +2,14 @@ import Foundation
 import Testing
 @testable import IslandCore
 
-/// The Settings window's sidebar (2026-10-01): eleven pages in a fixed order, and every preference owned by one.
+/// The Settings window's sidebar (2026-10-01): twelve pages in a fixed order, and every preference owned by one.
 @Suite struct SettingsPageTests {
     @Test func pagesRunInTheSidebarOrder() {
         #expect(SettingsPage.allCases == [.general, .island, .nowPlaying, .calendar, .agents, .breaks, .timer, .tray,
-                                          .hud, .power, .about])
+                                          .capture, .hud, .power, .about])
         #expect(SettingsPage.allCases.map(\.title) == [
             "General", "Island", "Now Playing", "Calendar", "Agents", "Breaks", "Timer and keep awake",
-            "Tray and clipboard", "Volume and brightness", "Power and AirPods", "About",
+            "Tray and clipboard", "Capture", "Volume and brightness", "Power and AirPods", "About",
         ])
     }
 
@@ -21,6 +21,12 @@ import Testing
             #expect(page.summary.filter { $0 == "." }.count == 1, "\(page) summary is one sentence")
         }
         #expect(SettingsPage.breaks.symbol == IslandSymbols.screenBreak)
+    }
+
+    @Test func eachCaptureActionHasItsShortcutKey() {
+        #expect(CaptureAction.allCases.map(PrefKey.captureShortcut(for:)) == [
+            .captureShortcutFullscreen, .captureShortcutArea, .captureShortcutMenu, .captureShortcutRetake,
+        ])
     }
 
     @Test func noTextUsesDashes() {
@@ -58,6 +64,9 @@ import Testing
             .timer: [.timerDefaultMinutes],
             .tray: [.screenshotsToTray, .downloadsEnabled, .dropWhileDragging, .clipboardEnabled,
                     .clipboardRetentionDays, .clipboardIgnoredApps],
+            .capture: [.captureShortcutFullscreen, .captureShortcutArea, .captureShortcutMenu, .captureShortcutRetake,
+                       .captureFreeze, .captureWindowShadow, .captureHideDesktopIcons, .captureCopy, .captureCardSeconds,
+                       .captureSaveFolder],
             .hud: [.hudEnabled, .hudHideSystem],
             .power: [.powerAlerts, .lowBatteryThreshold, .accessoriesEnabled, .airPodsMaxColor],
             .about: [],
@@ -74,7 +83,7 @@ import Testing
             .breaksIdleStop, .breaksTypingQuiet, .breaksTypingMaxWait, .breaksSmartPauseCooldown,
             .breaksStateDay, .breaksStateSnoozes, .breaksStateSkipped, .breaksStatePausedUntil, .breaksStateFocus,
             .breaksStateNumber, .breaksStateLastTaken, .breaksStateMisses, .breaksStateSavedAt,
-            .onboardingCompleted, .heldPermissions,
+            .onboardingCompleted, .heldPermissions, .captureLastArea,
         ])
         #expect(SettingsPage.placement(of: .breaksStateFocus) == .stored(.breaks))
         #expect(SettingsPage.placement(of: .onboardingCompleted) == .stored(.general))

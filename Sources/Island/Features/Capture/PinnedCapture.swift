@@ -6,6 +6,8 @@ import IslandCore
 final class PinnedCaptures {
     static let shared = PinnedCaptures()
     private var windows: [PinnedCaptureWindow] = []
+    /// Set by `CaptureFeature`: the Capture page's save folder.
+    var saveFolder: () -> URL = { FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop") }
 
     var hasLocked: Bool { windows.contains { $0.isLocked } }
 
@@ -17,6 +19,7 @@ final class PinnedCaptures {
         let origin = CGPoint(x: screen.visibleFrame.midX - size.width / 2, y: screen.visibleFrame.midY - size.height / 2)
         let window = PinnedCaptureWindow(image: image, frame: CGRect(origin: origin, size: size), fullSize: pointSize)
         window.onClose = { [weak self, weak window] in self?.windows.removeAll { $0 === window } }
+        window.saveFolder = saveFolder
         windows.append(window)
         window.makeKeyAndOrderFront(nil)
     }
@@ -30,6 +33,7 @@ final class PinnedCaptureWindow: NSPanel {
     let fullSize: CGSize
     private(set) var isLocked = false
     var onClose: () -> Void = {}
+    var saveFolder: () -> URL = { FileManager.default.homeDirectoryForCurrentUser }
     private let imageView: NSImageView
     private let closeButton: NSButton
 
@@ -142,10 +146,7 @@ final class PinnedCaptureWindow: NSPanel {
     @objc private func saveImage() {
         guard let png = imageView.image?.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:))?
             .representation(using: .png, properties: [:]) else { return }
-        let folder = ScreenshotFiles.directory(
-            fromDefaultsValue: UserDefaults(suiteName: "com.apple.screencapture")?.string(forKey: "location"),
-            home: FileManager.default.homeDirectoryForCurrentUser)
-        let url = CaptureNaming.unique(CaptureNaming.savedName(at: Date()), in: folder) {
+        let url = CaptureNaming.unique(CaptureNaming.savedName(at: Date()), in: saveFolder()) {
             FileManager.default.fileExists(atPath: $0.path)
         }
         try? png.write(to: url)

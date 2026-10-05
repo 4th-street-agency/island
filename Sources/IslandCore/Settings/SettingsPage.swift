@@ -3,7 +3,7 @@ import Foundation
 /// The Settings window's sidebar pages, in order (redesign 2026-10-01, spec 4.6). Each control sits on the page of
 /// the feature it changes, and every preference belongs to exactly one page (`placement(of:)`).
 public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
-    case general, island, nowPlaying, calendar, agents, breaks, timer, tray, hud, power, about
+    case general, island, nowPlaying, calendar, agents, breaks, timer, tray, capture, hud, power, about
 
     public var id: String { rawValue }
 
@@ -17,6 +17,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         case .breaks: return "Breaks"
         case .timer: return "Timer and keep awake"
         case .tray: return "Tray and clipboard"
+        case .capture: return "Capture"
         case .hud: return "Volume and brightness"
         case .power: return "Power and AirPods"
         case .about: return "About"
@@ -34,6 +35,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         case .breaks: return IslandSymbols.screenBreak
         case .timer: return "timer"
         case .tray: return "tray.full.fill"
+        case .capture: return "camera.viewfinder"
         case .hud: return "speaker.wave.2.fill"
         case .power: return "battery.100percent.bolt"
         case .about: return "info.circle.fill"
@@ -50,6 +52,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         case .breaks: return "#30B0C7"
         case .timer: return "#FF9500"
         case .tray: return "#007AFF"
+        case .capture: return "#32ADE6"
         case .hud: return "#5856D6"
         case .power: return "#34C759"
         case .about: return "#636366"
@@ -67,6 +70,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         case .breaks: return "Short breaks from the screen after focused time, and a longer one now and then."
         case .timer: return "A countdown from 1 to 60 minutes, and a way to keep this Mac awake."
         case .tray: return "Files dropped on the island, new screenshots, downloads and what you copy."
+        case .capture: return "Screenshots of an area, a window or the screen, kept in the tray and on the clipboard."
         case .hud: return "Volume and brightness levels in the island, in place of the macOS overlay."
         case .power: return "Charging, low battery and headphones as they connect, with battery levels."
         case .about: return "A Dynamic Island for the Mac menu bar, made by 4th Street."
@@ -130,6 +134,12 @@ extension SettingsPage {
         case .screenshotsToTray, .downloadsEnabled, .dropWhileDragging, .clipboardEnabled, .clipboardRetentionDays,
              .clipboardIgnoredApps:
             return .control(.tray)
+        case .captureShortcutFullscreen, .captureShortcutArea, .captureShortcutMenu, .captureShortcutRetake,
+             .captureFreeze, .captureWindowShadow, .captureHideDesktopIcons, .captureCopy, .captureCardSeconds,
+             .captureSaveFolder:
+            return .control(.capture)
+        case .captureLastArea:
+            return .stored(.capture)
         case .hudEnabled, .hudHideSystem:
             return .control(.hud)
         case .powerAlerts, .lowBatteryThreshold, .accessoriesEnabled, .airPodsMaxColor:

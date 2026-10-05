@@ -65,6 +65,7 @@ struct SettingsDetail: View {
         case .breaks: BreaksSettings(model: model)
         case .timer: TimerSettings(model: model)
         case .tray: TraySettings(model: model)
+        case .capture: CaptureSettings(model: model)
         case .hud: HUDSettings(model: model)
         case .power: PowerSettings(model: model)
         case .about: AboutSettings()
