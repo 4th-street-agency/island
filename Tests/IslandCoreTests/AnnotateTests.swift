@@ -251,3 +251,85 @@ import Testing
         #expect(locked == CGRect(x: 100, y: 100, width: 400, height: 200))
     }
 }
+
+@Suite struct MarkKeyTests {
+    func state(text: Bool = false, crop: Bool = false, selection: Bool = false, tool: MarkTool = .arrow) -> MarkKeyState {
+        MarkKeyState(editingText: text, cropping: crop, hasSelection: selection, tool: tool)
+    }
+
+    @Test func whileTypingEveryKeyGoesToTheText() {
+        for character in "artvx" {
+            #expect(MarkKeys.action(for: .character(character), state: state(text: true)) == .typeIntoText)
+        }
+        #expect(MarkKeys.action(for: .delete, state: state(text: true, selection: true)) == .typeIntoText)
+        #expect(MarkKeys.action(for: .escape, state: state(text: true)) == .endTextEditing)
+        #expect(MarkKeys.action(for: .returnKey, state: state(text: true)) == .endTextEditing)
+    }
+
+    @Test func whileCroppingReturnAppliesAndEscapeCancels() {
+        #expect(MarkKeys.action(for: .returnKey, state: state(crop: true, tool: .crop)) == .applyCrop)
+        #expect(MarkKeys.action(for: .escape, state: state(crop: true, tool: .crop)) == .cancelCrop)
+    }
+
+    @Test func escapeStepsBackOneLevelAtATime() {
+        #expect(MarkKeys.action(for: .escape, state: state(selection: true)) == .clearSelection)
+        #expect(MarkKeys.action(for: .escape, state: state(tool: .arrow)) == .pointerTool)
+        #expect(MarkKeys.action(for: .escape, state: state(tool: .pointer)) == .close)
+    }
+
+    @Test func otherwiseLettersChooseToolsAndReturnIsDone() {
+        #expect(MarkKeys.action(for: .character("r"), state: state()) == .chooseTool(.rectangle))
+        #expect(MarkKeys.action(for: .character("V"), state: state()) == .chooseTool(.pointer))
+        #expect(MarkKeys.action(for: .character("z"), state: state()) == MarkKeyAction.none)
+        #expect(MarkKeys.action(for: .returnKey, state: state()) == .done)
+        #expect(MarkKeys.action(for: .delete, state: state(selection: true)) == .deleteSelection)
+        #expect(MarkKeys.action(for: .delete, state: state()) == MarkKeyAction.none)
+        #expect(MarkKeys.action(for: .arrow(dx: 1, dy: 0, shift: true), state: state(selection: true)) == .nudge(dx: 10, dy: 0))
+        #expect(MarkKeys.action(for: .arrow(dx: 0, dy: -1, shift: false), state: state()) == MarkKeyAction.none)
+    }
+}
+
+@Suite struct MarkHistoryTests {
+    @Test func undoAndRedoWalkTheSteps() {
+        var history = MarkHistory(0)
+        #expect(!history.canUndo)
+        history.commit(1)
+        history.commit(2)
+        let undone = history.undo()
+        #expect(undone)
+        #expect(history.current == 1)
+        let redone = history.redo()
+        #expect(redone)
+        #expect(history.current == 2)
+        let nothingToRedo = history.redo()
+        #expect(!nothingToRedo)
+        // Committing the same state is no step.
+        history.commit(2)
+        history.undo()
+        #expect(history.current == 1)
+        history.commit(5)
+        #expect(!history.canRedo)
+    }
+
+    @Test func itKeepsTwoHundredSteps() {
+        var history = MarkHistory(0)
+        for value in 1...250 { history.commit(value) }
+        var steps = 0
+        while history.undo() { steps += 1 }
+        #expect(steps == 200)
+        #expect(history.current == 50)
+    }
+
+    @Test func undoingACounterDeletionRestoresTheNumbers() {
+        var document = MarkDocument(imageSize: CGSize(width: 100, height: 100))
+        let marks = (1...3).map { Mark(shape: .counter(center: CGPoint(x: CGFloat($0), y: 0), number: 0), color: .red, width: .medium) }
+        for mark in marks { document.add(mark) }
+        var history = MarkHistory(document)
+        document.remove(id: marks[0].id)
+        history.commit(document)
+        #expect(history.current.marks.map(\.counterNumber) == [1, 2])
+        history.undo()
+        #expect(history.current.marks.map(\.counterNumber) == [1, 2, 3])
+        #expect(history.current.marks.map(\.id) == marks.map(\.id))
+    }
+}
