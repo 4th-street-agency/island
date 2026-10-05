@@ -28,8 +28,8 @@ final class IslandWindowController {
                 model?.childHover(hover == .child)
             },
             onClickOutside: { [weak model] in
-                guard let model, model.machine.isExpanded else { return }
-                model.send(.escape)
+                guard let model else { return }
+                if model.machine.isExpanded { model.send(.escape) } else { model.capture.dismissCard() }
             })
         scroll = ScrollGestureMonitor(
             panel: panel,

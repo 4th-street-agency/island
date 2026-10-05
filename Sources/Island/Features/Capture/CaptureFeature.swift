@@ -21,6 +21,10 @@ final class CaptureFeature: ObservableObject, IslandFeature {
     init(hub: ActivityHub, tray: TrayFeature) {
         self.hub = hub
         self.tray = tray
+        hub.everySecond { [weak self] now in
+            guard let self, self.card != nil, self.policy.shouldClose(at: now) else { return }
+            self.card = nil
+        }
     }
 
     func syncWithPrefs() {}
@@ -104,11 +108,124 @@ final class CaptureFeature: ObservableObject, IslandFeature {
         show(item: item, shot: shot, mode: mode, copied: copied)
     }
 
-    /// Task 6 stand-in for the card (Task 7 replaces this method): a peek with the size.
+    struct Card: Equatable {
+        let item: TrayItem
+        let title: String
+        let pointSize: CGSize
+        var copied: Bool
+        var savedURL: URL?
+        let thumbnail: NSImage?
+
+        var detail: String { CaptureText.detail(size: pointSize, copied: copied, saved: savedURL != nil) }
+    }
+
+    @Published private(set) var card: Card?
+    private var policy = CaptureCardPolicy(autoClose: 6)
+    /// Whether the pointer is over the island, from `AppModel.pointerInside`.
+    private var pointerOverIsland = false
+
     private func show(item: TrayItem, shot: CaptureEngine.Shot, mode: CaptureMode, copied: Bool) {
-        peek(id: Self.cardID, title: mode.title,
-             subtitle: CaptureText.detail(size: shot.pointSize, copied: copied, saved: false),
-             symbol: "camera.viewfinder", seconds: 3)
+        let thumbnail = tray.fileURL(for: item).flatMap(NSImage.init(contentsOf:))
+        card = Card(item: item, title: mode.title, pointSize: shot.pointSize, copied: copied, savedURL: nil,
+                    thumbnail: thumbnail)
+        policy = CaptureCardPolicy(autoClose: options.cardSeconds)
+        policy.opened(at: Date(), hovered: pointerOverIsland)
+        publishCard()
+    }
+
+    /// Debug (`capture=card`): the card for the newest capture in the tray.
+    func showNewestCard() {
+        guard let item = tray.items.first(where: { $0.name.hasPrefix("Island Capture") }),
+              let url = tray.fileURL(for: item), let image = NSImage(contentsOf: url) else { return }
+        card = Card(item: item, title: CaptureMode.area.title, pointSize: image.size, copied: false, savedURL: nil,
+                    thumbnail: image)
+        policy = CaptureCardPolicy(autoClose: options.cardSeconds)
+        policy.opened(at: Date(), hovered: pointerOverIsland)
+        publishCard()
+    }
+
+    func cardHover(_ inside: Bool) {
+        pointerOverIsland = inside
+        guard card != nil else { return }
+        policy.hover(inside, at: Date())
+        publishCard()
+    }
+
+    func dismissCard() {
+        guard card != nil else { return }
+        card = nil
+        hub.send(.remove(id: Self.cardID))
+    }
+
+    func copy() {
+        guard var card, let url = tray.fileURL(for: card.item), let png = try? Data(contentsOf: url) else { return }
+        Self.copyToPasteboard(png)
+        card.copied = true
+        self.card = card
+    }
+
+    /// Writes the PNG to the save folder; once saved, shows it in Finder instead.
+    func save() {
+        guard var card, let source = tray.fileURL(for: card.item) else { return }
+        if let saved = card.savedURL {
+            NSWorkspace.shared.activateFileViewerSelecting([saved])
+            return
+        }
+        let folder = options.saveFolder ?? ScreenshotFiles.directory(
+            fromDefaultsValue: UserDefaults(suiteName: "com.apple.screencapture")?.string(forKey: "location"),
+            home: FileManager.default.homeDirectoryForCurrentUser)
+        let url = CaptureNaming.unique(CaptureNaming.savedName(at: card.item.addedAt), in: folder) {
+            FileManager.default.fileExists(atPath: $0.path)
+        }
+        do {
+            try FileManager.default.copyItem(at: source, to: url)
+            card.savedURL = url
+            self.card = card
+        } catch {
+            peek(id: "capture.failed", title: "Could not save", symbol: "exclamationmark.triangle.fill", seconds: 3)
+        }
+    }
+
+    /// Preview, until piece 2's editor replaces it.
+    func open() {
+        guard let card, let url = tray.fileURL(for: card.item) else { return }
+        if let preview = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Preview") {
+            NSWorkspace.shared.open([url], withApplicationAt: preview, configuration: NSWorkspace.OpenConfiguration())
+        } else {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    /// Removes it from the tray; a saved copy and the clipboard history entry stay.
+    func delete() {
+        guard let card else { return }
+        tray.remove(card.item)
+        dismissCard()
+    }
+
+    private var dragEndMonitor: Any?
+
+    /// The thumbnail's drag. A drag that ends in another app closes the card: a global monitor only sees the mouse
+    /// going up outside Island's windows, which is exactly a drop somewhere else.
+    func dragProvider() -> NSItemProvider {
+        guard let card else { return NSItemProvider() }
+        if let dragEndMonitor { NSEvent.removeMonitor(dragEndMonitor) }
+        dragEndMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if let monitor = self.dragEndMonitor { NSEvent.removeMonitor(monitor) }
+                self.dragEndMonitor = nil
+                self.dismissCard()
+            }
+        }
+        return tray.dragProvider(for: card.item)
+    }
+
+    private func publishCard() {
+        guard let card else { return }
+        hub.send(.upsert(LiveActivity(id: Self.cardID, kind: .screenshot, presentation: .card,
+                                      startedAt: card.item.addedAt, expiresAt: policy.closesAt, title: card.title,
+                                      symbol: "camera.viewfinder", tintHex: Self.tintHex, priority: 96)))
     }
 
     /// PNG and TIFF only, never a file URL, so clipboard history keeps it as an image (Review Focus 4). Written as an

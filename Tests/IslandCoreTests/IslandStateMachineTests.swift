@@ -164,3 +164,26 @@ import Testing
         #expect(swipe.selectedTab == .calendar)
     }
 }
+
+/// Capture card (2026-10-05): its buttons take its clicks, and hovering it never swaps it for the panel.
+@Suite struct CaptureCardStateTests {
+    let captureCard = LiveActivity(id: "capture.card", kind: .screenshot, presentation: .card, startedAt: Date())
+
+    @Test func aCardPresentationIsTheCaptureCardShape() {
+        #expect(captureCard.shapeKind == .captureCard)
+        #expect(!captureCard.isOngoing)
+    }
+
+    @Test func hoveringACaptureCardNeverOpensThePanel() {
+        var machine = IslandStateMachine(expandOnHover: true)
+        machine.handle(.pointerEntered, primary: captureCard)
+        #expect(!machine.isExpanded)
+        #expect(machine.shapeKind(primary: captureCard) == .captureCard)
+    }
+
+    @Test func clickingACaptureCardDoesNothing() {
+        var machine = IslandStateMachine()
+        machine.handle(.click, primary: captureCard)
+        #expect(!machine.isExpanded)
+    }
+}

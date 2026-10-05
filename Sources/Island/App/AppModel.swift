@@ -324,6 +324,7 @@ final class AppModel: ObservableObject {
     // MARK: Pointer and press
 
     func pointerInside(_ inside: Bool) {
+        capture.cardHover(inside)
         hoverWork?.cancel()
         exitWork?.cancel()
         let delay = inside ? Prefs.double(.hoverDelay) : (machine.isExpanded ? 0.35 : 0)
@@ -369,7 +370,7 @@ final class AppModel: ObservableObject {
 
     private func updateScale() {
         let target: CGFloat
-        if machine.isExpanded { target = 1 }
+        if machine.isExpanded || shapeKind == .captureCard { target = 1 }
         else if isPressed { target = CGFloat(IslandMotion.pressScale) }
         // Beside a child the hover stops short of the circle (IslandMetrics.hoverScale).
         else if machine.isHovering { target = CGFloat(metrics.hoverScale(for: shapeKind, besideChild: child != nil)) }
