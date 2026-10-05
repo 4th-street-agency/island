@@ -24,6 +24,12 @@ final class ThumbnailCache: ObservableObject {
         }
         return nil
     }
+
+    /// The file changed (an edit was saved): the next request makes a new thumbnail.
+    func invalidate(_ id: UUID) {
+        images[id] = nil
+        pending.remove(id)
+    }
 }
 
 /// Two halves: an AirDrop drop target on the left, the tray itself on the right. Dragging a card onto the
@@ -132,6 +138,7 @@ struct TrayCard: View {
         .onDrag { tray.dragProvider(for: item) }
         .contextMenu {
             Button("Open") { tray.open(item) }
+            if item.kind == .image, let edit = tray.onEdit { Button("Edit") { edit(item) } }
             if item.kind == .file || item.kind == .image { Button("Reveal in Finder") { tray.reveal(item) } }
             Button("AirDrop") { tray.airDrop(item) }
             Button("Copy") { tray.copy(item) }

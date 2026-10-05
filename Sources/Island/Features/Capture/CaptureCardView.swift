@@ -12,7 +12,7 @@ struct CaptureCardView: View {
             CaptureCardBody(title: card.title, detail: card.detail, thumbnail: card.thumbnail,
                             saved: card.savedURL != nil,
                             actions: CaptureCardActions(copy: capture.copy, save: capture.save, pin: capture.pin,
-                                                        open: capture.open, delete: capture.delete),
+                                                        open: capture.edit, delete: capture.delete),
                             drag: capture.dragProvider)
                 .overlay(alignment: .topTrailing) {
                     if hovering {
@@ -60,7 +60,7 @@ struct CaptureCardBody: View {
                     CardButton(symbol: saved ? "folder" : "square.and.arrow.down", help: saved ? "Show in Finder" : "Save",
                                action: actions.save)
                     if let pin = actions.pin { CardButton(symbol: "pin", help: "Pin", action: pin) }
-                    CardButton(symbol: "arrow.up.forward.app", help: "Open in Preview", action: actions.open)
+                    CardButton(symbol: "pencil.tip.crop.circle", help: "Edit", action: actions.open)
                     CardButton(symbol: "trash", help: "Delete", action: actions.delete)
                 }
             }
