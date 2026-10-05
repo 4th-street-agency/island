@@ -295,6 +295,12 @@ final class AppModel: ObservableObject {
             } completion: { [weak self] in
                 MainActor.assumeIsolated { self?.childSlots.removeAll { $0.token == token && $0.leavingInto != nil } }
             }
+            // The completion can be missed (nothing to animate, or no frame drawn meanwhile), which left the merged
+            // circle behind the island at the width of the shape it merged into (Isaac 2026-10-05: the island looked
+            // too wide for its content). The merge settles in about 0.5 s; drop it by then whatever happens.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+                MainActor.assumeIsolated { self?.childSlots.removeAll { $0.token == token && $0.leavingInto != nil } }
+            }
         }
         guard let new else { return }
         let spring = IslandMotion.childSpring(from: old?.id, to: new.id)
