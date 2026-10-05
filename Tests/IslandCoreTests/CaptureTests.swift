@@ -143,3 +143,121 @@ private let above = CaptureDisplay(id: 3, frame: CGRect(x: 300, y: -900, width: 
         #expect(selection.release() == .capture(CGRect(x: 100, y: 100, width: 3, height: 10)))
     }
 }
+
+@Suite struct CaptureRulesTests {
+    let utc: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        return calendar
+    }()
+    /// 2026-10-05 14:03:22 UTC.
+    let date = Date(timeIntervalSince1970: 1_791_209_002)
+
+    @Test func filesAreNamedByTheMoment() {
+        #expect(CaptureNaming.savedName(at: date, calendar: utc) == "Island Screenshot 2026-10-05 at 14.03.22.png")
+        #expect(CaptureNaming.trayName(at: date, calendar: utc) == "Island Capture 2026-10-05 at 14.03.22.png")
+    }
+
+    @Test func islandsOwnFilesAreNeverTakenForMacOSScreenshots() {
+        #expect(!ScreenshotFiles.isScreenshot(filename: CaptureNaming.savedName(at: date, calendar: utc)))
+        #expect(!ScreenshotFiles.isScreenshot(filename: CaptureNaming.trayName(at: date, calendar: utc)))
+    }
+
+    @Test func aSecondSaveInTheSameSecondGetsANumber() {
+        let folder = URL(fileURLWithPath: "/tmp/shots", isDirectory: true)
+        let name = "Island Screenshot 2026-10-05 at 14.03.22.png"
+        let taken: Set<String> = [name, "Island Screenshot 2026-10-05 at 14.03.22 2.png"]
+        let url = CaptureNaming.unique(name, in: folder) { taken.contains($0.lastPathComponent) }
+        #expect(url.lastPathComponent == "Island Screenshot 2026-10-05 at 14.03.22 3.png")
+        #expect(CaptureNaming.unique(name, in: folder) { _ in false }.lastPathComponent == name)
+    }
+
+    @Test func titlesAndDetails() {
+        #expect(CaptureMode.area.title == "Area")
+        #expect(CaptureMode.window(app: "Safari").title == "Window: Safari")
+        #expect(CaptureMode.fullscreen.title == "Fullscreen")
+        #expect(CaptureText.detail(size: CGSize(width: 1440, height: 900), copied: true, saved: false) == "1440 × 900 · Copied")
+        #expect(CaptureText.detail(size: CGSize(width: 1440, height: 900), copied: true, saved: true) == "1440 × 900 · Saved")
+        #expect(CaptureText.detail(size: CGSize(width: 1440.6, height: 899.5), copied: false, saved: false) == "1441 × 900")
+    }
+
+    @Test func theCardClosesOnItsOwnUnlessHovered() {
+        var policy = CaptureCardPolicy(autoClose: 6)
+        policy.opened(at: date)
+        #expect(policy.closesAt == date + 6)
+        #expect(!policy.shouldClose(at: date + 5.9))
+        #expect(policy.shouldClose(at: date + 6))
+        policy.hover(true, at: date + 3)
+        #expect(policy.closesAt == nil)
+        #expect(!policy.shouldClose(at: date + 60))
+        policy.hover(false, at: date + 61)
+        #expect(policy.closesAt == date + 63)
+    }
+
+    @Test func untilClosedNeverClosesOnItsOwn() {
+        var policy = CaptureCardPolicy(autoClose: nil)
+        policy.opened(at: date)
+        #expect(policy.closesAt == nil)
+        policy.hover(true, at: date)
+        policy.hover(false, at: date + 1)
+        #expect(policy.closesAt == nil)
+    }
+
+    @Test func aNewCaptureUnderThePointerStaysOpen() {
+        var policy = CaptureCardPolicy(autoClose: 6)
+        policy.opened(at: date, hovered: true)
+        #expect(policy.isHovered)
+        #expect(policy.closesAt == nil)
+    }
+
+    @Test func optionsDefaultToTheSpec() {
+        let options = CaptureOptions()
+        #expect(!options.freezeScreen && options.windowShadow && !options.hideDesktopIcons && options.copyAfterCapture)
+        #expect(options.cardSeconds == 6)
+        #expect(options.saveFolder == nil)
+    }
+
+    @Test func theLastAreaIsStoredAndResolvedAgainstTheDisplays() throws {
+        let area = CaptureArea(rect: CGRect(x: 100, y: 50, width: 300, height: 200), displayID: 7)
+        #expect(area.stored == "100.0,50.0,300.0,200.0,7")
+        #expect(CaptureArea(stored: area.stored) == area)
+        #expect(CaptureArea(stored: "") == nil)
+        #expect(CaptureArea(stored: "1,2,3") == nil)
+        let display = CaptureDisplay(id: 7, frame: CGRect(x: 0, y: 0, width: 2560, height: 1440), scale: 2)
+        #expect(area.resolve(in: [display]) == display)
+    }
+
+    @Test func aLastAreaOnAMissingDisplayIsNotRetaken() {
+        let area = CaptureArea(rect: CGRect(x: 100, y: 50, width: 300, height: 200), displayID: 7)
+        let other = CaptureDisplay(id: 8, frame: CGRect(x: 0, y: 0, width: 2560, height: 1440), scale: 2)
+        #expect(area.resolve(in: [other]) == nil)
+        // Same display, rearranged so the area is no longer on it.
+        let moved = CaptureDisplay(id: 7, frame: CGRect(x: 2560, y: 0, width: 1920, height: 1080), scale: 1)
+        #expect(area.resolve(in: [moved]) == nil)
+    }
+}
+
+@Suite struct CaptureShortcutTests {
+    @Test func theDefaultsAreOptionShiftThreeToSix() {
+        let optionShift = CaptureShortcut.option | CaptureShortcut.shift
+        #expect(CaptureShortcut.defaultFor(.fullscreen) == CaptureShortcut(keyCode: 0x14, modifiers: optionShift))
+        #expect(CaptureShortcut.defaultFor(.area) == CaptureShortcut(keyCode: 0x15, modifiers: optionShift))
+        #expect(CaptureShortcut.defaultFor(.menu) == CaptureShortcut(keyCode: 0x17, modifiers: optionShift))
+        #expect(CaptureShortcut.defaultFor(.retake) == CaptureShortcut(keyCode: 0x16, modifiers: optionShift))
+        #expect(CaptureAction.allCases.map { CaptureShortcut.defaultFor($0).display } == ["⌥⇧3", "⌥⇧4", "⌥⇧5", "⌥⇧6"])
+    }
+
+    @Test func modifiersReadInTheMacOSOrder() {
+        let all = CaptureShortcut.modifiers(command: true, shift: true, option: true, control: true)
+        #expect(CaptureShortcut(keyCode: 0x00, modifiers: all).display == "⌃⌥⇧⌘A")
+        #expect(CaptureShortcut(keyCode: 0x08, modifiers: CaptureShortcut.command).display == "⌘C")
+    }
+
+    @Test func shortcutsAreStoredAsText() {
+        let shortcut = CaptureShortcut.defaultFor(.area)
+        #expect(shortcut.stored == "21:2560")
+        #expect(CaptureShortcut(stored: "21:2560") == shortcut)
+        #expect(CaptureShortcut(stored: "") == nil)
+        #expect(CaptureShortcut(stored: "garbage") == nil)
+    }
+}
