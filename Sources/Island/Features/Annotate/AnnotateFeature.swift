@@ -65,6 +65,11 @@ final class AnnotateFeature {
         NSApp.activate()
     }
 
+    /// Debug (`annotate=done`): Done on every open editor, as if Return were pressed.
+    func doneAll() {
+        for controller in windows.values { controller.model.onDone() }
+    }
+
     func closeAll() {
         for controller in windows.values {
             controller.window?.delegate = nil
@@ -83,11 +88,54 @@ final class AnnotateFeature {
         }
     }
 
-    /// Task 9 writes the tray file; until then Done keeps the window open.
-    func save(_ model: AnnotateModel) -> Bool { false }
+    /// Done: renders, writes over the tray copy, copies when set, refreshes the card and the tray thumbnail. False
+    /// keeps the window open (writing failed, or the item was removed and not saved again).
+    func save(_ model: AnnotateModel) -> Bool {
+        guard let png = rendered(model) else { return failed("Could not save the capture") }
+        let item = model.item
+        guard tray.items.contains(where: { $0.id == item.id }), let url = tray.fileURL(for: item) else {
+            let alert = NSAlert()
+            alert.messageText = "This capture was removed from the tray"
+            alert.addButton(withTitle: "Save as New")
+            alert.addButton(withTitle: "Cancel")
+            guard alert.runModal() == .alertFirstButtonReturn,
+                  tray.addCapture(png, name: item.name) != nil else { return false }
+            finishSave(png, item: item)
+            return true
+        }
+        do {
+            try png.write(to: url, options: .atomic)
+        } catch {
+            return failed("Could not save the capture")
+        }
+        finishSave(png, item: item)
+        return true
+    }
 
-    /// Task 9 copies; until then Copy does nothing.
-    func copy(_ model: AnnotateModel) {}
+    private func finishSave(_ png: Data, item: TrayItem) {
+        if Prefs.bool(.captureCopy) { CaptureFeature.copyToPasteboard(png) }
+        tray.thumbnails.invalidate(item.id)
+        tray.objectWillChange.send()
+        capture.refreshCard(for: item)
+    }
+
+    func copy(_ model: AnnotateModel) {
+        if let png = rendered(model) { CaptureFeature.copyToPasteboard(png) }
+    }
+
+    private func rendered(_ model: AnnotateModel) -> Data? {
+        guard let image = MarkRenderer.render(model.document, image: model.image, imageScale: model.imageScale) else {
+            return nil
+        }
+        return MarkRenderer.png(image, pointSize: model.document.renderedSize)
+    }
+
+    private func failed(_ message: String) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.runModal()
+        return false
+    }
 
     func renderSample() {
         guard let (_, image, scale, size) = newestCapture(),

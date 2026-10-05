@@ -405,6 +405,24 @@ final class CaptureFeature: ObservableObject, IslandFeature {
             home: FileManager.default.homeDirectoryForCurrentUser)
     }
 
+    /// Set by `AppModel`: opens the editor (piece 2).
+    var onEdit: ((TrayItem) -> Void)?
+
+    func edit() {
+        guard let card else { return }
+        onEdit?(card.item)
+        dismissCard()
+    }
+
+    /// An edit of `item` was saved: the card, if it shows it, takes the new image and size.
+    func refreshCard(for item: TrayItem) {
+        guard var card, card.item.id == item.id, let url = tray.fileURL(for: item),
+              let image = NSImage(contentsOf: url) else { return }
+        card = Card(item: card.item, title: card.title, pointSize: image.size, copied: card.copied,
+                    savedURL: nil, thumbnail: image)
+        self.card = card
+    }
+
     /// Preview, until piece 2's editor replaces it.
     func open() {
         guard let card, let url = tray.fileURL(for: card.item) else { return }

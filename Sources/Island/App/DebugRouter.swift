@@ -43,6 +43,7 @@ extension AppModel {
         case "open", "sample":
             if let (item, _, _, _) = annotate.newestCapture() { annotate.open(item, sample: query["annotate"] == "sample") }
         case "close": annotate.closeAll()
+        case "done": annotate.doneAll()
         default: break
         }
         switch query["capture"] {

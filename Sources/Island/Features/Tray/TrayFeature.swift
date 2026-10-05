@@ -7,6 +7,8 @@ final class TrayFeature: ObservableObject, IslandFeature {
     @Published private(set) var items: [TrayItem] = []
     let store: TrayStore
     let thumbnails = ThumbnailCache()
+    /// Set by `AppModel`: opens an image in the Annotate editor.
+    var onEdit: ((TrayItem) -> Void)?
     private let hub: ActivityHub
 
     init(hub: ActivityHub) {

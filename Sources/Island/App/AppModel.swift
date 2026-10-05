@@ -107,6 +107,8 @@ final class AppModel: ObservableObject {
         register(utilities)
         register(breaks)
         register(capture)
+        capture.onEdit = { [weak self] item in self?.annotate.open(item) }
+        tray.onEdit = { [weak self] item in self?.annotate.open(item) }
         capture.isOnBreak = { [weak self] in self?.breaks.onBreak != nil }
         breaks.frontmostIsFullScreen = { [weak self] in self?.frontmostIsFullScreen ?? false }
         breaks.calendarCallInProgress = { [weak self] in
