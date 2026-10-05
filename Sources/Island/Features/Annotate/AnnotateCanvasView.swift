@@ -356,9 +356,102 @@ final class AnnotateCanvasView: NSView {
         needsDisplay = true
     }
 
-    // MARK: Text (Task 8 fills these in)
+    // MARK: Text
 
-    func beginText(at point: CGPoint) {}
-    func editText(_ id: UUID) {}
-    func endTextEditing() {}
+    /// A new text at `point` (image points), edited in place.
+    func beginText(at point: CGPoint) {
+        let style = model.style(for: .text)
+        var next = model.document
+        let mark = Mark(shape: .text(origin: point, string: "", style: style.text), color: style.color, width: style.width)
+        next.add(mark)
+        // Not committed yet: an empty text is dropped when editing ends.
+        live = nil
+        pendingText = (mark, next)
+        showField(for: mark, isNew: true)
+    }
+
+    /// An existing text, edited in place (double-click).
+    func editText(_ id: UUID) {
+        guard let mark = model.document.mark(id: id) else { return }
+        pendingText = (mark, model.document)
+        showField(for: mark, isNew: false)
+    }
+
+    /// Return, Escape or a click elsewhere: the text is committed, or removed when empty.
+    func endTextEditing() {
+        guard let field = textField, let (mark, base) = pendingText else { return }
+        let string = field.stringValue
+        field.removeFromSuperview()
+        textField = nil
+        pendingText = nil
+        model.editingText = nil
+        var next = base
+        if string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            next.remove(id: mark.id)
+            if model.document.mark(id: mark.id) != nil { model.commit(next, select: nil) }
+        } else {
+            guard case .text(let origin, _, let style) = mark.shape else { return }
+            var edited = mark
+            edited.shape = .text(origin: origin, string: string, style: style)
+            next.replace(edited)
+            model.commit(next, select: mark.id)
+        }
+        window?.makeFirstResponder(self)
+        needsDisplay = true
+    }
+
+    private var pendingText: (Mark, MarkDocument)?
+
+    private func showField(for mark: Mark, isNew: Bool) {
+        guard case .text(let origin, let string, let style) = mark.shape else { return }
+        let layout = layout
+        let attributes = MarkRenderer.attributes(for: style, color: mark.color, size: mark.width.textSize * layout.scale)
+        let field = NSTextField(string: string)
+        field.isBordered = false
+        field.drawsBackground = style == .pill || style == .softPill
+        var fill = mark.color
+        if style == .softPill { fill.a = 0.15 }
+        field.backgroundColor = fill.nsColor
+        field.focusRingType = .none
+        field.font = attributes[.font] as? NSFont
+        field.textColor = attributes[.foregroundColor] as? NSColor
+        field.usesSingleLineMode = false
+        field.cell?.wraps = false
+        field.cell?.isScrollable = true
+        field.delegate = self
+        let pad = style.padding
+        let viewOrigin = layout.toView(CGPoint(x: origin.x + pad.width, y: origin.y + pad.height))
+        field.frame = CGRect(x: viewOrigin.x, y: viewOrigin.y, width: max(80, layout.toView(MarkRenderer.textBounds(mark)).width + 40),
+                             height: (field.font?.pointSize ?? 18) * 1.4)
+        addSubview(field)
+        textField = field
+        model.editingText = mark.id
+        window?.makeFirstResponder(field)
+    }
+}
+
+extension AnnotateCanvasView: NSTextFieldDelegate {
+    /// Return and Escape end editing; Shift Return inserts a new line (spec "Marks", Text).
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        switch selector {
+        case #selector(NSResponder.insertNewline(_:)):
+            if NSApp.currentEvent?.modifierFlags.contains(.shift) == true {
+                textView.insertNewlineIgnoringFieldEditor(nil)
+            } else {
+                endTextEditing()
+            }
+            return true
+        case #selector(NSResponder.cancelOperation(_:)):
+            endTextEditing()
+            return true
+        default:
+            return false
+        }
+    }
+
+    func controlTextDidChange(_ obj: Notification) {
+        guard let field = textField else { return }
+        let width = (field.stringValue as NSString).size(withAttributes: [.font: field.font as Any]).width
+        field.frame.size.width = max(80, width + 40)
+    }
 }
