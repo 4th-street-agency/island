@@ -104,3 +104,101 @@ import Testing
         #expect(document.drawOrder.map(\.id) == [spot.id, blur.id, arrow.id])
     }
 }
+
+@Suite struct MarkGeometryTests {
+    let none: TextBounds = { _ in .zero }
+
+    func box(_ rect: CGRect, filled: Bool = false) -> Mark {
+        Mark(shape: .rectangle(rect, filled: filled), color: .red, width: .medium)
+    }
+
+    @Test func strokedShapesAreHitNearTheirStrokeOnly() {
+        var document = MarkDocument(imageSize: CGSize(width: 500, height: 500))
+        let outline = box(CGRect(x: 100, y: 100, width: 200, height: 100))
+        document.add(outline)
+        #expect(MarkGeometry.hitTest(CGPoint(x: 105, y: 150), in: document, textBounds: none) == outline.id)
+        #expect(MarkGeometry.hitTest(CGPoint(x: 200, y: 150), in: document, textBounds: none) == nil)
+        // Outside the stroke's reach: 6 pt of tolerance plus half the 4 pt stroke.
+        #expect(MarkGeometry.hitTest(CGPoint(x: 91, y: 150), in: document, textBounds: none) == nil)
+    }
+
+    @Test func filledShapesAreHitAnywhereInside() {
+        var document = MarkDocument(imageSize: CGSize(width: 500, height: 500))
+        let fill = box(CGRect(x: 100, y: 100, width: 200, height: 100), filled: true)
+        document.add(fill)
+        #expect(MarkGeometry.hitTest(CGPoint(x: 200, y: 150), in: document, textBounds: none) == fill.id)
+    }
+
+    @Test func theTopmostMarkWins() {
+        var document = MarkDocument(imageSize: CGSize(width: 500, height: 500))
+        let below = box(CGRect(x: 100, y: 100, width: 200, height: 100), filled: true)
+        let above = Mark(shape: .line(start: CGPoint(x: 0, y: 150), end: CGPoint(x: 400, y: 150)), color: .red, width: .medium)
+        document.add(below)
+        document.add(above)
+        #expect(MarkGeometry.hitTest(CGPoint(x: 200, y: 152), in: document, textBounds: none) == above.id)
+        // A blur draws under every other mark, so it is never above them.
+        let blur = Mark(shape: .blur(CGRect(x: 0, y: 0, width: 500, height: 500)), color: .red, width: .medium)
+        document.add(blur)
+        #expect(MarkGeometry.hitTest(CGPoint(x: 200, y: 152), in: document, textBounds: none) == above.id)
+        #expect(MarkGeometry.hitTest(CGPoint(x: 450, y: 450), in: document, textBounds: none) == blur.id)
+    }
+
+    @Test func textAndCountersAreHitOnTheirArea() {
+        var document = MarkDocument(imageSize: CGSize(width: 500, height: 500))
+        let text = Mark(shape: .text(origin: CGPoint(x: 10, y: 10), string: "Hi", style: .plain), color: .red, width: .medium)
+        let counter = Mark(shape: .counter(center: CGPoint(x: 300, y: 300), number: 1), color: .red, width: .medium)
+        document.add(text)
+        document.add(counter)
+        let bounds: TextBounds = { _ in CGRect(x: 10, y: 10, width: 40, height: 22) }
+        #expect(MarkGeometry.hitTest(CGPoint(x: 30, y: 20), in: document, textBounds: bounds) == text.id)
+        #expect(MarkGeometry.hitTest(CGPoint(x: 310, y: 300), in: document, textBounds: bounds) == counter.id)
+        #expect(MarkGeometry.hitTest(CGPoint(x: 330, y: 300), in: document, textBounds: bounds) == nil)
+    }
+
+    @Test func handlesDependOnTheKind() {
+        #expect(MarkGeometry.handles(of: box(CGRect(x: 0, y: 0, width: 10, height: 10))).count == 8)
+        let curved = Mark(shape: .arrow(start: .zero, end: CGPoint(x: 10, y: 0), bend: CGPoint(x: 5, y: 2), style: .curved),
+                          color: .red, width: .medium)
+        #expect(MarkGeometry.handles(of: curved) == [.start, .end, .bend])
+        let straight = Mark(shape: .line(start: .zero, end: CGPoint(x: 10, y: 0)), color: .red, width: .medium)
+        #expect(MarkGeometry.handles(of: straight) == [.start, .end])
+        let pencil = Mark(shape: .pencil([.zero, CGPoint(x: 3, y: 3)]), color: .red, width: .medium)
+        #expect(MarkGeometry.handles(of: pencil).isEmpty)
+    }
+
+    @Test func draggingABoxHandleMovesItsEdges() {
+        let mark = box(CGRect(x: 100, y: 100, width: 200, height: 100))
+        #expect(MarkGeometry.position(of: .box(4), in: mark) == CGPoint(x: 300, y: 200))
+        let wider = MarkGeometry.reshaped(mark, handle: .box(3), to: CGPoint(x: 350, y: 999), square: false)
+        #expect(wider.shape == .rectangle(CGRect(x: 100, y: 100, width: 250, height: 100), filled: false))
+        // Past the opposite edge it flips rather than going negative.
+        let flipped = MarkGeometry.reshaped(mark, handle: .box(0), to: CGPoint(x: 400, y: 50), square: false)
+        #expect(flipped.shape == .rectangle(CGRect(x: 300, y: 50, width: 100, height: 150), filled: false))
+        let square = MarkGeometry.reshaped(mark, handle: .box(4), to: CGPoint(x: 400, y: 250), square: true)
+        #expect(square.shape == .rectangle(CGRect(x: 100, y: 100, width: 300, height: 300), filled: false))
+    }
+
+    @Test func draggingAnEndOrTheBendReshapesAnArrow() {
+        let arrow = Mark(shape: .arrow(start: .zero, end: CGPoint(x: 100, y: 0), bend: CGPoint(x: 50, y: 20), style: .curved),
+                         color: .red, width: .medium)
+        let moved = MarkGeometry.reshaped(arrow, handle: .end, to: CGPoint(x: 120, y: 10), square: false)
+        #expect(moved.shape == .arrow(start: .zero, end: CGPoint(x: 120, y: 10), bend: CGPoint(x: 50, y: 20), style: .curved))
+        let bent = MarkGeometry.reshaped(arrow, handle: .bend, to: CGPoint(x: 50, y: 60), square: false)
+        #expect(bent.shape == .arrow(start: .zero, end: CGPoint(x: 100, y: 0), bend: CGPoint(x: 50, y: 60), style: .curved))
+    }
+
+    @Test func movingShiftsEveryPoint() {
+        let pencil = Mark(shape: .pencil([CGPoint(x: 1, y: 1), CGPoint(x: 2, y: 3)]), color: .red, width: .medium)
+        #expect(MarkGeometry.moved(pencil, by: CGVector(dx: 10, dy: -1)).shape
+                == .pencil([CGPoint(x: 11, y: 0), CGPoint(x: 12, y: 2)]))
+        let counter = Mark(shape: .counter(center: CGPoint(x: 5, y: 5), number: 3), color: .red, width: .medium)
+        #expect(MarkGeometry.moved(counter, by: CGVector(dx: 1, dy: 1)).shape == .counter(center: CGPoint(x: 6, y: 6), number: 3))
+    }
+
+    @Test func boundsCoverTheStroke() {
+        let line = Mark(shape: .line(start: CGPoint(x: 10, y: 10), end: CGPoint(x: 110, y: 10)), color: .red, width: .medium)
+        #expect(MarkGeometry.bounds(of: line, textBounds: none) == CGRect(x: 8, y: 8, width: 104, height: 4))
+        let counter = Mark(shape: .counter(center: CGPoint(x: 50, y: 50), number: 1), color: .red, width: .thick)
+        #expect(MarkGeometry.bounds(of: counter, textBounds: none) == CGRect(x: 34, y: 34, width: 32, height: 32))
+    }
+}
