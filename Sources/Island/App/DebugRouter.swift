@@ -36,9 +36,15 @@ extension AppModel {
         }
         if let timer = query["timer"] { runTimerDebug(timer) }
         // `capture=overlay` shows the capture overlay proof on every display; `capture=close` closes it.
-        // `annotate=render` draws the sample marks over the newest capture and writes
-        // ~/Library/Application Support/Island/annotate-sample.png (no window), for checking the renderer.
-        if query["annotate"] == "render" { annotate.renderSample() }
+        // `annotate=render` writes the sample PNG; `open` and `sample` open the newest capture in the editor (`sample`
+        // with one mark of every kind); `close` closes every editor without saving.
+        switch query["annotate"] {
+        case "render": annotate.renderSample()
+        case "open", "sample":
+            if let (item, _, _, _) = annotate.newestCapture() { annotate.open(item, sample: query["annotate"] == "sample") }
+        case "close": annotate.closeAll()
+        default: break
+        }
         switch query["capture"] {
         case "overlay": CaptureOverlayController.shared.showProof()
         case "close": CaptureOverlayController.shared.close()
