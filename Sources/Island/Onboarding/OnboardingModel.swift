@@ -26,6 +26,9 @@ final class OnboardingModel: ObservableObject {
     private weak var app: AppModel?
     /// Accessibility has no "denied": after its first Grant the button opens System Settings instead.
     private var askedAccessibility = false
+    /// macOS cannot say whether Screen Recording was refused, only whether it is allowed: after one ask, Grant opens
+    /// System Settings instead, as for Accessibility.
+    private var askedScreenRecording = false
 
     init(app: AppModel) {
         self.app = app
@@ -61,6 +64,7 @@ final class OnboardingModel: ObservableObject {
         default: next[.calendar] = .denied
         }
         next[.accessibility] = AXIsProcessTrusted() ? .granted : .notAsked
+        next[.screenRecording] = CGPreflightScreenCaptureAccess() ? .granted : .notAsked
         switch CBManager.authorization {
         case .allowedAlways: next[.bluetooth] = .granted
         case .notDetermined: next[.bluetooth] = .notAsked
@@ -77,7 +81,8 @@ final class OnboardingModel: ObservableObject {
     /// A Grant button: asks macOS the same way the feature itself does, or opens System Settings once refused.
     func grant(_ permission: OnboardingPermission) {
         guard let app else { return }
-        if status(of: permission) == .denied || (permission == .accessibility && askedAccessibility) {
+        if status(of: permission) == .denied || (permission == .accessibility && askedAccessibility)
+            || (permission == .screenRecording && askedScreenRecording) {
             openPrivacy(permission)
             return
         }
@@ -87,6 +92,9 @@ final class OnboardingModel: ObservableObject {
             askedAccessibility = true
             AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary)
         case .bluetooth: app.accessories.askForAccess()
+        case .screenRecording:
+            askedScreenRecording = true
+            CGRequestScreenCaptureAccess()
         case .files:
             // Releasing the hold restarts both watchers, which open their folders off main; with a feature off, its
             // own askForAccess opens the folder once instead.
@@ -102,6 +110,7 @@ final class OnboardingModel: ObservableObject {
         case .accessibility: anchor = "Privacy_Accessibility"
         case .bluetooth: anchor = "Privacy_Bluetooth"
         case .files: anchor = "Privacy_FilesAndFolders"
+        case .screenRecording: anchor = "Privacy_ScreenCapture"
         }
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)") {
             NSWorkspace.shared.open(url)
