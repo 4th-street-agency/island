@@ -51,6 +51,7 @@ final class AppModel: ObservableObject {
     let utilities: UtilitiesFeature
     let breaks: BreaksFeature
     let capture: CaptureFeature
+    let annotate: AnnotateFeature
     /// CPU and memory for the Now Playing glance card; samples only while that tab is open.
     let stats = SystemStatsSampler()
     private var arbiter = ActivityArbiter()
@@ -85,6 +86,7 @@ final class AppModel: ObservableObject {
         self.utilities = UtilitiesFeature(hub: hub)
         self.breaks = BreaksFeature(hub: hub)
         self.capture = CaptureFeature(hub: hub, tray: tray)
+        self.annotate = AnnotateFeature(tray: tray, capture: capture)
         // The accessory capsule's art height, so the headphones' animation can be decoded at that size ahead of time.
         accessories.artHeight = { [weak self] in
             (self?.metrics.capsuleHeight ?? 24) * (1 - 2 * AccessoryCompactView.artInset)

@@ -36,6 +36,9 @@ extension AppModel {
         }
         if let timer = query["timer"] { runTimerDebug(timer) }
         // `capture=overlay` shows the capture overlay proof on every display; `capture=close` closes it.
+        // `annotate=render` draws the sample marks over the newest capture and writes
+        // ~/Library/Application Support/Island/annotate-sample.png (no window), for checking the renderer.
+        if query["annotate"] == "render" { annotate.renderSample() }
         switch query["capture"] {
         case "overlay": CaptureOverlayController.shared.showProof()
         case "close": CaptureOverlayController.shared.close()
