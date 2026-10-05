@@ -68,6 +68,77 @@ final class CaptureFeature: ObservableObject, IslandFeature {
         return CaptureGeometry.cgPoint(fromAppKit: NSEvent.mouseLocation, primaryHeight: primaryHeight)
     }
 
+    /// The last area captured, for Retake.
+    var lastArea: CaptureArea?
+    private var stillTimer: Timer?
+
+    /// ⌥⇧4: stills of every display (the magnifier's source, and the image itself when frozen), then the overlay.
+    func startArea() {
+        guard ready(), !CaptureOverlayController.shared.isOpen else { return }
+        let displays = CaptureEngine.displays()
+        busy = true
+        Task { @MainActor in
+            var stills: [UInt32: CGImage] = [:]
+            for display in displays {
+                if let shot = try? await CaptureEngine.capture(display: display, rect: nil,
+                                                               hideDesktopIcons: options.hideDesktopIcons) {
+                    stills[display.id] = shot.image
+                }
+            }
+            busy = false
+            let overlay = CaptureOverlayController.shared
+            overlay.onDisplayChange = { [weak self] in
+                self?.peek(id: "capture.failed", title: "Display changed", symbol: "display", seconds: 3)
+            }
+            overlay.selectArea(displays: displays, stills: stills, freeze: options.freezeScreen,
+                               onWindowMode: { [weak self] in self?.switchToWindowMode(displays: displays) },
+                               completion: { [weak self] result in self?.overlayFinished(result, stills: stills) })
+            if !options.freezeScreen { startStillRefresh(displays: displays) }
+        }
+    }
+
+    /// Live mode: the magnifier's still of the display under the pointer, every 0.5 s while the overlay is open.
+    private func startStillRefresh(displays: [CaptureDisplay]) {
+        stillTimer?.invalidate()
+        stillTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                guard let self, CaptureOverlayController.shared.isOpen else { timer.invalidate(); return }
+                guard let display = CaptureGeometry.display(containing: Self.pointer(), in: displays) else { return }
+                Task { @MainActor in
+                    if let shot = try? await CaptureEngine.capture(display: display, rect: nil,
+                                                                   hideDesktopIcons: self.options.hideDesktopIcons) {
+                        CaptureOverlayController.shared.updateStill(shot.image, for: display.id)
+                    }
+                }
+            }
+        }
+    }
+
+    private func overlayFinished(_ result: CaptureOverlayController.Result, stills: [UInt32: CGImage]) {
+        stillTimer?.invalidate()
+        stillTimer = nil
+        switch result {
+        case .cancelled:
+            return
+        case .area(let rect, let display):
+            lastArea = CaptureArea(rect: rect, displayID: display.id)
+            if options.freezeScreen, let still = stills[display.id],
+               let crop = still.cropping(to: CaptureGeometry.pixelRect(rect, on: display)) {
+                finish(CaptureEngine.Shot(image: crop, pointSize: rect.size), mode: .area)
+            } else {
+                // Live: one display refresh after the overlay is gone.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                    MainActor.assumeIsolated { self?.capture(rect: rect, on: display) }
+                }
+            }
+        case .window(let id, let app):
+            capture(windowID: id, app: app)
+        }
+    }
+
+    /// Replaced in Task 9; until then Space before a drag does nothing.
+    private func switchToWindowMode(displays: [CaptureDisplay]) {}
+
     // MARK: Private
 
     private func ready() -> Bool {
