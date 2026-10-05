@@ -215,7 +215,9 @@ final class CaptureFeature: ObservableObject, IslandFeature {
             _ = item("Unlock pinned captures") { [weak self] in self?.unlockPins() }
         }
         NSApp.activate()
-        let point = menuAnchor() ?? NSEvent.mouseLocation
+        // Centred under the island, so it drops down from it.
+        let anchor = menuAnchor()
+        let point = anchor.map { NSPoint(x: $0.x - menu.size.width / 2, y: $0.y) } ?? NSEvent.mouseLocation
         menu.popUp(positioning: nil, at: point, in: nil)
     }
 
