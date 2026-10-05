@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import IslandCore
 
 /// Posted whenever `notchOverride` changes, so the window controller can recompute metrics for the
@@ -35,6 +35,28 @@ extension AppModel {
         default: break
         }
         if let timer = query["timer"] { runTimerDebug(timer) }
+        // `capture=overlay` shows the capture overlay proof on every display; `capture=close` closes it.
+        switch query["capture"] {
+        case "overlay": CaptureOverlayController.shared.showProof()
+        case "close": CaptureOverlayController.shared.close()
+        case "fullscreen": capture.captureFullscreen()
+        case "card": capture.showNewestCard()
+        case "area": capture.startArea()
+        case "window": capture.startWindow()
+        // `pin` pins the app icon at 256 pt, to check pinned windows without a capture.
+        case "pin": PinnedCaptures.shared.pin(image: NSApp.applicationIconImage, pointSize: CGSize(width: 256, height: 256))
+        case "rect":
+            // `x`, `y`, `w`, `h` in CoreGraphics global points: a fixed area without the overlay.
+            if let x = query["x"].flatMap(Double.init), let y = query["y"].flatMap(Double.init),
+               let w = query["w"].flatMap(Double.init), let h = query["h"].flatMap(Double.init) {
+                let rect = CGRect(x: x, y: y, width: w, height: h)
+                if let display = CaptureGeometry.display(containing: CGPoint(x: rect.midX, y: rect.midY),
+                                                         in: CaptureEngine.displays()) {
+                    capture.capture(rect: CaptureGeometry.clamp(rect, to: display), on: display)
+                }
+            }
+        default: break
+        }
         if let command = query["breaks"] { runBreaksDebug(command, seconds: query["seconds"].flatMap(Double.init), query: query) }
         // Demos that change the drag state return that input, so it joins the batch below.
         var inputs: [IslandInput] = query["demo"].map { runDemo($0, query: query) } ?? []

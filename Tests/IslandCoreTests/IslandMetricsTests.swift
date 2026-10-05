@@ -215,3 +215,22 @@ import Testing
         #expect(notched.size(for: .peek) == CGSize(width: 185 + 300, height: 33.5))
     }
 }
+
+/// Capture card (2026-10-05): 360 by 124 floating; below the notch in notch style, like the panel.
+@Suite struct CaptureCardShapeTests {
+    let studio = IslandMetrics(menuBarHeight: 30)
+    let macBook = IslandMetrics(menuBarHeight: 38, notch: CGSize(width: 185, height: 32))
+
+    @Test func theCaptureCardIsACardBelowTheNotch() {
+        #expect(studio.size(for: .captureCard) == CGSize(width: 360, height: 124))
+        #expect(studio.corners(for: .captureCard) == IslandCorners(top: 22, bottom: 22))
+        #expect(macBook.size(for: .captureCard) == CGSize(width: 360, height: 124 + 32))
+        #expect(macBook.contentTopInset(for: .captureCard) == 32)
+        #expect(studio.childFrameInCanvas(for: .captureCard) == nil)
+    }
+
+    @Test func theCaptureCardOpensAndClosesLikeAPeek() {
+        #expect(IslandMotion.spring(from: .idle, to: .captureCard) == IslandMotion.peekOpen)
+        #expect(IslandMotion.spring(from: .captureCard, to: .compact) == IslandMotion.peekClose)
+    }
+}

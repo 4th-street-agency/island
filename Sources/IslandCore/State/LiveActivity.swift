@@ -64,7 +64,7 @@ extension ActivityKind {
 
 public struct LiveActivity: Identifiable, Equatable, Sendable {
     public enum Presentation: String, Sendable {
-        case compact, compactWide, peek
+        case compact, compactWide, peek, card
     }
 
     public var id: String
@@ -100,7 +100,7 @@ public struct LiveActivity: Identifiable, Equatable, Sendable {
         self.tintHex = tintHex
         self.progress = progress
         self.videoName = videoName
-        self.isOngoing = presentation != .peek && (ongoing ?? kind.isOngoingByDefault)
+        self.isOngoing = presentation != .peek && presentation != .card && (ongoing ?? kind.isOngoingByDefault)
     }
 
     public var shapeKind: IslandShapeKind {
@@ -108,6 +108,7 @@ public struct LiveActivity: Identifiable, Equatable, Sendable {
         case .compact: return .compact
         case .compactWide: return .compactWide
         case .peek: return .peek
+        case .card: return .captureCard
         }
     }
 

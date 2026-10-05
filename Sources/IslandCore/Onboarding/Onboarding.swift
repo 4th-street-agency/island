@@ -46,7 +46,7 @@ public enum OnboardingLaunch {
 
 /// The permissions the tour's second page lists, also the ids stored in the held list.
 public enum OnboardingPermission: String, CaseIterable, Sendable {
-    case calendar, accessibility, bluetooth, files
+    case calendar, accessibility, bluetooth, files, screenRecording
 }
 
 /// Permissions a feature must not ask macOS for on its own: on a fresh install every one a feature would ask for at

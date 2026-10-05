@@ -62,6 +62,13 @@ import Testing
 
 /// Island never asks macOS for a permission on its own on a fresh install: each waits for its Grant button.
 @Suite struct PermissionHoldTests {
+    /// Capture (2026-10-05): Screen Recording is listed, and never asked for on its own at first launch.
+    @Test func screenRecordingIsListedButNotHeld() {
+        #expect(OnboardingPermission.allCases == [.calendar, .accessibility, .bluetooth, .files, .screenRecording])
+        #expect(!PermissionHold.firstRun.contains(.screenRecording))
+        #expect(PermissionHold.decode("screenRecording,files") == [.screenRecording, .files])
+    }
+
     @Test func aFirstRunHoldsEveryPermissionAFeatureWouldAskForAtLaunch() {
         // Accessibility is never asked for at launch (only from its own toggle), so it is not held.
         #expect(PermissionHold.firstRun == [.calendar, .bluetooth, .files])

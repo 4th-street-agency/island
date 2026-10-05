@@ -23,10 +23,12 @@ public struct IslandStateMachine: Equatable, Sendable {
     public mutating func handle(_ input: IslandInput, primary: LiveActivity?) {
         switch input {
         case .click:
+            // The capture card's buttons take its clicks; a click on its body opens nothing.
+            if primary?.presentation == .card && !isExpanded { return }
             if isExpanded { isExpanded = false } else { open(for: primary) }
         case .pointerEntered:
             isHovering = true
-            if expandOnHover && !isExpanded { open(for: primary) }
+            if expandOnHover && !isExpanded && primary?.presentation != .card { open(for: primary) }
         case .pointerExited:
             isHovering = false
             if isExpanded && !isDragging { isExpanded = false }

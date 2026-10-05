@@ -28,8 +28,8 @@ final class IslandWindowController {
                 model?.childHover(hover == .child)
             },
             onClickOutside: { [weak model] in
-                guard let model, model.machine.isExpanded else { return }
-                model.send(.escape)
+                guard let model else { return }
+                if model.machine.isExpanded { model.send(.escape) } else { model.capture.dismissCard() }
             })
         scroll = ScrollGestureMonitor(
             panel: panel,
@@ -49,6 +49,11 @@ final class IslandWindowController {
         applyPrefs()
         model.onHiddenChange = { [weak self] in self?.tracker?.update() }
         model.onExpandedChange = { [weak self] expanded, explicit in self?.expandedChanged(expanded, explicit: explicit) }
+        model.capture.menuAnchor = { [weak self] in
+            guard let self else { return nil }
+            let island = self.model.metrics.frameInCanvas(for: self.model.shapeKind)
+            return NSPoint(x: self.panel.frame.minX + island.midX, y: self.panel.frame.maxY - island.maxY - 4)
+        }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             let isEscape = event.keyCode == 53
             let handled = MainActor.assumeIsolated { () -> Bool in
@@ -65,7 +70,9 @@ final class IslandWindowController {
                 // The pointer may have left while dragging; close if it did.
                 if !dragging, self.tracker?.isInside != true { self.model.send(.pointerExited) }
             },
-            onTick: { [weak self] in self?.tracker?.update() })
+            onTick: { [weak self] in self?.tracker?.update() },
+            ignores: { [weak model] in model?.capture.isDraggingCard ?? false })
+        model.capture.pointerIsOverIsland = { [weak self] in self?.hover(at: NSEvent.mouseLocation) == .island }
     }
 
     /// Escape (keyCode 53) can only reach the panel while it is key. A non-activating panel becomes key without

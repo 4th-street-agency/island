@@ -25,6 +25,20 @@ public enum PrefKey: String, CaseIterable, Sendable {
     case clipboardEnabled = "clipboard.enabled"
     case clipboardRetentionDays = "clipboard.retentionDays"
     case clipboardIgnoredApps = "clipboard.ignoredApps"
+    // Capture (2026-10-05). Shortcuts are `CaptureShortcut.stored` ("21:2560"), "" when off; card seconds 0 is
+    // "Until I close it"; the save folder "" is the macOS screenshot folder.
+    case captureShortcutFullscreen = "capture.shortcut.fullscreen"
+    case captureShortcutArea = "capture.shortcut.area"
+    case captureShortcutMenu = "capture.shortcut.menu"
+    case captureShortcutRetake = "capture.shortcut.retake"
+    case captureFreeze = "capture.freeze"
+    case captureWindowShadow = "capture.windowShadow"
+    case captureHideDesktopIcons = "capture.hideDesktopIcons"
+    case captureCopy = "capture.copy"
+    case captureCardSeconds = "capture.cardSeconds"
+    case captureSaveFolder = "capture.saveFolder"
+    /// `CaptureArea.stored`, for Retake.
+    case captureLastArea = "capture.lastArea"
     case hudEnabled = "hud.enabled"
     case hudHideSystem = "hud.hideSystem"
     case powerAlerts = "power.alerts"
@@ -84,4 +98,15 @@ public enum PrefKey: String, CaseIterable, Sendable {
     // feature must not ask for on its own until their Grant button is clicked (`PermissionHold`).
     case onboardingCompleted = "onboarding.completed"
     case heldPermissions = "onboarding.heldPermissions"
+}
+
+extension PrefKey {
+    public static func captureShortcut(for action: CaptureAction) -> PrefKey {
+        switch action {
+        case .fullscreen: return .captureShortcutFullscreen
+        case .area: return .captureShortcutArea
+        case .menu: return .captureShortcutMenu
+        case .retake: return .captureShortcutRetake
+        }
+    }
 }

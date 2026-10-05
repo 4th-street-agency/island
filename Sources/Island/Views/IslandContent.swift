@@ -21,6 +21,9 @@ struct IslandContent: View {
                 if let activity = model.primary {
                     CompactActivityView(activity: activity, model: model)
                 }
+            case .captureCard:
+                CaptureCardView(capture: model.capture)
+                    .padding(.top, topInset)
             case .idle:
                 IdleView(model: model)
             case .dropZone:

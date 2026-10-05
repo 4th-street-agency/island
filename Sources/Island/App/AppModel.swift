@@ -50,6 +50,7 @@ final class AppModel: ObservableObject {
     let welcome: WelcomeFeature
     let utilities: UtilitiesFeature
     let breaks: BreaksFeature
+    let capture: CaptureFeature
     /// CPU and memory for the Now Playing glance card; samples only while that tab is open.
     let stats = SystemStatsSampler()
     private var arbiter = ActivityArbiter()
@@ -83,6 +84,7 @@ final class AppModel: ObservableObject {
         self.welcome = WelcomeFeature(hub: hub)
         self.utilities = UtilitiesFeature(hub: hub)
         self.breaks = BreaksFeature(hub: hub)
+        self.capture = CaptureFeature(hub: hub, tray: tray)
         // The accessory capsule's art height, so the headphones' animation can be decoded at that size ahead of time.
         accessories.artHeight = { [weak self] in
             (self?.metrics.capsuleHeight ?? 24) * (1 - 2 * AccessoryCompactView.artInset)
@@ -102,6 +104,8 @@ final class AppModel: ObservableObject {
         register(welcome)
         register(utilities)
         register(breaks)
+        register(capture)
+        capture.isOnBreak = { [weak self] in self?.breaks.onBreak != nil }
         breaks.frontmostIsFullScreen = { [weak self] in self?.frontmostIsFullScreen ?? false }
         breaks.calendarCallInProgress = { [weak self] in
             guard let self else { return false }
@@ -174,6 +178,16 @@ final class AppModel: ObservableObject {
     }
 
     func send(_ input: IslandInput) {
+        // A click on the capture countdown cancels it.
+        if input == .click, !machine.isExpanded, primary?.id == CaptureFeature.timerID {
+            capture.cancelTimer()
+            return
+        }
+        // The "Allow Screen Recording" peek opens the Screen Recording pane instead of the panel.
+        if input == .click, !machine.isExpanded, primary?.id == CaptureFeature.permissionID {
+            capture.openPrivacy()
+            return
+        }
         // One click on a waiting agent jumps straight to its app instead of opening the panel.
         if input == .click, !machine.isExpanded, let current = primary, current.kind == .agentWaiting,
            agents.focus(activityID: current.id) {
@@ -321,6 +335,7 @@ final class AppModel: ObservableObject {
     // MARK: Pointer and press
 
     func pointerInside(_ inside: Bool) {
+        capture.cardHover(inside)
         hoverWork?.cancel()
         exitWork?.cancel()
         let delay = inside ? Prefs.double(.hoverDelay) : (machine.isExpanded ? 0.35 : 0)
@@ -366,7 +381,7 @@ final class AppModel: ObservableObject {
 
     private func updateScale() {
         let target: CGFloat
-        if machine.isExpanded { target = 1 }
+        if machine.isExpanded || shapeKind == .captureCard { target = 1 }
         else if isPressed { target = CGFloat(IslandMotion.pressScale) }
         // Beside a child the hover stops short of the circle (IslandMetrics.hoverScale).
         else if machine.isHovering { target = CGFloat(metrics.hoverScale(for: shapeKind, besideChild: child != nil)) }

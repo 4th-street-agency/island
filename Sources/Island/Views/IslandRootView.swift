@@ -57,7 +57,8 @@ struct IslandRootView: View {
                 }
                 .frame(width: IslandMetrics.canvas.width, height: layerHeight, alignment: .top)
                 .contentShape(cutout)
-                .gesture(pressGesture, including: model.shapeKind == .expanded ? .subviews : .all)
+                .gesture(pressGesture, including: model.shapeKind == .expanded || model.shapeKind == .captureCard
+                    ? .subviews : .all)
                 .scaleEffect(model.interactionScale, anchor: .top)
             }
             .frame(width: IslandMetrics.canvas.width, height: layerHeight, alignment: .topLeading)

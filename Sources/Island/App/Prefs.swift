@@ -21,6 +21,12 @@ enum Prefs {
             .breaksSmartPauseMeetings: true, .breaksSmartPauseFullScreen: true, .breaksSmartPauseCalendar: true,
             .breaksPauseMedia: true,
             .breaksMessage: "Look at something far away", .breaksSoundStart: false, .breaksSoundEnd: false,
+            .captureShortcutFullscreen: CaptureShortcut.defaultFor(.fullscreen).stored,
+            .captureShortcutArea: CaptureShortcut.defaultFor(.area).stored,
+            .captureShortcutMenu: CaptureShortcut.defaultFor(.menu).stored,
+            .captureShortcutRetake: CaptureShortcut.defaultFor(.retake).stored,
+            .captureFreeze: false, .captureWindowShadow: true, .captureHideDesktopIcons: false, .captureCopy: true,
+            .captureCardSeconds: 6.0, .captureSaveFolder: "", .captureLastArea: "",
             .breaksDoubleEscapeSkips: true, .breaksOvertimeNudge: true, .breaksLiveActivity: true,
         ]
         UserDefaults.standard.register(defaults: Dictionary(uniqueKeysWithValues: defaults.map { ($0.key.rawValue, $0.value) }))

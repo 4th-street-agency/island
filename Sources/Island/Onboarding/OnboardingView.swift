@@ -141,6 +141,9 @@ private struct PermissionsPage: View {
                 Divider().overlay(Color.white.opacity(0.06))
                 row(.files, symbol: "folder", title: "Desktop and Downloads",
                     detail: "Screenshots and downloads in the tray.")
+                Divider().overlay(Color.white.opacity(0.06))
+                row(.screenRecording, symbol: "camera.viewfinder", title: "Screen Recording",
+                    detail: "Screenshots of an area, a window or the screen.")
             }
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(OnboardingStyle.card))
         }

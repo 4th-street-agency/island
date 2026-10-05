@@ -2,7 +2,7 @@ import CoreGraphics
 
 /// The shapes the island can take. Views never hard-code sizes; they ask `IslandMetrics`.
 public enum IslandShapeKind: String, Equatable, Sendable, CaseIterable {
-    case idle, compact, compactWide, peek, expanded, dropZone
+    case idle, compact, compactWide, peek, expanded, dropZone, captureCard
 }
 
 public struct IslandCorners: Equatable, Sendable {
@@ -81,6 +81,8 @@ public struct IslandMetrics: Equatable, Sendable {
             let width = peekContentWidth.map(Self.floatingPeekWidth) ?? Self.floatingPeekWidths.upperBound
             return CGSize(width: width, height: height)
         case .expanded: return CGSize(width: 580, height: 204 + inset)
+        // The capture card (2026-10-05): 360 by 124 floating, its content below the notch in notch style.
+        case .captureCard: return CGSize(width: max(360, notchWidth + 120), height: 124 + inset)
         case .dropZone:
             return CGSize(width: max(360, notchWidth + 176), height: (floatingCapsuleHeight * 3.6).rounded() + inset)
         }
@@ -100,7 +102,7 @@ public struct IslandMetrics: Equatable, Sendable {
     public func contentTopInset(for kind: IslandShapeKind) -> CGFloat {
         guard let notch else { return 0 }
         switch kind {
-        case .expanded, .dropZone: return notch.height
+        case .expanded, .dropZone, .captureCard: return notch.height
         case .idle, .compact, .compactWide, .peek: return 0
         }
     }
@@ -114,6 +116,8 @@ public struct IslandMetrics: Equatable, Sendable {
             return corners(topWhenFloating: 22, bottom: Self.panelBottomRadius)
         case .dropZone:
             return corners(topWhenFloating: 16, bottom: 24)
+        case .captureCard:
+            return corners(topWhenFloating: 22, bottom: 22)
         }
     }
 
@@ -162,7 +166,7 @@ public struct IslandMetrics: Equatable, Sendable {
             let diameter = childDiameter
             return CGRect(x: island.maxX + Self.childGap, y: island.minY + (capsuleHeight - diameter) / 2,
                           width: diameter, height: diameter)
-        case .idle, .expanded, .dropZone:
+        case .idle, .expanded, .dropZone, .captureCard:
             return nil
         }
     }
