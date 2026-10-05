@@ -33,6 +33,7 @@ final class AnnotateWindowController: NSWindowController, NSWindowDelegate {
 
     /// Closing with unsaved changes asks first (spec "Saving").
     func windowShouldClose(_ sender: NSWindow) -> Bool {
+        model.commitPendingEdits()
         guard model.hasChanges else { return true }
         let alert = NSAlert()
         alert.messageText = "Save your changes?"

@@ -7,22 +7,25 @@ extension MarkColor {
     var nsColor: NSColor { NSColor(srgbRed: r, green: g, blue: b, alpha: a) }
 }
 
-/// Blur and pixelate results, keyed by mark id and box, so the canvas does not recompute them every frame.
+/// Blur and pixelate results, one per mark (final review I-2: keyed by box too, they piled up on every drag frame).
 final class EffectCache {
-    private var cache: [String: CGImage] = [:]
+    private var cache: [UUID: (rect: CGRect, image: CGImage)] = [:]
     private let context = CIContext(options: [.useSoftwareRenderer: false])
 
-    /// The blurred or pixelated pixels of `source` inside the mark's box (in points), as an image of that box.
-    func image(for mark: Mark, source: CGImage, imageScale: CGFloat) -> CGImage? {
-        let rect: CGRect
+    /// The blurred or pixelated pixels of `source` inside the mark's box, clamped to the image, and the rect (in points)
+    /// they cover. With `preview` (while dragging) a mark that already has a result reuses it, drawn into the new box.
+    func effect(for mark: Mark, source: CGImage, imageScale: CGFloat, imageSize: CGSize,
+                preview: Bool = false) -> (image: CGImage, rect: CGRect)? {
+        let box: CGRect
         let isBlur: Bool
         switch mark.shape {
-        case .blur(let r): rect = r; isBlur = true
-        case .pixelate(let r): rect = r; isBlur = false
+        case .blur(let r): box = r; isBlur = true
+        case .pixelate(let r): box = r; isBlur = false
         default: return nil
         }
-        let key = "\(mark.id)-\(rect)-\(isBlur)"
-        if let cached = cache[key] { return cached }
+        // Final review I-1: only the part on the image is used, and drawn where it came from.
+        guard let rect = MarkGeometry.effectRect(box, imageSize: imageSize) else { return nil }
+        if let cached = cache[mark.id], cached.rect == rect || preview { return (cached.image, rect) }
         let pixelRect = CGRect(x: rect.minX * imageScale, y: rect.minY * imageScale,
                                width: rect.width * imageScale, height: rect.height * imageScale).integral
             .intersection(CGRect(x: 0, y: 0, width: source.width, height: source.height))
@@ -40,8 +43,11 @@ final class EffectCache {
             input = filter.outputImage!.cropped(to: extent)
         }
         guard let output = context.createCGImage(input, from: extent) else { return nil }
-        cache[key] = output
-        return output
+        // Drawn into exactly the pixels that were cropped, so nothing shifts by the rounding.
+        let covered = CGRect(x: pixelRect.minX / imageScale, y: pixelRect.minY / imageScale,
+                             width: pixelRect.width / imageScale, height: pixelRect.height / imageScale)
+        cache[mark.id] = (covered, output)
+        return (output, covered)
     }
 }
 
@@ -84,7 +90,7 @@ enum MarkRenderer {
     /// `context` is in points, y down, with the image's top-left at the origin; the caller clips to what is shown.
     /// `hiding` skips one mark (the text being edited).
     static func draw(_ document: MarkDocument, image: CGImage, imageScale: CGFloat, in context: CGContext,
-                     effects: EffectCache, hiding: UUID? = nil) {
+                     effects: EffectCache, hiding: UUID? = nil, previewEffects: Bool = false) {
         let full = CGRect(origin: .zero, size: document.imageSize)
         drawImage(image, in: full, context: context)
         let marks = document.drawOrder.filter { $0.id != hiding }
@@ -94,8 +100,9 @@ enum MarkRenderer {
         }
         // Blurs and pixelates straight onto the image (a spotlight has no effect image), then the dim over them.
         for mark in marks where mark.shape.drawsUnderMarks {
-            if let effect = effects.image(for: mark, source: image, imageScale: imageScale) {
-                drawImage(effect, in: boxRect(mark), context: context)
+            if let effect = effects.effect(for: mark, source: image, imageScale: imageScale,
+                                           imageSize: document.imageSize, preview: previewEffects) {
+                drawImage(effect.image, in: effect.rect, context: context)
             }
         }
         if !spotlights.isEmpty {
@@ -107,13 +114,6 @@ enum MarkRenderer {
             context.restoreGState()
         }
         for mark in marks where !mark.shape.drawsUnderMarks { drawMark(mark, in: context) }
-    }
-
-    private static func boxRect(_ mark: Mark) -> CGRect {
-        switch mark.shape {
-        case .blur(let r), .pixelate(let r), .spotlight(let r): return r
-        default: return .null
-        }
     }
 
     /// Draws a CGImage upright in a y-down context.

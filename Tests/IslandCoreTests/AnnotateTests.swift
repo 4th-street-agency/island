@@ -333,3 +333,40 @@ import Testing
         #expect(history.current.marks.map(\.id) == marks.map(\.id))
     }
 }
+
+/// Final review fixes (2026-10-05).
+@Suite struct AnnotateReviewFixTests {
+    /// I-1: a blur dragged past the image edge only covers, and only uses, the part on the image.
+    @Test func effectBoxesAreClampedToTheImage() {
+        let size = CGSize(width: 600, height: 400)
+        #expect(MarkGeometry.effectRect(CGRect(x: 550, y: 350, width: 100, height: 100), imageSize: size)
+                == CGRect(x: 550, y: 350, width: 50, height: 50))
+        #expect(MarkGeometry.effectRect(CGRect(x: 10, y: 10, width: 50, height: 50), imageSize: size)
+                == CGRect(x: 10, y: 10, width: 50, height: 50))
+        #expect(MarkGeometry.effectRect(CGRect(x: 700, y: 10, width: 50, height: 50), imageSize: size) == nil)
+    }
+
+    /// I-3: Done never overwrites a file Island does not own (a macOS screenshot the tray only points at) or a
+    /// non-PNG; it saves a new tray copy instead. Nothing changed means nothing is written.
+    @Test func doneOverwritesOnlyIslandsOwnPNGs() {
+        let own = TrayItem(kind: .image, name: "Island Capture 2026-10-05 at 14.03.22.png", storedPath: "a/b.png", addedAt: Date())
+        #expect(AnnotateSave.target(for: own, hasChanges: true) == .overwrite)
+        #expect(AnnotateSave.target(for: own, hasChanges: false) == .skip)
+        let screenshot = TrayItem(kind: .image, name: "Screenshot 2026-10-05 at 14.03.22.png",
+                                  referencePath: "/Users/x/Desktop/Screenshot 2026-10-05 at 14.03.22.png", addedAt: Date())
+        #expect(AnnotateSave.target(for: screenshot, hasChanges: true) == .newCopy(name: "Screenshot 2026-10-05 at 14.03.22 edited.png"))
+        let jpeg = TrayItem(kind: .image, name: "Photo.jpg", storedPath: "c/Photo.jpg", addedAt: Date())
+        #expect(AnnotateSave.target(for: jpeg, hasChanges: true) == .newCopy(name: "Photo edited.png"))
+    }
+
+    /// I-4: pressing on the selected mark moves it whatever the tool; elsewhere the tool draws.
+    @Test func pressingTheSelectedMarkMovesItWithAnyTool() {
+        let id = UUID(), other = UUID()
+        #expect(MarkPress.action(tool: .rectangle, selection: id, hit: id, clickCount: 1) == .move(id))
+        #expect(MarkPress.action(tool: .rectangle, selection: id, hit: other, clickCount: 1) == .draw)
+        #expect(MarkPress.action(tool: .rectangle, selection: id, hit: nil, clickCount: 1) == .draw)
+        #expect(MarkPress.action(tool: .pointer, selection: nil, hit: other, clickCount: 1) == .move(other))
+        #expect(MarkPress.action(tool: .pointer, selection: id, hit: nil, clickCount: 1) == .deselect)
+        #expect(MarkPress.action(tool: .arrow, selection: nil, hit: other, clickCount: 2) == .editOrMove(other))
+    }
+}

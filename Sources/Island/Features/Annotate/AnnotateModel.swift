@@ -27,6 +27,8 @@ final class AnnotateModel: ObservableObject {
     @Published private var styles: [MarkTool: ToolStyle] = [:]
     private let saved: MarkDocument
 
+    /// Set by the canvas: ends text editing, committing what was typed (final review C-1).
+    var commitPendingEdits: () -> Void = {}
     var onDone: () -> Void = {}
     var onCopy: () -> Void = {}
     var onClose: () -> Void = {}
@@ -88,6 +90,7 @@ final class AnnotateModel: ObservableObject {
     }
 
     private func updateStyle(_ change: (inout ToolStyle) -> Void, restyle: (inout Mark) -> Void) {
+        commitPendingEdits()
         let target = optionsTool
         var style = style(for: target)
         change(&style)
@@ -126,16 +129,19 @@ final class AnnotateModel: ObservableObject {
     }
 
     func undo() {
+        commitPendingEdits()
         history.undo()
         if let id = selection, document.mark(id: id) == nil { selection = nil }
     }
 
     func redo() {
+        commitPendingEdits()
         history.redo()
         if let id = selection, document.mark(id: id) == nil { selection = nil }
     }
 
     func choose(_ next: MarkTool) {
+        commitPendingEdits()
         if cropping { cancelCrop() }
         if next == .crop && tool == .crop { return }
         tool = next
@@ -154,6 +160,7 @@ final class AnnotateModel: ObservableObject {
     }
 
     func applyCrop() {
+        commitPendingEdits()
         guard let draft = cropDraft else { return }
         var next = document
         let full = CGRect(origin: .zero, size: document.imageSize)

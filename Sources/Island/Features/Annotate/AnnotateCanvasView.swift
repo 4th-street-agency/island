@@ -49,6 +49,8 @@ final class AnnotateCanvasView: NSView {
         observation = model.objectWillChange.sink { [weak self] _ in
             DispatchQueue.main.async { self?.needsDisplay = true }
         }
+        // Final review C-1: a text still being typed is committed before Done, Copy, closing or any toolbar action.
+        model.commitPendingEdits = { [weak self] in self?.endTextEditing() }
     }
 
     required init?(coder: NSCoder) { nil }
@@ -98,7 +100,7 @@ final class AnnotateCanvasView: NSView {
         context.scaleBy(x: layout.scale, y: layout.scale)
         context.translateBy(x: -layout.shown.minX, y: -layout.shown.minY)
         MarkRenderer.draw(document, image: model.image, imageScale: model.imageScale, in: context,
-                          effects: model.effects, hiding: model.editingText)
+                          effects: model.effects, hiding: model.editingText, previewEffects: live != nil)
         context.restoreGState()
         if let draft = model.cropDraft { drawCrop(draft, layout: layout, frame: frame, context: context) }
         if let id = model.selection, let mark = document.mark(id: id) { drawSelection(mark, layout: layout, context: context) }
@@ -171,19 +173,24 @@ final class AnnotateCanvasView: NSView {
             live = model.document
             return
         }
-        if model.tool == .pointer || event.clickCount == 2 {
-            if let id = MarkGeometry.hitTest(point, in: model.document, textBounds: MarkRenderer.textBounds) {
-                if event.clickCount == 2, case .text = model.document.mark(id: id)?.shape {
-                    editText(id)
-                    return
-                }
-                model.select(id)
-                drag = .moving(id: id, last: point)
-                live = model.document
-            } else {
-                model.select(nil)
+        let hit = MarkGeometry.hitTest(point, in: model.document, textBounds: MarkRenderer.textBounds)
+        switch MarkPress.action(tool: model.tool, selection: model.selection, hit: hit, clickCount: event.clickCount) {
+        case .editOrMove(let id):
+            if case .text = model.document.mark(id: id)?.shape {
+                editText(id)
+                return
             }
+            fallthrough
+        case .move(let id):
+            model.select(MarkPress.selected(from: hit, fallback: id))
+            drag = .moving(id: id, last: point)
+            live = model.document
             return
+        case .deselect:
+            model.select(nil)
+            return
+        case .draw:
+            break
         }
         switch model.tool {
         case .text:
@@ -361,46 +368,46 @@ final class AnnotateCanvasView: NSView {
     /// A new text at `point` (image points), edited in place.
     func beginText(at point: CGPoint) {
         let style = model.style(for: .text)
-        var next = model.document
         let mark = Mark(shape: .text(origin: point, string: "", style: style.text), color: style.color, width: style.width)
-        next.add(mark)
-        // Not committed yet: an empty text is dropped when editing ends.
+        // Not in the document until editing ends: an empty text is dropped.
         live = nil
-        pendingText = (mark, next)
+        pendingText = mark
         showField(for: mark, isNew: true)
     }
 
     /// An existing text, edited in place (double-click).
     func editText(_ id: UUID) {
         guard let mark = model.document.mark(id: id) else { return }
-        pendingText = (mark, model.document)
+        pendingText = mark
         showField(for: mark, isNew: false)
     }
 
-    /// Return, Escape or a click elsewhere: the text is committed, or removed when empty.
+    /// Return, Escape, a click elsewhere, Done, Copy, closing or a toolbar action: the text is committed to the current
+    /// document, or removed when empty.
     func endTextEditing() {
-        guard let field = textField, let (mark, base) = pendingText else { return }
+        guard let field = textField, let mark = pendingText else { return }
         let string = field.stringValue
-        field.removeFromSuperview()
         textField = nil
         pendingText = nil
+        window?.makeFirstResponder(self)
+        field.removeFromSuperview()
         model.editingText = nil
-        var next = base
+        var next = model.document
+        let existing = next.mark(id: mark.id)
         if string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            next.remove(id: mark.id)
-            if model.document.mark(id: mark.id) != nil { model.commit(next, select: nil) }
-        } else {
-            guard case .text(let origin, _, let style) = mark.shape else { return }
-            var edited = mark
+            if existing != nil {
+                next.remove(id: mark.id)
+                model.commit(next, select: nil)
+            }
+        } else if var edited = existing ?? Optional(mark), case .text(let origin, _, let style) = edited.shape {
             edited.shape = .text(origin: origin, string: string, style: style)
-            next.replace(edited)
+            if existing == nil { next.add(edited) } else { next.replace(edited) }
             model.commit(next, select: mark.id)
         }
-        window?.makeFirstResponder(self)
         needsDisplay = true
     }
 
-    private var pendingText: (Mark, MarkDocument)?
+    private var pendingText: Mark?
 
     private func showField(for mark: Mark, isNew: Bool) {
         guard case .text(let origin, let string, let style) = mark.shape else { return }
