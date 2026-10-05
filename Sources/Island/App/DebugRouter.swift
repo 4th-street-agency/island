@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import IslandCore
 
 /// Posted whenever `notchOverride` changes, so the window controller can recompute metrics for the
@@ -43,6 +43,8 @@ extension AppModel {
         case "card": capture.showNewestCard()
         case "area": capture.startArea()
         case "window": capture.startWindow()
+        // `pin` pins the app icon at 256 pt, to check pinned windows without a capture.
+        case "pin": PinnedCaptures.shared.pin(image: NSApp.applicationIconImage, pointSize: CGSize(width: 256, height: 256))
         case "rect":
             // `x`, `y`, `w`, `h` in CoreGraphics global points: a fixed area without the overlay.
             if let x = query["x"].flatMap(Double.init), let y = query["y"].flatMap(Double.init),

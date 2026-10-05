@@ -1,0 +1,177 @@
+import AppKit
+import IslandCore
+
+/// Captures pinned above other windows (spec "Pinned captures"). Not kept across relaunches.
+@MainActor
+final class PinnedCaptures {
+    static let shared = PinnedCaptures()
+    private var windows: [PinnedCaptureWindow] = []
+
+    var hasLocked: Bool { windows.contains { $0.isLocked } }
+
+    func pin(image: NSImage, pointSize: CGSize) {
+        guard let screen = NSScreen.main else { return }
+        let limit = CGSize(width: screen.visibleFrame.width * 0.6, height: screen.visibleFrame.height * 0.6)
+        let fit = min(1, limit.width / pointSize.width, limit.height / pointSize.height)
+        let size = CGSize(width: (pointSize.width * fit).rounded(), height: (pointSize.height * fit).rounded())
+        let origin = CGPoint(x: screen.visibleFrame.midX - size.width / 2, y: screen.visibleFrame.midY - size.height / 2)
+        let window = PinnedCaptureWindow(image: image, frame: CGRect(origin: origin, size: size), fullSize: pointSize)
+        window.onClose = { [weak self, weak window] in self?.windows.removeAll { $0 === window } }
+        windows.append(window)
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    func unlockAll() {
+        for window in windows where window.isLocked { window.setLocked(false) }
+    }
+}
+
+final class PinnedCaptureWindow: NSPanel {
+    let fullSize: CGSize
+    private(set) var isLocked = false
+    var onClose: () -> Void = {}
+    private let imageView: NSImageView
+    private let closeButton: NSButton
+
+    init(image: NSImage, frame: CGRect, fullSize: CGSize) {
+        self.fullSize = fullSize
+        imageView = NSImageView(image: image)
+        closeButton = NSButton(image: NSImage(systemSymbolName: "xmark.circle.fill", accessibilityDescription: "Close")!,
+                               target: nil, action: nil)
+        super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel, .resizable], backing: .buffered,
+                   defer: false)
+        level = .floating
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        isMovableByWindowBackground = true
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+        isReleasedWhenClosed = false
+        let container = PinnedContentView(frame: CGRect(origin: .zero, size: frame.size))
+        container.wantsLayer = true
+        container.layer?.cornerRadius = 12
+        container.layer?.masksToBounds = true
+        imageView.imageScaling = .scaleProportionallyUpOrDown
+        imageView.frame = container.bounds
+        imageView.autoresizingMask = [.width, .height]
+        container.addSubview(imageView)
+        closeButton.isBordered = false
+        closeButton.contentTintColor = .white
+        closeButton.target = self
+        closeButton.action = #selector(closePin)
+        closeButton.frame = CGRect(x: 8, y: frame.height - 28, width: 20, height: 20)
+        closeButton.autoresizingMask = [.maxXMargin, .minYMargin]
+        closeButton.isHidden = true
+        container.addSubview(closeButton)
+        container.onHover = { [weak self] inside in self?.closeButton.isHidden = !inside }
+        container.menuProvider = { [weak self] in self?.contextMenu() }
+        contentView = container
+    }
+
+    override var canBecomeKey: Bool { true }
+
+    func setLocked(_ locked: Bool) {
+        isLocked = locked
+        ignoresMouseEvents = locked
+    }
+
+    @objc private func closePin() {
+        orderOut(nil)
+        onClose()
+    }
+
+    override func keyDown(with event: NSEvent) {
+        let step: CGFloat = event.modifierFlags.contains(.shift) ? 10 : 1
+        switch event.keyCode {
+        case 53: closePin()
+        case 123: setFrameOrigin(CGPoint(x: frame.minX - step, y: frame.minY))
+        case 124: setFrameOrigin(CGPoint(x: frame.minX + step, y: frame.minY))
+        case 125: setFrameOrigin(CGPoint(x: frame.minX, y: frame.minY - step))
+        case 126: setFrameOrigin(CGPoint(x: frame.minX, y: frame.minY + step))
+        case 29 where event.modifierFlags.contains(.command): resize(to: 1)
+        default: super.keyDown(with: event)
+        }
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        resize(by: 1 + event.scrollingDeltaY * 0.01)
+    }
+
+    override func magnify(with event: NSEvent) {
+        resize(by: 1 + event.magnification)
+    }
+
+    private func resize(by factor: CGFloat) {
+        let width = max(80, frame.width * factor)
+        resize(to: width / fullSize.width)
+    }
+
+    /// `scale` of the capture's point size, about the window's centre.
+    private func resize(to scale: CGFloat) {
+        let size = CGSize(width: (fullSize.width * scale).rounded(), height: (fullSize.height * scale).rounded())
+        setFrame(CGRect(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2, width: size.width,
+                        height: size.height), display: true)
+    }
+
+    private func contextMenu() -> NSMenu {
+        let menu = NSMenu()
+        menu.addItem(withTitle: "Copy", action: #selector(copyImage), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Save", action: #selector(saveImage), keyEquivalent: "").target = self
+        let opacity = NSMenuItem(title: "Opacity", action: nil, keyEquivalent: "")
+        let sub = NSMenu()
+        for percent in [100, 75, 50, 25] {
+            let item = sub.addItem(withTitle: "\(percent)%", action: #selector(setOpacity(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = percent
+            item.state = Int((alphaValue * 100).rounded()) == percent ? .on : .off
+        }
+        opacity.submenu = sub
+        menu.addItem(opacity)
+        menu.addItem(withTitle: "Lock", action: #selector(lock), keyEquivalent: "").target = self
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Close", action: #selector(closePin), keyEquivalent: "").target = self
+        return menu
+    }
+
+    @objc private func copyImage() {
+        guard let png = imageView.image?.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:))?
+            .representation(using: .png, properties: [:]) else { return }
+        CaptureFeature.copyToPasteboard(png)
+    }
+
+    @objc private func saveImage() {
+        guard let png = imageView.image?.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:))?
+            .representation(using: .png, properties: [:]) else { return }
+        let folder = ScreenshotFiles.directory(
+            fromDefaultsValue: UserDefaults(suiteName: "com.apple.screencapture")?.string(forKey: "location"),
+            home: FileManager.default.homeDirectoryForCurrentUser)
+        let url = CaptureNaming.unique(CaptureNaming.savedName(at: Date()), in: folder) {
+            FileManager.default.fileExists(atPath: $0.path)
+        }
+        try? png.write(to: url)
+    }
+
+    @objc private func setOpacity(_ sender: NSMenuItem) {
+        alphaValue = CGFloat(sender.tag) / 100
+    }
+
+    @objc private func lock() {
+        setLocked(true)
+    }
+}
+
+/// Shows the close button on hover and offers the right-click menu.
+private final class PinnedContentView: NSView {
+    var onHover: (Bool) -> Void = { _ in }
+    var menuProvider: () -> NSMenu? = { nil }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways], owner: self))
+    }
+
+    override func mouseEntered(with event: NSEvent) { onHover(true) }
+    override func mouseExited(with event: NSEvent) { onHover(false) }
+    override func menu(for event: NSEvent) -> NSMenu? { menuProvider() }
+}

@@ -11,7 +11,7 @@ struct CaptureCardView: View {
         if let card = capture.card {
             CaptureCardBody(title: card.title, detail: card.detail, thumbnail: card.thumbnail,
                             saved: card.savedURL != nil,
-                            actions: CaptureCardActions(copy: capture.copy, save: capture.save, pin: nil,
+                            actions: CaptureCardActions(copy: capture.copy, save: capture.save, pin: capture.pin,
                                                         open: capture.open, delete: capture.delete),
                             drag: capture.dragProvider)
                 .overlay(alignment: .topTrailing) {

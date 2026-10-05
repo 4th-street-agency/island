@@ -278,6 +278,18 @@ final class CaptureFeature: ObservableObject, IslandFeature {
         }
     }
 
+    func pin() {
+        guard let card, let image = card.thumbnail else { return }
+        PinnedCaptures.shared.pin(image: image, pointSize: card.pointSize)
+        dismissCard()
+    }
+
+    var hasLockedPins: Bool { PinnedCaptures.shared.hasLocked }
+
+    func unlockPins() {
+        PinnedCaptures.shared.unlockAll()
+    }
+
     /// Removes it from the tray; a saved copy and the clipboard history entry stay.
     func delete() {
         guard let card else { return }
