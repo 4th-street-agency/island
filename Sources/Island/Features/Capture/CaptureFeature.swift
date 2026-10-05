@@ -236,11 +236,19 @@ final class CaptureFeature: ObservableObject, IslandFeature {
             menu.addItem(.separator())
             _ = item("Unlock pinned captures") { [weak self] in self?.unlockPins() }
         }
+        // The menu needs Island active; the app in front gets the keyboard back after it (final review #3).
+        let previous = CaptureOverlayController.frontmostOtherApp()
         NSApp.activate()
         // Centred under the island, so it drops down from it.
         let anchor = menuAnchor()
         let point = anchor.map { NSPoint(x: $0.x - menu.size.width / 2, y: $0.y) } ?? NSEvent.mouseLocation
         menu.popUp(positioning: nil, at: point, in: nil)
+        let overlay = CaptureOverlayController.shared
+        if overlay.isOpen {
+            if overlay.previousApp == nil { overlay.previousApp = previous }
+        } else {
+            previous?.activate()
+        }
     }
 
     // MARK: Timer
@@ -426,19 +434,25 @@ final class CaptureFeature: ObservableObject, IslandFeature {
         dismissCard()
     }
 
-    private var dragEndMonitor: Any?
+    /// While the card's thumbnail is being dragged: the drag watcher leaves it alone (final review #2).
+    private(set) var isDraggingCard = false
+    /// Set by the window controller: whether the pointer is over the island right now.
+    var pointerIsOverIsland: () -> Bool = { false }
+    private var dragPoll: Timer?
 
-    /// The thumbnail's drag. A drag that ends in another app closes the card: a global monitor only sees the mouse
-    /// going up outside Island's windows, which is exactly a drop somewhere else.
+    /// The thumbnail's drag. Drag sessions swallow mouse events, so the end is found by polling the button; a drop
+    /// outside the island (another app, Finder) closes the card.
     func dragProvider() -> NSItemProvider {
         guard let card else { return NSItemProvider() }
-        if let dragEndMonitor { NSEvent.removeMonitor(dragEndMonitor) }
-        dragEndMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { [weak self] _ in
+        isDraggingCard = true
+        dragPoll?.invalidate()
+        dragPoll = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] timer in
             MainActor.assumeIsolated {
-                guard let self else { return }
-                if let monitor = self.dragEndMonitor { NSEvent.removeMonitor(monitor) }
-                self.dragEndMonitor = nil
-                self.dismissCard()
+                guard let self, NSEvent.pressedMouseButtons & 1 == 0 else { return }
+                timer.invalidate()
+                self.dragPoll = nil
+                self.isDraggingCard = false
+                if !self.pointerIsOverIsland() { self.dismissCard() }
             }
         }
         return tray.dragProvider(for: card.item)

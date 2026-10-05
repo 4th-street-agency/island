@@ -70,7 +70,9 @@ final class IslandWindowController {
                 // The pointer may have left while dragging; close if it did.
                 if !dragging, self.tracker?.isInside != true { self.model.send(.pointerExited) }
             },
-            onTick: { [weak self] in self?.tracker?.update() })
+            onTick: { [weak self] in self?.tracker?.update() },
+            ignores: { [weak model] in model?.capture.isDraggingCard ?? false })
+        model.capture.pointerIsOverIsland = { [weak self] in self?.hover(at: NSEvent.mouseLocation) == .island }
     }
 
     /// Escape (keyCode 53) can only reach the panel while it is key. A non-activating panel becomes key without

@@ -45,6 +45,8 @@ final class PinnedCaptureWindow: NSPanel {
         super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel, .resizable], backing: .buffered,
                    defer: false)
         level = .floating
+        // Panels hide when their app deactivates by default; a pin stays whatever is in front.
+        hidesOnDeactivate = false
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         isMovableByWindowBackground = true
         isOpaque = false

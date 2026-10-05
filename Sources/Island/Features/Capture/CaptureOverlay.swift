@@ -28,7 +28,8 @@ final class CaptureOverlayController {
     static let shared = CaptureOverlayController()
 
     private var windows: [CaptureOverlayWindow] = []
-    private var previousApp: NSRunningApplication?
+    /// The app that gets the keyboard back when the overlay closes.
+    var previousApp: NSRunningApplication?
     var selectionViews: [SelectionView] = []
     private var displayObserver: NSObjectProtocol?
     /// Called when a display change cancels the overlay.
@@ -43,8 +44,10 @@ final class CaptureOverlayController {
     }
 
     func open(content: (NSScreen) -> NSView) {
-        close()
-        previousApp = NSWorkspace.shared.frontmostApplication
+        // Switching modes keeps the app to go back to; Island itself never is that app.
+        let previous = previousApp ?? Self.frontmostOtherApp()
+        close(restoringFocus: false)
+        previousApp = previous
         for screen in NSScreen.screens {
             let window = CaptureOverlayWindow(screen: screen)
             let view = content(screen)
@@ -67,15 +70,23 @@ final class CaptureOverlayController {
         (windows.first { $0.frame.contains(mouse) } ?? windows.first)?.makeKeyAndOrderFront(nil)
     }
 
-    func close() {
+    /// The app in front, unless it is Island.
+    static func frontmostOtherApp() -> NSRunningApplication? {
+        let front = NSWorkspace.shared.frontmostApplication
+        return front?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : front
+    }
+
+    func close(restoringFocus: Bool = true) {
         guard !windows.isEmpty else { return }
         for window in windows { window.orderOut(nil) }
         windows = []
         selectionViews = []
         if let displayObserver { NotificationCenter.default.removeObserver(displayObserver) }
         displayObserver = nil
-        previousApp?.activate()
-        previousApp = nil
+        if restoringFocus {
+            previousApp?.activate()
+            previousApp = nil
+        }
     }
 }
 
@@ -138,6 +149,8 @@ final class SelectionView: NSView {
     override var acceptsFirstResponder: Bool { true }
     override func viewDidMoveToWindow() { window?.makeFirstResponder(self) }
     override func cursorUpdate(with event: NSEvent) { NSCursor.crosshair.set() }
+    /// The first click on a display whose overlay is not key still selects (final review #4).
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     private func global(_ event: NSEvent) -> CGPoint {
         let local = convert(event.locationInWindow, from: nil)
@@ -335,6 +348,8 @@ final class WindowPickerView: NSView {
     override var acceptsFirstResponder: Bool { true }
     override func viewDidMoveToWindow() { window?.makeFirstResponder(self) }
     override func cursorUpdate(with event: NSEvent) { NSCursor.pointingHand.set() }
+    /// The first click on a display whose overlay is not key still selects (final review #4).
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func mouseMoved(with event: NSEvent) {
         let local = convert(event.locationInWindow, from: nil)
