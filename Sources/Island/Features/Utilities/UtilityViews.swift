@@ -30,29 +30,36 @@ struct UtilityControls: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            MenuIconButton(symbol: IslandSymbols.keepAwake(on: utilities.keepAwakeOn),
-                           active: utilities.keepAwakeOn, help: "Keep this Mac awake") {
-                if utilities.keepAwakeOn {
-                    return [.item("Stop keeping awake") { utilities.stopKeepAwake() }]
+            // Each icon goes with its feature's switch in Settings > General > Features.
+            if model.enabledFeatures.contains(.timer) {
+                MenuIconButton(symbol: IslandSymbols.keepAwake(on: utilities.keepAwakeOn),
+                               active: utilities.keepAwakeOn, help: "Keep this Mac awake") {
+                    if utilities.keepAwakeOn {
+                        return [.item("Stop keeping awake") { utilities.stopKeepAwake() }]
+                    }
+                    return KeepAwakeDuration.allCases.map { duration in .item(duration.title) { utilities.keepAwake(duration) } }
                 }
-                return KeepAwakeDuration.allCases.map { duration in .item(duration.title) { utilities.keepAwake(duration) } }
             }
             // The Breaks page has no tab icon on the left; this opens it, and stays lit while it shows.
-            Button {
-                withAnimation(IslandMotion.contentIn.animation) { model.send(.selectTab(.breaks)) }
-            } label: {
-                HeaderIcon(symbol: IslandSymbols.screenBreak, selected: model.machine.selectedTab == .breaks)
+            if model.enabledFeatures.contains(.breaks) {
+                Button {
+                    withAnimation(IslandMotion.contentIn.animation) { model.send(.selectTab(.breaks)) }
+                } label: {
+                    HeaderIcon(symbol: IslandSymbols.screenBreak, selected: model.machine.selectedTab == .breaks)
+                }
+                .buttonStyle(PressScaleStyle())
+                .help("Screen breaks")
             }
-            .buttonStyle(PressScaleStyle())
-            .help("Screen breaks")
             // A plain button that opens the Timer tab. The menu it replaced moved to the tab itself.
-            Button {
-                withAnimation(IslandMotion.contentIn.animation) { model.send(.selectTab(.timer)) }
-            } label: {
-                HeaderIcon(symbol: "timer", active: utilities.timer != nil, selected: model.machine.selectedTab == .timer)
+            if model.enabledFeatures.contains(.timer) {
+                Button {
+                    withAnimation(IslandMotion.contentIn.animation) { model.send(.selectTab(.timer)) }
+                } label: {
+                    HeaderIcon(symbol: "timer", active: utilities.timer != nil, selected: model.machine.selectedTab == .timer)
+                }
+                .buttonStyle(PressScaleStyle())
+                .help("Timer")
             }
-            .buttonStyle(PressScaleStyle())
-            .help("Timer")
         }
     }
 }

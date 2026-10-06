@@ -42,9 +42,15 @@ final class CaptureFeature: ObservableObject, IslandFeature {
         next.saveFolder = folder.isEmpty ? nil : URL(fileURLWithPath: folder, isDirectory: true)
         options = next
         if lastArea == nil { lastArea = CaptureArea(stored: Prefs.string(.captureLastArea)) }
-        let bindings = Dictionary(uniqueKeysWithValues: CaptureAction.allCases.compactMap { action in
+        // Switched off in Settings > General > Features: every shortcut is let go and nothing is showing.
+        let on = FeatureSwitch.capture.isOn
+        let bindings = on ? Dictionary(uniqueKeysWithValues: CaptureAction.allCases.compactMap { action in
             CaptureShortcut(stored: Prefs.string(.captureShortcut(for: action))).map { (action, $0) }
-        })
+        }) : [:]
+        if !on {
+            cancelTimer()
+            if card != nil { dismissCard() }
+        }
         if bindings != shortcuts {
             shortcuts = bindings
             applyShortcuts()
@@ -286,7 +292,7 @@ final class CaptureFeature: ObservableObject, IslandFeature {
     // MARK: Private
 
     private func ready() -> Bool {
-        guard !isOnBreak(), !busy else { return false }
+        guard FeatureSwitch.capture.isOn, !isOnBreak(), !busy else { return false }
         guard CaptureEngine.hasPermission else {
             // The first time this puts Island in the Screen Recording list; after that it is the peek alone.
             CGRequestScreenCaptureAccess()

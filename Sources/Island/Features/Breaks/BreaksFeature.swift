@@ -82,7 +82,7 @@ final class BreaksFeature: ObservableObject, IslandFeature {
         pauseForCalendar = Prefs.bool(.breaksSmartPauseCalendar)
         showLive = Prefs.bool(.breaksLiveActivity)
         let settings = Self.storedSettings()
-        let enabled = Prefs.bool(.breaksEnabled)
+        let enabled = Prefs.on(.breaksEnabled, .breaks)
         if !restored {
             // The first sync runs after the prefs defaults are registered, so this is where saved state is read.
             restored = true

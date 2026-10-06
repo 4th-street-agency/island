@@ -47,7 +47,7 @@ final class CalendarFeature: ObservableObject, IslandFeature {
     }
 
     func syncWithPrefs() {
-        let enabled = Prefs.bool(.calendarEnabled)
+        let enabled = Prefs.on(.calendarEnabled, .calendar)
         if enabled, !running {
             running = true
             requestAccess()

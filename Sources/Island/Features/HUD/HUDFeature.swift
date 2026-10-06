@@ -144,7 +144,7 @@ final class HUDFeature: IslandFeature {
     }
 
     func syncWithPrefs() {
-        let enabled = Prefs.bool(.hudEnabled)
+        let enabled = Prefs.on(.hudEnabled, .hud)
         if enabled, !running { start() } else if !enabled, running { stop() }
         let hideSystem = Prefs.bool(.hudHideSystem)
         let trusted = AXIsProcessTrusted()

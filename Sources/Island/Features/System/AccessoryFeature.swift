@@ -29,7 +29,7 @@ final class AccessoryFeature: NSObject, IslandFeature, CBCentralManagerDelegate 
     }
 
     func syncWithPrefs() {
-        let enabled = Prefs.bool(.accessoriesEnabled)
+        let enabled = Prefs.on(.accessoriesEnabled, .power)
         guard enabled else {
             if let notification {
                 notification.unregister()
@@ -72,7 +72,7 @@ final class AccessoryFeature: NSObject, IslandFeature, CBCentralManagerDelegate 
         MainActor.assumeIsolated {
             guard pendingAuthorization != nil, CBManager.authorization != .notDetermined else { return }
             pendingAuthorization = nil
-            guard Prefs.bool(.accessoriesEnabled), CBManager.authorization == .allowedAlways, notification == nil else { return }
+            guard Prefs.on(.accessoriesEnabled, .power), CBManager.authorization == .allowedAlways, notification == nil else { return }
             registerForConnectNotifications()
         }
     }

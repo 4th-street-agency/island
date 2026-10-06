@@ -17,10 +17,12 @@ struct SettingsView: View {
     let model: AppModel
     @ObservedObject var navigation: SettingsNavigation
     @State private var metrics = IslandMetrics(menuBarHeight: 30)
+    /// The sidebar leaves out the pages of features switched off in General (`FeatureSwitch`).
+    @State private var pages = FeatureSwitch.visiblePages(enabled: FeatureSwitch.enabledNow)
 
     var body: some View {
         NavigationSplitView {
-            List(SettingsPage.allCases, selection: selection) { page in
+            List(pages, selection: selection) { page in
                 HStack(spacing: 8) {
                     SettingsIcon(page: page, size: 22)
                     Text(page.title).lineLimit(1)
@@ -40,6 +42,10 @@ struct SettingsView: View {
         .toolbar(removing: .sidebarToggle)
         .environment(\.settingsMetrics, metrics)
         .onReceive(model.$metrics) { metrics = $0 }
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in
+            let next = FeatureSwitch.visiblePages(enabled: FeatureSwitch.enabledNow)
+            if next != pages { pages = next }
+        }
         .frame(minWidth: SettingsLayout.minWindow.width, idealWidth: SettingsLayout.window.width,
                minHeight: SettingsLayout.minWindow.height, idealHeight: SettingsLayout.window.height)
     }

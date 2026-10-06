@@ -110,7 +110,7 @@ final class AppModel: ObservableObject {
         tray.onSelectionChange = { [weak self] in self?.syncTrayHold() }
         tray.onDroppedElsewhere = { [weak self] in self?.send(.escape) }
         capture.onEdit = { [weak self] item in self?.annotate.open(item) }
-        tray.onEdit = { [weak self] item in self?.annotate.open(item) }
+        tray.onEdit = { [weak self] item in if FeatureSwitch.capture.isOn { self?.annotate.open(item) } }
         capture.isOnBreak = { [weak self] in self?.breaks.onBreak != nil }
         breaks.frontmostIsFullScreen = { [weak self] in self?.frontmostIsFullScreen ?? false }
         breaks.calendarCallInProgress = { [weak self] in
@@ -168,8 +168,22 @@ final class AppModel: ObservableObject {
 
     func reloadPrefs() {
         machine.expandOnHover = Prefs.bool(.expandOnHover)
+        let enabled = FeatureSwitch.enabledNow
+        if enabled != enabledFeatures {
+            enabledFeatures = enabled
+            // A tab switched off moves the panel to the first visible one.
+            machine.hiddenTabs = FeatureSwitch.hiddenTabs(enabled: enabled)
+            if machine.selectedTab != .tray { tray.clearSelection() }
+            stats.setActive(machine.isExpanded && machine.selectedTab == .media)
+        }
         objectWillChange.send()
     }
+
+    /// The switches in Settings > General > Features that are on: the panel's tabs and header icons and the
+    /// Settings sidebar follow them.
+    private(set) var enabledFeatures = Set(FeatureSwitch.allCases)
+
+    var visibleTabBarTabs: [PanelTab] { PanelTab.tabBarCases.filter { !machine.hiddenTabs.contains($0) } }
 
     func updateMetrics(_ newMetrics: IslandMetrics) {
         // The screen's metrics never know the peek on show; keep its measured width.

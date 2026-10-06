@@ -21,7 +21,7 @@ final class MediaFeature: ObservableObject, IslandFeature {
     }
 
     func syncWithPrefs() {
-        let enabled = Prefs.bool(.mediaEnabled)
+        let enabled = Prefs.on(.mediaEnabled, .nowPlaying)
         if enabled, bridge == nil {
             let bridge = MediaBridgeProcess { [weak self] message in self?.receive(message) }
             self.bridge = bridge
