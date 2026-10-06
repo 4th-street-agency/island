@@ -107,6 +107,8 @@ final class AppModel: ObservableObject {
         register(utilities)
         register(breaks)
         register(capture)
+        tray.onSelectionChange = { [weak self] in self?.syncTrayHold() }
+        tray.onDroppedElsewhere = { [weak self] in self?.send(.escape) }
         capture.onEdit = { [weak self] item in self?.annotate.open(item) }
         tray.onEdit = { [weak self] item in self?.annotate.open(item) }
         capture.isOnBreak = { [weak self] in self?.breaks.onBreak != nil }
@@ -212,6 +214,11 @@ final class AppModel: ObservableObject {
         var next = machine
         for input in inputs { next.handle(input, primary: primary) }
         machine = next
+        // The tray's selection and open stacks last only while the Tray tab is open.
+        if !machine.isExpanded || machine.selectedTab != .tray {
+            tray.clearSelection()
+            if !machine.isExpanded, !tray.openStacks.isEmpty { tray.openStacks = [] }
+        }
         stats.setActive(machine.isExpanded && machine.selectedTab == .media)
         refresh()
         if machine.isExpanded != wasExpanded {
@@ -325,6 +332,17 @@ final class AppModel: ObservableObject {
                 withAnimation(spring.animation) { self.childSlots[index].split = 1 }
             }
         }
+    }
+
+    /// The panel holds open while the Tray tab has a selection. When the hold ends with the pointer already outside
+    /// (Done, or the last selected item removed), the panel closes as if the pointer had just left.
+    func syncTrayHold() {
+        let hold = machine.isExpanded && machine.selectedTab == .tray && !tray.selection.isEmpty
+        guard hold != machine.holdsOpen else { return }
+        var next = machine
+        next.holdsOpen = hold
+        machine = next
+        if !hold, machine.isExpanded, !machine.isHovering { send(.pointerExited) }
     }
 
     static func contentKey(kind: IslandShapeKind, primary: LiveActivity?) -> String {

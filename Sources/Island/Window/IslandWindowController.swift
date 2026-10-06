@@ -55,11 +55,30 @@ final class IslandWindowController {
             return NSPoint(x: self.panel.frame.minX + island.midX, y: self.panel.frame.maxY - island.maxY - 4)
         }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            let isEscape = event.keyCode == 53
+            let keyCode = event.keyCode
+            let command = event.modifierFlags.contains(.command)
+            let character = event.charactersIgnoringModifiers?.lowercased()
             let handled = MainActor.assumeIsolated { () -> Bool in
-                guard let self, isEscape, event.window === self.panel, self.model.machine.isExpanded else { return false }
-                self.model.send(.escape)
-                return true
+                guard let self, event.window === self.panel, self.model.machine.isExpanded else { return false }
+                let tray = self.model.tray
+                let onTray = self.model.machine.selectedTab == .tray
+                if keyCode == 53 {
+                    // The first Escape clears a tray selection; the next closes the panel.
+                    if onTray, !tray.selection.isEmpty { tray.clearSelection() } else { self.model.send(.escape) }
+                    return true
+                }
+                guard onTray, command else { return false }
+                switch character {
+                case "a":
+                    tray.selectAll()
+                    return true
+                case "c":
+                    guard !tray.selection.isEmpty else { return false }
+                    tray.copySelection()
+                    return true
+                default:
+                    return false
+                }
             }
             return handled ? nil : event
         }
@@ -71,7 +90,7 @@ final class IslandWindowController {
                 if !dragging, self.tracker?.isInside != true { self.model.send(.pointerExited) }
             },
             onTick: { [weak self] in self?.tracker?.update() },
-            ignores: { [weak model] in model?.capture.isDraggingCard ?? false })
+            ignores: { [weak model] in (model?.capture.isDraggingCard ?? false) || (model?.tray.isDraggingOut ?? false) })
         model.capture.pointerIsOverIsland = { [weak self] in self?.hover(at: NSEvent.mouseLocation) == .island }
     }
 
