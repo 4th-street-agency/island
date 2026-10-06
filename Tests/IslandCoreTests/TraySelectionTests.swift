@@ -47,6 +47,15 @@ import Testing
         #expect(selection.ordered(order) == Array(order[0...1]))
     }
 
+    @Test func shiftClickFromAStackKeepsTheWholeStack() {
+        var selection = TraySelection()
+        let stack = Array(order[1...3])
+        selection.toggle(stack)
+        selection.extend(to: [order[0]], order: order)
+        #expect(selection.ordered(order) == Array(order[0...3]))
+        #expect(selection.state(of: stack) == .full)
+    }
+
     @Test func shiftClickWithNoAnchorIsAPlainClick() {
         var selection = TraySelection()
         selection.extend(to: [order[3]], order: order)

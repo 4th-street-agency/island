@@ -219,6 +219,7 @@ final class TrayFeature: ObservableObject, IslandFeature {
     var onDroppedElsewhere: (() -> Void)?
     /// While a drag that started in the tray is in flight: the drop zone stays down and the tray ignores the drop.
     private(set) var isDraggingOut = false
+    private var dragOutPoll: Timer?
 
     var entries: [TrayEntry] { TrayStacks.entries(items) }
     var order: [UUID] { items.map(\.id) }
@@ -291,9 +292,24 @@ final class TrayFeature: ObservableObject, IslandFeature {
 
     func beginDragOut() {
         isDraggingOut = true
+        // A fallback in case the session's end never arrives: without it the tray would refuse every drop until
+        // relaunch. It waits for the button to be up on two polls in a row so the session's own end comes first.
+        var upPolls = 0
+        dragOutPoll?.invalidate()
+        dragOutPoll = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                upPolls = NSEvent.pressedMouseButtons & 1 == 0 ? upPolls + 1 : 0
+                guard let self, upPolls >= 2 else { return }
+                timer.invalidate()
+                self.dragOutPoll = nil
+                self.isDraggingOut = false
+            }
+        }
     }
 
     func endDragOut(dropped: Bool) {
+        dragOutPoll?.invalidate()
+        dragOutPoll = nil
         isDraggingOut = false
         guard dropped else { return }
         clearSelection()

@@ -8,8 +8,8 @@ public enum TraySelectionState: Equatable, Sendable {
 /// screenshot's for a stack.
 public struct TraySelection: Equatable, Sendable {
     public private(set) var selected: Set<UUID> = []
-    /// Where a Shift-click run starts: the last card clicked.
-    private var anchor: UUID?
+    /// Where a Shift-click run starts: the last card clicked (every id of a stack, so the run keeps the whole stack).
+    private var anchor: [UUID] = []
 
     public init() {}
 
@@ -20,39 +20,41 @@ public struct TraySelection: Equatable, Sendable {
     /// A plain click: just this card.
     public mutating func click(_ ids: [UUID]) {
         selected = Set(ids)
-        anchor = ids.first
+        anchor = ids
     }
 
     /// ⌘-click: a fully selected card is removed, otherwise all of it is added.
     public mutating func toggle(_ ids: [UUID]) {
         if state(of: ids) == .full { selected.subtract(ids) } else { selected.formUnion(ids) }
-        anchor = ids.first
+        anchor = ids
     }
 
     /// Shift-click: the run from the anchor to the far end of this card, in `order`. No anchor acts as a click.
     public mutating func extend(to ids: [UUID], order: [UUID]) {
+        let anchorIndices = anchor.compactMap { order.firstIndex(of: $0) }
         let indices = ids.compactMap { order.firstIndex(of: $0) }
-        guard let anchor, let start = order.firstIndex(of: anchor), let low = indices.min(), let high = indices.max() else {
+        guard !anchorIndices.isEmpty, !indices.isEmpty else {
             click(ids)
             return
         }
-        selected = Set(order[min(start, low)...max(start, high)])
+        let all = anchorIndices + indices
+        selected = Set(order[all.min()!...all.max()!])
     }
 
     public mutating func selectAll(_ order: [UUID]) {
         selected = Set(order)
-        anchor = order.first
+        anchor = Array(order.prefix(1))
     }
 
     public mutating func clear() {
         selected = []
-        anchor = nil
+        anchor = []
     }
 
     /// Items that left the tray leave the selection (and stop being the anchor).
     public mutating func keep(only ids: Set<UUID>) {
         selected.formIntersection(ids)
-        if let anchor, !ids.contains(anchor) { self.anchor = nil }
+        anchor.removeAll { !ids.contains($0) }
     }
 
     public func state(of ids: [UUID]) -> TraySelectionState {
