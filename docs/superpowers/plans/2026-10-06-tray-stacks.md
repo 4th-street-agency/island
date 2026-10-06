@@ -1120,3 +1120,27 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 - [ ] **Step 1:** `swift test` (all pass), `./scripts/install.sh`, `./scripts/check-shared-assets.sh build/Island.app` (exit 0).
 - [ ] **Step 2:** Isaac's hands-on pass: stack grouping on real captures; open and close a stack; click, ⌘-click, Shift-click, ⌘A, ⌘C, Escape twice; Copy, Remove and Done in the bar; dragging a selection into another app (all files, panel closes); dropping it back on the island (nothing added); the panel staying open while the pointer leaves with a selection.
 - [ ] **Step 3:** Report in Isaac's format and ask whether to merge `feat/tray-stacks`.
+
+---
+
+## Execution notes (2026-10-06)
+
+Final review (opus): ready after fixes, 0 Critical, 1 Important, 9 Minor. Fixed in e48a6cf: Shift-click from a stack
+now keeps the whole stack (Important 1, test `shiftClickFromAStackKeepsTheWholeStack`), and a fallback poll resets
+the drag-out flag if the drag session never reports its end (Minor 1). Re-review: both resolved, nothing new.
+
+Deferred minors:
+
+2. The hold release reads `machine.isHovering`, which lags the pointer by the hover delay, and can re-enter `send()`
+   (`AppModel.syncTrayHold`).
+3. `holdsOpen` syncs on selection changes only; `tray=selectall` before the panel opens shows a selection without the
+   hold (debug path only).
+4. A click on empty space clears the selection only within the card strip (`TrayViews.swift` TrayCardStrip).
+5. Open stacks are keyed by the newest screenshot's id, so a new capture joining a stack closes it.
+6. The drag image's count and icons can differ from what is dragged (links and text show the disk icon).
+7. After a double-click opens an item, the panel stays held open while the selection remains.
+8. Copy and Remove from the right-click menu act on a stack card differently than on a single card.
+9. Remove writes the tray index once per item.
+
+To check by hand: the hover "x" remove button still takes clicks above the interaction overlay; Ctrl-click still shows
+the menu.
