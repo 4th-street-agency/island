@@ -15,6 +15,8 @@ public struct IslandStateMachine: Equatable, Sendable {
     public private(set) var isDragging = false
     public private(set) var selectedTab: PanelTab = .media
     public var expandOnHover: Bool
+    /// Set by the app while the tray has a selection: the pointer leaving does not close the panel.
+    public var holdsOpen = false
 
     public init(expandOnHover: Bool = false) {
         self.expandOnHover = expandOnHover
@@ -32,7 +34,7 @@ public struct IslandStateMachine: Equatable, Sendable {
             if expandOnHover && !isExpanded && !isDragging && primary?.presentation != .card { open(for: primary) }
         case .pointerExited:
             isHovering = false
-            if isExpanded && !isDragging { isExpanded = false }
+            if isExpanded && !isDragging && !holdsOpen { isExpanded = false }
         case .swipeDown:
             if !isExpanded { open(for: primary) }
         case .swipeUp, .escape:

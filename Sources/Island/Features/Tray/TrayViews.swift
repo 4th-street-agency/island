@@ -50,8 +50,13 @@ struct TrayPage: View {
                                     detail: "Drag files, images or links here to keep them.")
                 } else {
                     VStack(alignment: .leading, spacing: 8) {
-                        ForEach(downloads.active.prefix(2)) { progress in
-                            DownloadRow(progress: progress)
+                        // While selecting, the bar takes the download rows' place.
+                        if tray.selection.isEmpty {
+                            ForEach(downloads.active.prefix(2)) { progress in
+                                DownloadRow(progress: progress)
+                            }
+                        } else {
+                            SelectionBar(tray: tray)
                         }
                         if !tray.items.isEmpty { TrayCardStrip(tray: tray) }
                         Spacer(minLength: 0)
@@ -94,12 +99,82 @@ struct TrayCardStrip: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 10) {
-                ForEach(tray.items) { item in
-                    TrayCard(item: item, tray: tray, thumbnails: tray.thumbnails)
+                ForEach(tray.entries) { entry in
+                    switch entry {
+                    case .single(let item):
+                        TrayCard(item: item, tray: tray, thumbnails: tray.thumbnails)
+                    case .stack(let items):
+                        if tray.openStacks.contains(entry.id) {
+                            StackPill(count: items.count) { tray.openStacks.remove(entry.id) }
+                            ForEach(items) { TrayCard(item: $0, tray: tray, thumbnails: tray.thumbnails) }
+                        } else {
+                            StackCard(entry: entry, tray: tray, thumbnails: tray.thumbnails)
+                        }
+                    }
                 }
             }
             .padding(.vertical, 4)
+            .background(Color.clear.contentShape(Rectangle()).onTapGesture { tray.clearSelection() })
         }
+    }
+}
+
+/// A tray item's picture: its thumbnail, or a symbol for links, text and missing files.
+struct TrayThumbnail: View {
+    let item: TrayItem
+    @ObservedObject var tray: TrayFeature
+    @ObservedObject var thumbnails: ThumbnailCache
+
+    var body: some View {
+        Group {
+            switch item.kind {
+            case .file, .image:
+                if let image = thumbnails.thumbnail(for: item, url: tray.store.fileURL(for: item)) {
+                    Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
+                } else {
+                    placeholder(item.kind == .image ? "photo" : "doc.fill")
+                }
+            case .link:
+                placeholder("link")
+            case .text:
+                Text(item.text ?? "")
+                    .font(.system(size: 9)).foregroundStyle(.white.opacity(0.8))
+                    .padding(6)
+                    .frame(width: 76, height: 76, alignment: .topLeading)
+                    .background(Color.white.opacity(0.08))
+            }
+        }
+        .frame(width: 76, height: 76)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private func placeholder(_ symbol: String) -> some View {
+        ZStack {
+            Color.white.opacity(0.08)
+            Image(systemName: symbol).font(.system(size: 24, weight: .medium)).foregroundStyle(.white.opacity(0.6))
+        }
+    }
+}
+
+/// The selected look (spec "Look"): accent outline, lighter fill, check mark (a dash when a stack is partly selected).
+private struct SelectionLook: ViewModifier {
+    let state: TraySelectionState
+    let hovering: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(.white.opacity(state == .full ? 0.14 : (hovering ? 0.1 : 0.05))))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Color.accentColor, lineWidth: state == .none ? 0 : 2))
+            .overlay(alignment: .topLeading) {
+                if state != .none {
+                    Image(systemName: state == .full ? "checkmark.circle.fill" : "minus.circle.fill")
+                        .font(.system(size: 15)).foregroundStyle(.white, Color.accentColor)
+                        .offset(x: 3, y: 3)
+                        .allowsHitTesting(false)
+                }
+            }
     }
 }
 
@@ -111,16 +186,21 @@ struct TrayCard: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            preview
-                .frame(width: 76, height: 76)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            TrayThumbnail(item: item, tray: tray, thumbnails: thumbnails)
             Text(item.name)
                 .font(.system(size: 10, weight: .medium)).foregroundStyle(.white.opacity(0.75))
                 .lineLimit(1).truncationMode(.middle)
                 .frame(width: 84)
         }
         .padding(6)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.white.opacity(hovering ? 0.1 : 0.05)))
+        .modifier(SelectionLook(state: tray.selection.state(of: [item.id]), hovering: hovering))
+        .overlay(TrayCardInteraction(
+            tray: tray,
+            onClick: { modifiers, count in
+                if count >= 2 { tray.open(item) } else { tray.click([item.id], modifiers: modifiers) }
+            },
+            dragItems: { tray.dragItems(for: [item.id]) },
+            menu: { cardMenu() }))
         .overlay(alignment: .topTrailing) {
             if hovering {
                 Button { withAnimation(IslandMotion.contentOut.animation) { tray.remove(item) } } label: {
@@ -134,43 +214,124 @@ struct TrayCard: View {
         .scaleEffect(hovering ? 1.03 : 1)
         .animation((hovering ? IslandMotion.hoverIn : IslandMotion.hoverOut).animation, value: hovering)
         .onHover { hovering = $0 }
-        .onTapGesture(count: 2) { tray.open(item) }
-        .onDrag { tray.dragProvider(for: item) }
-        .contextMenu {
-            Button("Open") { tray.open(item) }
-            if item.kind == .image, let edit = tray.onEdit { Button("Edit") { edit(item) } }
-            if item.kind == .file || item.kind == .image { Button("Reveal in Finder") { tray.reveal(item) } }
-            Button("AirDrop") { tray.airDrop(item) }
-            Button("Copy") { tray.copy(item) }
-            Divider()
-            Button("Remove from Tray", role: .destructive) { tray.remove(item) }
-        }
     }
 
-    @ViewBuilder
-    private var preview: some View {
-        switch item.kind {
-        case .file, .image:
-            if let image = thumbnails.thumbnail(for: item, url: tray.store.fileURL(for: item)) {
-                Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
-            } else {
-                placeholder(item.kind == .image ? "photo" : "doc.fill")
+    /// The card's right-click menu; with a multi-selection that includes it, Copy and Remove act on all of it.
+    private func cardMenu() -> NSMenu {
+        let menu = NSMenu()
+        let many = tray.selection.contains(item.id) && tray.selection.count > 1
+        menu.addItem(CaptureMenuItem(title: "Open") { tray.open(item) })
+        if item.kind == .image, let edit = tray.onEdit { menu.addItem(CaptureMenuItem(title: "Edit") { edit(item) }) }
+        if item.kind == .file || item.kind == .image {
+            menu.addItem(CaptureMenuItem(title: "Reveal in Finder") { tray.reveal(item) })
+        }
+        menu.addItem(CaptureMenuItem(title: "AirDrop") { tray.airDrop(item) })
+        menu.addItem(CaptureMenuItem(title: many ? "Copy \(tray.selection.count) Items" : "Copy") {
+            many ? tray.copySelection() : tray.copy(item)
+        })
+        menu.addItem(.separator())
+        menu.addItem(CaptureMenuItem(title: many ? "Remove \(tray.selection.count) Items from Tray" : "Remove from Tray") {
+            many ? tray.removeSelection() : tray.remove(item)
+        })
+        return menu
+    }
+}
+
+/// A stack of screenshots (spec "Stacks"): the newest on top, two fanned behind, a count, "N captures".
+struct StackCard: View {
+    let entry: TrayEntry
+    @ObservedObject var tray: TrayFeature
+    @ObservedObject var thumbnails: ThumbnailCache
+    @State private var hovering = false
+
+    var body: some View {
+        let items = entry.items
+        VStack(spacing: 6) {
+            ZStack {
+                if items.count > 2 {
+                    TrayThumbnail(item: items[2], tray: tray, thumbnails: thumbnails)
+                        .rotationEffect(.degrees(-7)).offset(x: -4, y: 2).opacity(0.85)
+                }
+                TrayThumbnail(item: items[1], tray: tray, thumbnails: thumbnails)
+                    .rotationEffect(.degrees(5)).offset(x: 4, y: 1).opacity(0.9)
+                TrayThumbnail(item: items[0], tray: tray, thumbnails: thumbnails)
+                Text("\(items.count)")
+                    .font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
+                    .padding(.horizontal, 7).padding(.vertical, 2)
+                    .background(Capsule().fill(Color.black.opacity(0.75)))
+                    .overlay(Capsule().stroke(Color.white.opacity(0.25)))
+                    .offset(x: 26, y: -30)
             }
-        case .link:
-            placeholder("link")
-        case .text:
-            Text(item.text ?? "")
-                .font(.system(size: 9)).foregroundStyle(.white.opacity(0.8))
-                .padding(6)
-                .frame(width: 76, height: 76, alignment: .topLeading)
-                .background(Color.white.opacity(0.08))
+            .frame(width: 76, height: 76)
+            Text("\(items.count) captures")
+                .font(.system(size: 10, weight: .medium)).foregroundStyle(.white.opacity(0.75))
+                .lineLimit(1).frame(width: 84)
         }
+        .padding(6)
+        .modifier(SelectionLook(state: tray.selection.state(of: entry.ids), hovering: hovering))
+        .overlay(TrayCardInteraction(
+            tray: tray,
+            onClick: { modifiers, _ in
+                if modifiers.contains(.command) || modifiers.contains(.shift) {
+                    tray.click(entry.ids, modifiers: modifiers)
+                } else {
+                    tray.openStacks.insert(entry.id)
+                }
+            },
+            dragItems: { tray.dragItems(for: entry.ids) },
+            menu: {
+                let menu = NSMenu()
+                menu.addItem(CaptureMenuItem(title: "Copy \(items.count) Captures") { tray.copy(items: items) })
+                menu.addItem(CaptureMenuItem(title: "Open Stack") { tray.openStacks.insert(entry.id) })
+                menu.addItem(.separator())
+                menu.addItem(CaptureMenuItem(title: "Remove \(items.count) from Tray") { tray.remove(items: items) })
+                return menu
+            }))
+        .scaleEffect(hovering ? 1.03 : 1)
+        .animation((hovering ? IslandMotion.hoverIn : IslandMotion.hoverOut).animation, value: hovering)
+        .onHover { hovering = $0 }
     }
+}
 
-    private func placeholder(_ symbol: String) -> some View {
-        ZStack {
-            Color.white.opacity(0.08)
-            Image(systemName: symbol).font(.system(size: 24, weight: .medium)).foregroundStyle(.white.opacity(0.6))
+/// An open stack's header: "N captures" with a chevron; a click closes the stack.
+struct StackPill: View {
+    let count: Int
+    let close: () -> Void
+
+    var body: some View {
+        Button(action: close) {
+            HStack(spacing: 4) {
+                Text("\(count) captures").font(.system(size: 11, weight: .semibold))
+                Image(systemName: "chevron.up").font(.system(size: 9, weight: .bold))
+            }
+            .foregroundStyle(.white.opacity(0.85))
+            .padding(.horizontal, 10).padding(.vertical, 5)
+            .background(Capsule().fill(Color.white.opacity(0.12)))
+        }
+        .buttonStyle(.plain)
+        .frame(maxHeight: .infinity)
+    }
+}
+
+/// Shown above the cards while anything is selected (spec "Look").
+struct SelectionBar: View {
+    @ObservedObject var tray: TrayFeature
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text("\(tray.selection.count) selected")
+                .font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                .lineLimit(1).fixedSize()
+            Spacer(minLength: 4)
+            Group {
+                Button("Copy") { tray.copySelection() }
+                    .buttonStyle(TimerPillStyle(fill: .accentColor, foreground: .white, height: 22, font: 11))
+                Button("Remove") { tray.removeSelection() }
+                    .buttonStyle(TimerPillStyle(fill: .white.opacity(0.12), foreground: .white.opacity(0.85), height: 22, font: 11))
+                Button("Done") { tray.clearSelection() }
+                    .buttonStyle(TimerPillStyle(fill: .white.opacity(0.12), foreground: .white.opacity(0.85), height: 22, font: 11))
+            }
+            .fixedSize()
         }
     }
 }

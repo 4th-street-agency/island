@@ -4,7 +4,10 @@ import IslandCore
 
 @MainActor
 final class TrayFeature: ObservableObject, IslandFeature {
-    @Published private(set) var items: [TrayItem] = []
+    @Published private(set) var items: [TrayItem] = [] {
+        // Items that leave the tray leave the selection and the open stacks.
+        didSet { pruneSelection() }
+    }
     let store: TrayStore
     let thumbnails = ThumbnailCache()
     /// Set by `AppModel`: opens an image in the Annotate editor.
@@ -25,7 +28,9 @@ final class TrayFeature: ObservableObject, IslandFeature {
 
     /// Saves dropped files, links, images and text to the tray.
     func accept(_ providers: [NSItemProvider]) -> Bool {
-        DroppedItem.load(providers) { items in
+        // A drag that started in the tray is never added back (spec "Dragging").
+        guard !isDraggingOut else { return false }
+        return DroppedItem.load(providers) { items in
             MainActor.assumeIsolated {
                 for item in items { self.add(item) }
             }
@@ -202,6 +207,126 @@ final class TrayFeature: ObservableObject, IslandFeature {
                                       expiresAt: now.addingTimeInterval(2.5), title: title,
                                       subtitle: subtitle, symbol: "exclamationmark.triangle.fill", tintHex: "#FF9F0A")))
     }
+
+    // MARK: Stacks and selection (2026-10-06)
+
+    @Published private(set) var selection = TraySelection()
+    /// Stacks opened in place, by entry id (the newest screenshot's); closed again when the panel closes.
+    @Published var openStacks: Set<UUID> = []
+    /// Set by `AppModel`: the selection changed (the panel's hold follows it).
+    var onSelectionChange: (() -> Void)?
+    /// Set by `AppModel`: a drag from the tray was dropped in another app.
+    var onDroppedElsewhere: (() -> Void)?
+    /// While a drag that started in the tray is in flight: the drop zone stays down and the tray ignores the drop.
+    private(set) var isDraggingOut = false
+    private var dragOutPoll: Timer?
+
+    var entries: [TrayEntry] { TrayStacks.entries(items) }
+    var order: [UUID] { items.map(\.id) }
+    var selectedItems: [TrayItem] { items(for: selection.ordered(order)) }
+
+    func items(for ids: [UUID]) -> [TrayItem] {
+        ids.compactMap { id in items.first { $0.id == id } }
+    }
+
+    /// A click on a card standing for `ids`: ⌘ toggles, Shift extends, otherwise just this card.
+    func click(_ ids: [UUID], modifiers: NSEvent.ModifierFlags) {
+        if modifiers.contains(.command) {
+            selection.toggle(ids)
+        } else if modifiers.contains(.shift) {
+            selection.extend(to: ids, order: order)
+        } else {
+            selection.click(ids)
+        }
+        onSelectionChange?()
+    }
+
+    func selectAll() {
+        selection.selectAll(order)
+        onSelectionChange?()
+    }
+
+    func clearSelection() {
+        guard !selection.isEmpty else { return }
+        selection.clear()
+        onSelectionChange?()
+    }
+
+    func dragItems(for ids: [UUID]) -> [TrayItem] {
+        items(for: selection.dragSet(for: ids, order: order))
+    }
+
+    func copySelection() {
+        copy(items: selectedItems)
+    }
+
+    /// Every item as its own pasteboard item, in order: files and images as file URLs, links as URLs, text as strings.
+    func copy(items: [TrayItem]) {
+        let writers = items.compactMap(pasteboardWriter(for:))
+        guard !writers.isEmpty else { return }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.writeObjects(writers)
+    }
+
+    func pasteboardWriter(for item: TrayItem) -> NSPasteboardWriting? {
+        switch item.kind {
+        case .file, .image:
+            guard let url = store.fileURL(for: item), FileManager.default.fileExists(atPath: url.path) else { return nil }
+            return url as NSURL
+        case .link:
+            return item.link.flatMap(URL.init(string:)).map { $0 as NSURL }
+        case .text:
+            return (item.text ?? "") as NSString
+        }
+    }
+
+    func removeSelection() {
+        remove(items: selectedItems)
+        clearSelection()
+    }
+
+    func remove(items: [TrayItem]) {
+        for item in items { remove(item) }
+    }
+
+    func beginDragOut() {
+        isDraggingOut = true
+        // A fallback in case the session's end never arrives: without it the tray would refuse every drop until
+        // relaunch. It waits for the button to be up on two polls in a row so the session's own end comes first.
+        var upPolls = 0
+        dragOutPoll?.invalidate()
+        dragOutPoll = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                upPolls = NSEvent.pressedMouseButtons & 1 == 0 ? upPolls + 1 : 0
+                guard let self, upPolls >= 2 else { return }
+                timer.invalidate()
+                self.dragOutPoll = nil
+                self.isDraggingOut = false
+            }
+        }
+    }
+
+    func endDragOut(dropped: Bool) {
+        dragOutPoll?.invalidate()
+        dragOutPoll = nil
+        isDraggingOut = false
+        guard dropped else { return }
+        clearSelection()
+        onDroppedElsewhere?()
+    }
+
+    private func pruneSelection() {
+        let ids = Set(order)
+        var next = selection
+        next.keep(only: ids)
+        if next != selection {
+            selection = next
+            onSelectionChange?()
+        }
+        let open = openStacks.filter(ids.contains)
+        if open != openStacks { openStacks = open }
+    }
 }
 
 /// One dropped thing, loaded from its item provider.
@@ -267,4 +392,5 @@ private final class LoadedItems: @unchecked Sendable {
         defer { lock.unlock() }
         return items.keys.sorted().compactMap { items[$0] }
     }
+
 }

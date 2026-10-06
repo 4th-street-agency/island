@@ -216,3 +216,24 @@ import Testing
         #expect(machine.shapeKind(primary: media) == .compact)
     }
 }
+
+/// Tray multi-select (2026-10-06): while the tray has a selection the panel stays open when the pointer leaves.
+@Suite struct HoldsOpenTests {
+    @Test func aHeldPanelStaysOpenWhenThePointerLeaves() {
+        var machine = IslandStateMachine()
+        machine.handle(.click, primary: nil)
+        machine.holdsOpen = true
+        machine.handle(.pointerExited, primary: nil)
+        #expect(machine.isExpanded)
+        // Escape still closes it.
+        machine.handle(.escape, primary: nil)
+        #expect(!machine.isExpanded)
+    }
+
+    @Test func notHeldItClosesAsBefore() {
+        var machine = IslandStateMachine()
+        machine.handle(.click, primary: nil)
+        machine.handle(.pointerExited, primary: nil)
+        #expect(!machine.isExpanded)
+    }
+}

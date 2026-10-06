@@ -46,6 +46,13 @@ extension AppModel {
         case "done": annotate.doneAll()
         default: break
         }
+        // `tray=selectall`, `copy` and `clear` drive the tray selection (for checks without a mouse).
+        switch query["tray"] {
+        case "selectall": tray.selectAll()
+        case "copy": tray.copySelection()
+        case "clear": tray.clearSelection()
+        default: break
+        }
         switch query["capture"] {
         case "overlay": CaptureOverlayController.shared.showProof()
         case "close": CaptureOverlayController.shared.close()
