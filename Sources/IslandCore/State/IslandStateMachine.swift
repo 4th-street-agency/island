@@ -17,6 +17,10 @@ public struct IslandStateMachine: Equatable, Sendable {
     public var expandOnHover: Bool
     /// Set by the app while the tray has a selection: the pointer leaving does not close the panel.
     public var holdsOpen = false
+    /// Tabs of features switched off in Settings (`FeatureSwitch`): never selected, and the selected tab moves off one.
+    public var hiddenTabs: Set<PanelTab> = [] {
+        didSet { if hiddenTabs.contains(selectedTab), let tab = firstVisibleTab { selectedTab = tab } }
+    }
 
     public init(expandOnHover: Bool = false) {
         self.expandOnHover = expandOnHover
@@ -40,18 +44,23 @@ public struct IslandStateMachine: Equatable, Sendable {
         case .swipeUp, .escape:
             isExpanded = false
         case .selectTab(let tab):
-            selectedTab = tab
+            if !hiddenTabs.contains(tab) { selectedTab = tab }
         case .dragStarted:
             isDragging = true
             // An open panel stays open while dragging, and the Tray tab's halves become the drop targets.
-            if isExpanded { selectedTab = .tray }
+            if isExpanded && !hiddenTabs.contains(.tray) { selectedTab = .tray }
         case .dragEnded:
             isDragging = false
         case .clickChild(let kind):
             guard !isExpanded else { return }
-            if let tab = kind.clickTab { selectedTab = tab }
+            if let tab = kind.clickTab, !hiddenTabs.contains(tab) { selectedTab = tab }
             isExpanded = true
         }
+    }
+
+    /// The tab bar's first visible tab, else any visible tab (Timer, Breaks).
+    private var firstVisibleTab: PanelTab? {
+        (PanelTab.tabBarCases + PanelTab.allCases).first { !hiddenTabs.contains($0) }
     }
 
     /// The child circle shows only beside a collapsed island: never with the panel open or the drop zone up.
@@ -68,7 +77,7 @@ public struct IslandStateMachine: Equatable, Sendable {
     /// Every way of opening (click, hover, swipe down) opens on the live activity's own page, else the last tab
     /// (Isaac 2026-10-02).
     private mutating func open(for primary: LiveActivity?) {
-        if let tab = primary?.kind.clickTab { selectedTab = tab }
+        if let tab = primary?.kind.clickTab, !hiddenTabs.contains(tab) { selectedTab = tab }
         isExpanded = true
     }
 }

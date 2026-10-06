@@ -46,6 +46,17 @@ public enum PrefKey: String, CaseIterable, Sendable {
     case accessoriesEnabled = "accessories.enabled"
     case timerDefaultMinutes = "timer.defaultMinutes"
     case airPodsMaxColor = "accessories.airPodsMaxColor"
+    // Settings > General > Features (2026-10-06): off stops a feature and hides it.
+    case featureNowPlaying = "feature.nowPlaying"
+    case featureCalendar = "feature.calendar"
+    case featureAgents = "feature.agents"
+    case featureBreaks = "feature.breaks"
+    case featureTimer = "feature.timer"
+    case featureTray = "feature.tray"
+    case featureClipboard = "feature.clipboard"
+    case featureCapture = "feature.capture"
+    case featureHUD = "feature.hud"
+    case featurePower = "feature.power"
     case menuBarIcon = "general.menuBarIcon"
     case calendarHidden = "calendar.hidden"
     // Screen breaks (spec 5.1). Lengths are in seconds; snoozes per day 0 is unlimited.
