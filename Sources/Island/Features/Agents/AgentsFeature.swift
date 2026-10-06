@@ -36,7 +36,8 @@ final class AgentsFeature: ObservableObject, IslandFeature {
     }
 
     func syncWithPrefs() {
-        let enabled = Prefs.bool(.claudeEnabled) || Prefs.bool(.codexEnabled) || Prefs.bool(.cursorEnabled)
+        let enabled = FeatureSwitch.agents.isOn
+            && (Prefs.bool(.claudeEnabled) || Prefs.bool(.codexEnabled) || Prefs.bool(.cursorEnabled))
         if enabled, !running {
             running = true
             let inboxURL = IslandPaths.agentInbox()

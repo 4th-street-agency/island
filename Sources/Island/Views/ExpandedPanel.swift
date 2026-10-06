@@ -34,7 +34,12 @@ struct ExpandedPanel: View {
         let size = model.metrics.size(for: .expanded)
         VStack(spacing: 10) {
             PanelHeader(model: model)
-            PanelPage(model: model, tab: model.machine.selectedTab)
+            // Only when every feature with a page is switched off is the selected tab hidden.
+            Group {
+                if !model.machine.hiddenTabs.contains(model.machine.selectedTab) {
+                    PanelPage(model: model, tab: model.machine.selectedTab)
+                }
+            }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .id(model.machine.selectedTab)
                 .transition(.islandContent(height: 24))
@@ -53,7 +58,7 @@ struct PanelHeader: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            ForEach(PanelTab.tabBarCases, id: \.self) { tab in
+            ForEach(model.visibleTabBarTabs, id: \.self) { tab in
                 let selected = model.machine.selectedTab == tab
                 Button {
                     withAnimation(IslandMotion.contentIn.animation) { model.send(.selectTab(tab)) }

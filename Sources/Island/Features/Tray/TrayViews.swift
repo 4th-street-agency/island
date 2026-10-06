@@ -221,7 +221,7 @@ struct TrayCard: View {
         let menu = NSMenu()
         let many = tray.selection.contains(item.id) && tray.selection.count > 1
         menu.addItem(CaptureMenuItem(title: "Open") { tray.open(item) })
-        if item.kind == .image, let edit = tray.onEdit { menu.addItem(CaptureMenuItem(title: "Edit") { edit(item) }) }
+        if item.kind == .image, FeatureSwitch.capture.isOn, let edit = tray.onEdit { menu.addItem(CaptureMenuItem(title: "Edit") { edit(item) }) }
         if item.kind == .file || item.kind == .image {
             menu.addItem(CaptureMenuItem(title: "Reveal in Finder") { tray.reveal(item) })
         }

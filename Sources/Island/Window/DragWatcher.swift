@@ -36,7 +36,7 @@ final class DragWatcher {
         }
         let pasteboard = NSPasteboard(name: .drag)
         if !wasDown { countAtMouseDown = pasteboard.changeCount }
-        if !isDragging, !ignores(), Prefs.bool(.dropWhileDragging), pasteboard.changeCount != countAtMouseDown,
+        if !isDragging, !ignores(), Prefs.on(.dropWhileDragging, .tray), pasteboard.changeCount != countAtMouseDown,
            Self.hasDroppableContent(pasteboard) {
             isDragging = true
             onChange(true)

@@ -34,6 +34,13 @@ extension AppModel {
         case "close": NotificationCenter.default.post(name: .islandCloseSettings, object: nil)
         default: break
         }
+        // `features=off:breaks,timer` switches those features off in General > Features (`on:` back on; `on:all`).
+        if let spec = query["features"], let colon = spec.firstIndex(of: ":") {
+            let on = spec[..<colon] == "on"
+            let names = spec[spec.index(after: colon)...].split(separator: ",").map(String.init)
+            let picked = names == ["all"] ? FeatureSwitch.allCases : names.compactMap(FeatureSwitch.init(rawValue:))
+            for feature in picked { Prefs.set(on, feature.prefKey) }
+        }
         if let timer = query["timer"] { runTimerDebug(timer) }
         // `capture=overlay` shows the capture overlay proof on every display; `capture=close` closes it.
         // `annotate=render` writes the sample PNG; `open` and `sample` open the newest capture in the editor (`sample`

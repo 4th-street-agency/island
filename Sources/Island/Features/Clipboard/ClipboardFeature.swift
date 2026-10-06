@@ -28,7 +28,7 @@ final class ClipboardFeature: ObservableObject, IslandFeature {
     }
 
     func syncWithPrefs() {
-        let enabled = Prefs.bool(.clipboardEnabled)
+        let enabled = Prefs.on(.clipboardEnabled, .clipboard)
         // A shorter retention applies at once rather than on the next hourly prune.
         let retention = Prefs.int(.clipboardRetentionDays)
         if retention != retentionDays {

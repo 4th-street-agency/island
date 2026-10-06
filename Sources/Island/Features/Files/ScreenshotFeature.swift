@@ -20,7 +20,7 @@ final class ScreenshotFeature: IslandFeature {
     }
 
     func syncWithPrefs() {
-        let enabled = Prefs.bool(.screenshotsToTray)
+        let enabled = Prefs.on(.screenshotsToTray, .tray)
         // Held on a fresh install until the tour's Grant button: opening the folder is what asks macOS.
         if enabled, watcher == nil, !opening, !PermissionGate.holds(.files) {
             let folder = Self.folder()
@@ -33,7 +33,7 @@ final class ScreenshotFeature: IslandFeature {
                     self.opening = false
                     self.folderAccess = watcher != nil
                     // Turned off while the folder was opening: let the watcher go.
-                    guard Prefs.bool(.screenshotsToTray) else { return }
+                    guard Prefs.on(.screenshotsToTray, .tray) else { return }
                     self.directory = folder
                     self.seen = Set(names)
                     self.watcher = watcher

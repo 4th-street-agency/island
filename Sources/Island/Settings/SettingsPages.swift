@@ -55,6 +55,12 @@ struct GeneralSettings: View {
                           caption: "Without the icon, open Settings from the gear in the island, or by opening Island again from Spotlight or Applications.",
                           isOn: $menuBarIcon)
             }
+            SettingsGroup(title: "Features",
+                          caption: "Turning a feature off stops it and hides it from the island, the panel and Settings.") {
+                ForEach(FeatureSwitch.allCases) { feature in
+                    FeatureToggleRow(feature: feature)
+                }
+            }
             SettingsGroup {
                 SettingsRow(title: "Welcome tour", caption: "A short walk through what Island does and where things live.") {
                     Button("Show the welcome tour again") {
@@ -72,6 +78,21 @@ struct GeneralSettings: View {
     private func refreshLaunchAtLogin() {
         needsApproval = LaunchAtLogin.status == .requiresApproval
         if launchAtLogin != LaunchAtLogin.isOn { launchAtLogin = LaunchAtLogin.isOn }
+    }
+}
+
+/// One switch in General > Features, written straight to its preference.
+private struct FeatureToggleRow: View {
+    let feature: FeatureSwitch
+    @AppStorage private var isOn: Bool
+
+    init(feature: FeatureSwitch) {
+        self.feature = feature
+        _isOn = AppStorage(wrappedValue: true, feature.prefKey.rawValue)
+    }
+
+    var body: some View {
+        ToggleRow(title: feature.title, isOn: $isOn)
     }
 }
 

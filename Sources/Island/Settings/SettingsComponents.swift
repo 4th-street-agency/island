@@ -87,6 +87,8 @@ extension SettingsPageView where Preview == EmptyView {
 /// that is false) leave no divider behind.
 struct SettingsGroup<Content: View>: View {
     var title: String? = nil
+    /// A note under the group's box, the way System Settings explains a group.
+    var caption: String? = nil
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -105,6 +107,11 @@ struct SettingsGroup<Content: View>: View {
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.045)))
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
+            if let caption {
+                Text(caption).font(.system(size: 11)).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 2)
+            }
         }
     }
 }

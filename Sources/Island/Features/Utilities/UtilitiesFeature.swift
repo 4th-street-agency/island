@@ -23,6 +23,11 @@ final class UtilitiesFeature: ObservableObject, IslandFeature {
     /// Also runs on every prefs change, so this is where the remembered length is read (the prefs defaults are
     /// registered after the model is built).
     func syncWithPrefs() {
+        // Switched off in Settings > General > Features: no timer and no keep awake.
+        if !FeatureSwitch.timer.isOn {
+            if timer != nil { cancelTimer() }
+            if keepAwakeOn { stopKeepAwake() }
+        }
         // A pick still waiting to be saved is newer than what the prefs hold.
         guard pendingSave == nil else { return }
         let stored = Self.storedDefaultMinutes()
@@ -31,6 +36,7 @@ final class UtilitiesFeature: ObservableObject, IslandFeature {
 
     func keepAwake(_ duration: KeepAwakeDuration) {
         stopKeepAwake()
+        guard FeatureSwitch.timer.isOn else { return }
         var id: IOPMAssertionID = 0
         let result = IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString,
                                                  IOPMAssertionLevel(kIOPMAssertionLevelOn),
@@ -72,6 +78,7 @@ final class UtilitiesFeature: ObservableObject, IslandFeature {
 
     func startTimer(minutes: Int) {
         if pendingSave != nil { saveDefaultMinutes() }
+        guard FeatureSwitch.timer.isOn else { return }
         timer = CountdownTimer(startedAt: Date(), duration: TimeInterval(minutes * 60))
         publish(Date())
     }

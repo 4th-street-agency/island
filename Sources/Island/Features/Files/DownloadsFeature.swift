@@ -24,7 +24,7 @@ final class DownloadsFeature: ObservableObject, IslandFeature {
     }
 
     func syncWithPrefs() {
-        let enabled = Prefs.bool(.downloadsEnabled)
+        let enabled = Prefs.on(.downloadsEnabled, .tray)
         // Held on a fresh install until the tour's Grant button: opening the folder is what asks macOS.
         if enabled, watcher == nil, !opening, !PermissionGate.holds(.files) {
             opening = true
@@ -36,7 +36,7 @@ final class DownloadsFeature: ObservableObject, IslandFeature {
                     self.opening = false
                     self.folderAccess = watcher != nil
                     // Turned off while the folder was opening: let the watcher go.
-                    guard Prefs.bool(.downloadsEnabled), let watcher else { return }
+                    guard Prefs.on(.downloadsEnabled, .tray), let watcher else { return }
                     self.watcher = watcher
                     self.poll(Date())
                 }

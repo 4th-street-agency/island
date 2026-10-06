@@ -28,6 +28,9 @@ enum Prefs {
             .captureFreeze: false, .captureWindowShadow: true, .captureHideDesktopIcons: false, .captureCopy: true,
             .captureCardSeconds: 6.0, .captureSaveFolder: "", .captureLastArea: "",
             .breaksDoubleEscapeSkips: true, .breaksOvertimeNudge: true, .breaksLiveActivity: true,
+            .featureNowPlaying: true, .featureCalendar: true, .featureAgents: true, .featureBreaks: true,
+            .featureTimer: true, .featureTray: true, .featureClipboard: true, .featureCapture: true, .featureHUD: true,
+            .featurePower: true,
         ]
         UserDefaults.standard.register(defaults: Dictionary(uniqueKeysWithValues: defaults.map { ($0.key.rawValue, $0.value) }))
     }
@@ -37,6 +40,8 @@ enum Prefs {
     static func int(_ key: PrefKey) -> Int { UserDefaults.standard.integer(forKey: key.rawValue) }
     static func string(_ key: PrefKey) -> String { UserDefaults.standard.string(forKey: key.rawValue) ?? "" }
     static func set(_ value: Any?, _ key: PrefKey) { UserDefaults.standard.set(value, forKey: key.rawValue) }
+    /// A feature's own control and its switch in Settings > General > Features.
+    static func on(_ key: PrefKey, _ feature: FeatureSwitch) -> Bool { bool(key) && feature.isOn }
 
     /// Decides at launch whether the tour shows, before any feature starts: an upgrade is marked done, and a fresh
     /// install holds the permissions its features would otherwise ask for at once. True when the tour should show.
@@ -74,4 +79,11 @@ enum PermissionGate {
         guard holds(permission) else { return }
         Prefs.set(PermissionHold.releasing(permission, from: Prefs.string(.heldPermissions)), .heldPermissions)
     }
+}
+
+extension FeatureSwitch {
+    /// Its switch in Settings > General > Features.
+    var isOn: Bool { Prefs.bool(prefKey) }
+
+    static var enabledNow: Set<FeatureSwitch> { enabled(Prefs.bool) }
 }

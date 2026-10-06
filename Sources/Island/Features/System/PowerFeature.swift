@@ -14,7 +14,7 @@ final class PowerFeature: IslandFeature {
     }
 
     func syncWithPrefs() {
-        let enabled = Prefs.bool(.powerAlerts)
+        let enabled = Prefs.on(.powerAlerts, .power)
         if enabled, source == nil { start() } else if !enabled, source != nil { stop() }
     }
 
