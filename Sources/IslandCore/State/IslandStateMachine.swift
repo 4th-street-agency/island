@@ -28,7 +28,8 @@ public struct IslandStateMachine: Equatable, Sendable {
             if isExpanded { isExpanded = false } else { open(for: primary) }
         case .pointerEntered:
             isHovering = true
-            if expandOnHover && !isExpanded && primary?.presentation != .card { open(for: primary) }
+            // A drag over the island keeps the drop zone up (Isaac 2026-10-06): hover never opens the panel mid-drag.
+            if expandOnHover && !isExpanded && !isDragging && primary?.presentation != .card { open(for: primary) }
         case .pointerExited:
             isHovering = false
             if isExpanded && !isDragging { isExpanded = false }

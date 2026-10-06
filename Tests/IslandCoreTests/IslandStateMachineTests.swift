@@ -187,3 +187,32 @@ import Testing
         #expect(!machine.isExpanded)
     }
 }
+
+/// Isaac 2026-10-06: dragging a file onto the island opened the panel (expand on hover) instead of the drop zone,
+/// so the file could not be dropped into the tray.
+@Suite struct DragHoverTests {
+    let media = LiveActivity(id: "media", kind: .nowPlaying, presentation: .compact, startedAt: Date())
+
+    @Test func hoveringDuringADragKeepsTheDropZone() {
+        var machine = IslandStateMachine(expandOnHover: true)
+        machine.handle(.dragStarted, primary: media)
+        machine.handle(.pointerEntered, primary: media)
+        #expect(!machine.isExpanded)
+        #expect(machine.shapeKind(primary: media) == .dropZone)
+    }
+
+    @Test func hoverStillOpensThePanelWhenNothingIsDragged() {
+        var machine = IslandStateMachine(expandOnHover: true)
+        machine.handle(.pointerEntered, primary: media)
+        #expect(machine.isExpanded)
+    }
+
+    @Test func aDragThatEndsWithThePointerStillOverTheIslandDoesNotOpenIt() {
+        var machine = IslandStateMachine(expandOnHover: true)
+        machine.handle(.dragStarted, primary: media)
+        machine.handle(.pointerEntered, primary: media)
+        machine.handle(.dragEnded, primary: media)
+        #expect(!machine.isExpanded)
+        #expect(machine.shapeKind(primary: media) == .compact)
+    }
+}
