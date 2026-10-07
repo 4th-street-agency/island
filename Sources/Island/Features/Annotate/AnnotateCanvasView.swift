@@ -59,6 +59,46 @@ final class AnnotateCanvasView: NSView {
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+    // MARK: Cursor
+
+    /// The cursor says what a press does (Isaac 2026-10-07): resize arrows over the selected mark's handles, a hand
+    /// over a mark it would move, else the arrow (the crosshair while drawing would hide the mark under it).
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        for area in trackingAreas { removeTrackingArea(area) }
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .cursorUpdate, .activeAlways, .inVisibleRect],
+                                       owner: self))
+    }
+
+    override func mouseMoved(with event: NSEvent) { updateCursor(event) }
+    override func cursorUpdate(with event: NSEvent) { updateCursor(event) }
+
+    private func updateCursor(_ event: NSEvent) {
+        cursor(at: event).set()
+    }
+
+    private func cursor(at event: NSEvent) -> NSCursor {
+        guard drag == nil, textField == nil, model.cropDraft == nil, model.tool != .crop else { return .arrow }
+        let viewPoint = convert(event.locationInWindow, from: nil)
+        if let id = model.selection, let mark = model.document.mark(id: id), let h = handle(at: viewPoint, of: mark) {
+            return Self.cursor(for: h)
+        }
+        let hit = MarkGeometry.hitTest(imagePoint(event), in: model.document, textBounds: MarkRenderer.textBounds,
+                                       reach: MarkHitReach.forTool(model.tool))
+        return hit == nil ? .arrow : .openHand
+    }
+
+    private static func cursor(for handle: MarkHandle) -> NSCursor {
+        let positions: [NSCursor.FrameResizePosition] = [.topLeft, .top, .topRight, .right, .bottomRight, .bottom,
+                                                         .bottomLeft, .left]
+        switch handle {
+        case .box(let index) where positions.indices.contains(index):
+            return .frameResize(position: positions[index], directions: .all)
+        default:
+            return .crosshair
+        }
+    }
+
     // MARK: Layout
 
     var shownRect: CGRect {
@@ -153,7 +193,7 @@ final class AnnotateCanvasView: NSView {
     private func handle(at viewPoint: CGPoint, of mark: Mark) -> MarkHandle? {
         MarkGeometry.handles(of: mark).first { handle in
             let p = layout.toView(MarkGeometry.position(of: handle, in: mark))
-            return hypot(p.x - viewPoint.x, p.y - viewPoint.y) <= 6
+            return hypot(p.x - viewPoint.x, p.y - viewPoint.y) <= MarkGeometry.handleReach
         }
     }
 
@@ -173,7 +213,8 @@ final class AnnotateCanvasView: NSView {
             live = model.document
             return
         }
-        let hit = MarkGeometry.hitTest(point, in: model.document, textBounds: MarkRenderer.textBounds)
+        let hit = MarkGeometry.hitTest(point, in: model.document, textBounds: MarkRenderer.textBounds,
+                                       reach: MarkHitReach.forTool(model.tool))
         switch MarkPress.action(tool: model.tool, selection: model.selection, hit: hit, clickCount: event.clickCount) {
         case .editOrMove(let id):
             if case .text = model.document.mark(id: id)?.shape {
@@ -185,6 +226,7 @@ final class AnnotateCanvasView: NSView {
             model.select(MarkPress.selected(from: hit, fallback: id))
             drag = .moving(id: id, last: point)
             live = model.document
+            NSCursor.closedHand.set()
             return
         case .deselect:
             model.select(nil)
@@ -249,6 +291,7 @@ final class AnnotateCanvasView: NSView {
             drag = nil
             live = nil
             needsDisplay = true
+            updateCursor(event)
         }
         switch drag {
         case .drawing(let id, let tool, let start, let points):

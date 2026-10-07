@@ -66,8 +66,8 @@ public enum MarkTool: String, CaseIterable, Sendable {
     case pointer, arrow, rectangle, filledRectangle, ellipse, line, pencil, highlighter, text, counter, spotlight,
          blur, pixelate, crop
 
-    /// The toolbar, in the spec's order; the pointer has no button (Escape or V).
-    public static let toolbar: [MarkTool] = allCases.filter { $0 != .pointer }
+    /// The toolbar, Select first (Isaac 2026-10-07), then the spec's order.
+    public static let toolbar: [MarkTool] = allCases
 
     public var key: Character? {
         let keys: [MarkTool: Character] = [
