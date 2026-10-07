@@ -21,9 +21,10 @@ import Testing
     }
 
     @Test func toolsRunInTheToolbarOrderWithTheirKeys() {
-        #expect(MarkTool.toolbar == [.arrow, .rectangle, .filledRectangle, .ellipse, .line, .pencil, .highlighter, .text,
-                                     .counter, .spotlight, .blur, .pixelate, .crop])
-        #expect(MarkTool.toolbar.compactMap(\.key) == Array("arfolphtnsbxc"))
+        // Select leads the toolbar (Isaac 2026-10-07: a mark could not be found again to move it).
+        #expect(MarkTool.toolbar == [.pointer, .arrow, .rectangle, .filledRectangle, .ellipse, .line, .pencil,
+                                     .highlighter, .text, .counter, .spotlight, .blur, .pixelate, .crop])
+        #expect(MarkTool.toolbar.compactMap(\.key) == Array("varfolphtnsbxc"))
         #expect(MarkTool.forKey("v") == .pointer)
         #expect(MarkTool.forKey("A") == .arrow)
         #expect(MarkTool.forKey("z") == nil)
@@ -116,17 +117,47 @@ import Testing
         var document = MarkDocument(imageSize: CGSize(width: 500, height: 500))
         let outline = box(CGRect(x: 100, y: 100, width: 200, height: 100))
         document.add(outline)
-        #expect(MarkGeometry.hitTest(CGPoint(x: 105, y: 150), in: document, textBounds: none) == outline.id)
-        #expect(MarkGeometry.hitTest(CGPoint(x: 200, y: 150), in: document, textBounds: none) == nil)
+        #expect(MarkGeometry.hitTest(CGPoint(x: 105, y: 150), in: document, textBounds: none, reach: .outline) == outline.id)
+        #expect(MarkGeometry.hitTest(CGPoint(x: 200, y: 150), in: document, textBounds: none, reach: .outline) == nil)
         // Outside the stroke's reach: 6 pt of tolerance plus half the 4 pt stroke.
-        #expect(MarkGeometry.hitTest(CGPoint(x: 91, y: 150), in: document, textBounds: none) == nil)
+        #expect(MarkGeometry.hitTest(CGPoint(x: 91, y: 150), in: document, textBounds: none, reach: .outline) == nil)
+    }
+
+    /// The Select tool grabs a box or an ellipse anywhere inside it (Isaac 2026-10-07, A).
+    @Test func theSelectToolGrabsInsideShapes() {
+        var document = MarkDocument(imageSize: CGSize(width: 500, height: 500))
+        let outline = box(CGRect(x: 100, y: 100, width: 200, height: 100))
+        let oval = Mark(shape: .ellipse(CGRect(x: 300, y: 300, width: 100, height: 60)), color: .red, width: .medium)
+        document.add(outline)
+        document.add(oval)
+        #expect(MarkGeometry.hitTest(CGPoint(x: 200, y: 150), in: document, textBounds: none, reach: .area) == outline.id)
+        #expect(MarkGeometry.hitTest(CGPoint(x: 350, y: 330), in: document, textBounds: none, reach: .area) == oval.id)
+        #expect(MarkGeometry.hitTest(CGPoint(x: 350, y: 330), in: document, textBounds: none, reach: .outline) == nil)
+        #expect(MarkGeometry.hitTest(CGPoint(x: 91, y: 150), in: document, textBounds: none, reach: .area) == nil)
+    }
+
+    /// With a drawing tool, a spotlight, blur or pixelate box is grabbed by its edge, so marks can be drawn inside it.
+    @Test func drawingToolsGrabAreaMarksByTheirEdge() {
+        var document = MarkDocument(imageSize: CGSize(width: 500, height: 500))
+        let blur = Mark(shape: .blur(CGRect(x: 100, y: 100, width: 200, height: 200)), color: .red, width: .medium)
+        document.add(blur)
+        #expect(MarkGeometry.hitTest(CGPoint(x: 200, y: 200), in: document, textBounds: none, reach: .outline) == nil)
+        #expect(MarkGeometry.hitTest(CGPoint(x: 103, y: 200), in: document, textBounds: none, reach: .outline) == blur.id)
+        #expect(MarkGeometry.hitTest(CGPoint(x: 200, y: 200), in: document, textBounds: none, reach: .area) == blur.id)
+    }
+
+    @Test func eachToolPressesWithItsReach() {
+        #expect(MarkHitReach.forTool(.pointer) == .area)
+        #expect(MarkHitReach.forTool(.rectangle) == .outline)
+        #expect(MarkHitReach.forTool(.blur) == .outline)
+        #expect(MarkGeometry.handleReach == 9)
     }
 
     @Test func filledShapesAreHitAnywhereInside() {
         var document = MarkDocument(imageSize: CGSize(width: 500, height: 500))
         let fill = box(CGRect(x: 100, y: 100, width: 200, height: 100), filled: true)
         document.add(fill)
-        #expect(MarkGeometry.hitTest(CGPoint(x: 200, y: 150), in: document, textBounds: none) == fill.id)
+        #expect(MarkGeometry.hitTest(CGPoint(x: 200, y: 150), in: document, textBounds: none, reach: .outline) == fill.id)
     }
 
     @Test func theTopmostMarkWins() {
@@ -135,12 +166,12 @@ import Testing
         let above = Mark(shape: .line(start: CGPoint(x: 0, y: 150), end: CGPoint(x: 400, y: 150)), color: .red, width: .medium)
         document.add(below)
         document.add(above)
-        #expect(MarkGeometry.hitTest(CGPoint(x: 200, y: 152), in: document, textBounds: none) == above.id)
+        #expect(MarkGeometry.hitTest(CGPoint(x: 200, y: 152), in: document, textBounds: none, reach: .area) == above.id)
         // A blur draws under every other mark, so it is never above them.
         let blur = Mark(shape: .blur(CGRect(x: 0, y: 0, width: 500, height: 500)), color: .red, width: .medium)
         document.add(blur)
-        #expect(MarkGeometry.hitTest(CGPoint(x: 200, y: 152), in: document, textBounds: none) == above.id)
-        #expect(MarkGeometry.hitTest(CGPoint(x: 450, y: 450), in: document, textBounds: none) == blur.id)
+        #expect(MarkGeometry.hitTest(CGPoint(x: 200, y: 152), in: document, textBounds: none, reach: .area) == above.id)
+        #expect(MarkGeometry.hitTest(CGPoint(x: 450, y: 450), in: document, textBounds: none, reach: .area) == blur.id)
     }
 
     @Test func textAndCountersAreHitOnTheirArea() {
@@ -150,9 +181,9 @@ import Testing
         document.add(text)
         document.add(counter)
         let bounds: TextBounds = { _ in CGRect(x: 10, y: 10, width: 40, height: 22) }
-        #expect(MarkGeometry.hitTest(CGPoint(x: 30, y: 20), in: document, textBounds: bounds) == text.id)
-        #expect(MarkGeometry.hitTest(CGPoint(x: 310, y: 300), in: document, textBounds: bounds) == counter.id)
-        #expect(MarkGeometry.hitTest(CGPoint(x: 330, y: 300), in: document, textBounds: bounds) == nil)
+        #expect(MarkGeometry.hitTest(CGPoint(x: 30, y: 20), in: document, textBounds: bounds, reach: .outline) == text.id)
+        #expect(MarkGeometry.hitTest(CGPoint(x: 310, y: 300), in: document, textBounds: bounds, reach: .outline) == counter.id)
+        #expect(MarkGeometry.hitTest(CGPoint(x: 330, y: 300), in: document, textBounds: bounds, reach: .outline) == nil)
     }
 
     @Test func handlesDependOnTheKind() {
@@ -359,11 +390,14 @@ import Testing
         #expect(AnnotateSave.target(for: jpeg, hasChanges: true) == .newCopy(name: "Photo edited.png"))
     }
 
-    /// I-4: pressing on the selected mark moves it whatever the tool; elsewhere the tool draws.
-    @Test func pressingTheSelectedMarkMovesItWithAnyTool() {
+    /// Pressing on any mark selects and moves it whatever the tool (Isaac 2026-10-07); elsewhere the tool draws.
+    @Test func pressingAMarkMovesItWithAnyTool() {
         let id = UUID(), other = UUID()
         #expect(MarkPress.action(tool: .rectangle, selection: id, hit: id, clickCount: 1) == .move(id))
-        #expect(MarkPress.action(tool: .rectangle, selection: id, hit: other, clickCount: 1) == .draw)
+        #expect(MarkPress.action(tool: .rectangle, selection: id, hit: other, clickCount: 1) == .move(other))
+        #expect(MarkPress.action(tool: .arrow, selection: nil, hit: other, clickCount: 1) == .move(other))
+        // Crop always crops, over marks too.
+        #expect(MarkPress.action(tool: .crop, selection: nil, hit: other, clickCount: 1) == .draw)
         #expect(MarkPress.action(tool: .rectangle, selection: id, hit: nil, clickCount: 1) == .draw)
         #expect(MarkPress.action(tool: .pointer, selection: nil, hit: other, clickCount: 1) == .move(other))
         #expect(MarkPress.action(tool: .pointer, selection: id, hit: nil, clickCount: 1) == .deselect)

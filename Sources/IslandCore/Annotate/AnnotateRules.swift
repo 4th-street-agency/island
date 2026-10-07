@@ -40,7 +40,8 @@ public enum MarkPress: Equatable, Sendable {
     public static func action(tool: MarkTool, selection: UUID?, hit: UUID?, clickCount: Int) -> MarkPress {
         if clickCount >= 2, let hit { return .editOrMove(hit) }
         if tool == .pointer { return hit.map { .move($0) } ?? .deselect }
-        if let hit, hit == selection { return .move(hit) }
+        // Any tool but crop grabs the mark under the pointer (Isaac 2026-10-07); empty space draws.
+        if tool != .crop, let hit { return .move(hit) }
         return .draw
     }
 }

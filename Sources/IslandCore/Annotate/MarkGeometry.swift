@@ -7,6 +7,15 @@ public enum MarkHandle: Hashable, Sendable {
     case box(Int)
 }
 
+/// How much of a mark a press grabs (Isaac 2026-10-07, A). The Select tool grabs boxes and ellipses anywhere inside;
+/// a drawing tool grabs only their outline (and only the edge of a spotlight, blur or pixelate box), so new marks can
+/// still be drawn inside them. Filled boxes, texts and counters are grabbed anywhere either way.
+public enum MarkHitReach: Equatable, Sendable {
+    case outline, area
+
+    public static func forTool(_ tool: MarkTool) -> MarkHitReach { tool == .pointer ? .area : .outline }
+}
+
 /// A text mark's bounds come from the app's font metrics; IslandCore takes them as a function.
 public typealias TextBounds = (Mark) -> CGRect
 
@@ -70,26 +79,36 @@ public enum MarkGeometry {
         }
     }
 
+    /// How close, in view points, a press must be to a selected mark's handle to reshape it.
+    public static let handleReach: CGFloat = 9
+
     /// The topmost mark within `hitTolerance` of `point`: the last in draw order.
-    public static func hitTest(_ point: CGPoint, in document: MarkDocument, textBounds: TextBounds) -> UUID? {
-        document.drawOrder.reversed().first { hits(point, $0, textBounds: textBounds) }?.id
+    public static func hitTest(_ point: CGPoint, in document: MarkDocument, textBounds: TextBounds,
+                               reach mode: MarkHitReach) -> UUID? {
+        document.drawOrder.reversed().first { hits(point, $0, textBounds: textBounds, mode: mode) }?.id
     }
 
-    private static func hits(_ p: CGPoint, _ mark: Mark, textBounds: TextBounds) -> Bool {
+    private static func hits(_ p: CGPoint, _ mark: Mark, textBounds: TextBounds, mode: MarkHitReach) -> Bool {
         let reach = hitTolerance + strokeWidth(of: mark) / 2
+        /// Within `band` of the rect's edge, or anywhere inside it when `inside`.
+        func box(_ rect: CGRect, band: CGFloat, inside: Bool) -> Bool {
+            guard rect.insetBy(dx: -band, dy: -band).contains(p) else { return false }
+            return inside || !rect.insetBy(dx: band, dy: band).contains(p)
+        }
         switch mark.shape {
         case .rectangle(let rect, let filled):
-            if filled { return rect.insetBy(dx: -reach, dy: -reach).contains(p) }
-            return rect.insetBy(dx: -reach, dy: -reach).contains(p) && !rect.insetBy(dx: reach, dy: reach).contains(p)
+            return box(rect, band: reach, inside: filled || mode == .area)
         case .ellipse(let rect):
             guard rect.width > 0, rect.height > 0 else { return false }
             let nx = (p.x - rect.midX) / (rect.width / 2)
             let ny = (p.y - rect.midY) / (rect.height / 2)
             let r = (nx * nx + ny * ny).squareRoot()
             let scale = min(rect.width, rect.height) / 2
+            if mode == .area && r <= 1 { return true }
             return abs(r - 1) * scale <= reach
         case .spotlight(let rect), .blur(let rect), .pixelate(let rect):
-            return rect.contains(p)
+            if mode == .area { return rect.contains(p) }
+            return box(rect, band: hitTolerance, inside: false)
         case .text:
             return textBounds(mark).insetBy(dx: -hitTolerance, dy: -hitTolerance).contains(p)
         case .counter(let center, _):
