@@ -18,7 +18,8 @@ final class AnnotateModel: ObservableObject {
     let effects = EffectCache()
 
     @Published private(set) var history: MarkHistory<MarkDocument>
-    @Published var tool: MarkTool = .arrow
+    /// Opens on the last tool picked in any editor (Isaac 2026-10-07).
+    @Published var tool: MarkTool = MarkTool.remembered(Prefs.string(.annotateLastTool))
     @Published private(set) var selection: UUID?
     /// nil fits the window; otherwise 0.25 to 4.
     @Published var zoom: CGFloat?
@@ -140,7 +141,9 @@ final class AnnotateModel: ObservableObject {
         if let id = selection, document.mark(id: id) == nil { selection = nil }
     }
 
-    func choose(_ next: MarkTool) {
+    /// `remember` is false for Escape's step back to Select, which is not a pick.
+    func choose(_ next: MarkTool, remember: Bool = true) {
+        if remember && next.isRemembered { Prefs.set(next.rawValue, .annotateLastTool) }
         commitPendingEdits()
         if cropping { cancelCrop() }
         if next == .crop && tool == .crop { return }

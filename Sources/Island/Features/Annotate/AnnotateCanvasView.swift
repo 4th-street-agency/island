@@ -395,7 +395,7 @@ final class AnnotateCanvasView: NSView {
         case .applyCrop: model.applyCrop()
         case .cancelCrop: model.cancelCrop()
         case .clearSelection: model.select(nil)
-        case .pointerTool: model.choose(.pointer)
+        case .pointerTool: model.choose(.pointer, remember: false)
         case .close: model.onClose()
         case .done: model.onDone()
         case .chooseTool(let tool): model.choose(tool)

@@ -46,6 +46,8 @@ public enum PrefKey: String, CaseIterable, Sendable {
     case accessoriesEnabled = "accessories.enabled"
     case timerDefaultMinutes = "timer.defaultMinutes"
     case airPodsMaxColor = "accessories.airPodsMaxColor"
+    /// The editor's last picked tool, a `MarkTool` raw value (2026-10-07).
+    case annotateLastTool = "annotate.lastTool"
     // Settings > General > Features (2026-10-06): off stops a feature and hides it.
     case featureNowPlaying = "feature.nowPlaying"
     case featureCalendar = "feature.calendar"

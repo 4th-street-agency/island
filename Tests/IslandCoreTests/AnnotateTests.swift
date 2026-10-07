@@ -20,6 +20,17 @@ import Testing
         #expect(TextStyle.allCases.map(\.title) == ["Plain", "Bold", "Outlined", "Pill", "Soft pill", "Shadow", "Mono"])
     }
 
+    /// The editor opens on the last tool picked (Isaac 2026-10-07), never on Crop.
+    @Test func theLastPickedToolIsRemembered() {
+        #expect(MarkTool.remembered("rectangle") == .rectangle)
+        #expect(MarkTool.remembered("pointer") == .pointer)
+        #expect(MarkTool.remembered("crop") == .arrow)
+        #expect(MarkTool.remembered("") == .arrow)
+        #expect(MarkTool.remembered("lasso") == .arrow)
+        #expect(!MarkTool.crop.isRemembered && MarkTool.blur.isRemembered)
+        #expect(SettingsPage.placement(of: .annotateLastTool) == .stored(.capture))
+    }
+
     @Test func toolsRunInTheToolbarOrderWithTheirKeys() {
         // Select leads the toolbar (Isaac 2026-10-07: a mark could not be found again to move it).
         #expect(MarkTool.toolbar == [.pointer, .arrow, .rectangle, .filledRectangle, .ellipse, .line, .pencil,
