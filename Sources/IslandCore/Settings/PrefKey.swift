@@ -48,6 +48,8 @@ public enum PrefKey: String, CaseIterable, Sendable {
     case airPodsMaxColor = "accessories.airPodsMaxColor"
     /// The editor's last picked tool, a `MarkTool` raw value (2026-10-07).
     case annotateLastTool = "annotate.lastTool"
+    /// Each tool's last colour, width and styles, `MarkToolStyle.store` JSON (2026-10-07).
+    case annotateStyles = "annotate.styles"
     // Settings > General > Features (2026-10-06): off stops a feature and hides it.
     case featureNowPlaying = "feature.nowPlaying"
     case featureCalendar = "feature.calendar"

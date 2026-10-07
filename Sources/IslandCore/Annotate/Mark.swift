@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 
 /// A mark's colour, stored as RGBA so documents never depend on AppKit.
-public struct MarkColor: Equatable, Hashable, Sendable {
+public struct MarkColor: Equatable, Hashable, Sendable, Codable {
     public var r: Double, g: Double, b: Double, a: Double
 
     public init(_ r: Double, _ g: Double, _ b: Double, _ a: Double = 1) {
@@ -20,7 +20,7 @@ public struct MarkColor: Equatable, Hashable, Sendable {
     ]
 }
 
-public enum MarkWidth: Int, CaseIterable, Sendable {
+public enum MarkWidth: Int, CaseIterable, Sendable, Codable {
     case thin, medium, thick
 
     public var stroke: CGFloat { [2, 4, 7][rawValue] }
@@ -28,7 +28,7 @@ public enum MarkWidth: Int, CaseIterable, Sendable {
     public var counterDiameter: CGFloat { [18, 24, 32][rawValue] }
 }
 
-public enum ArrowStyle: String, CaseIterable, Sendable {
+public enum ArrowStyle: String, CaseIterable, Sendable, Codable {
     case straight, ringed, curved, double
 
     public var symbol: String {
@@ -41,7 +41,7 @@ public enum ArrowStyle: String, CaseIterable, Sendable {
     }
 }
 
-public enum TextStyle: String, CaseIterable, Sendable {
+public enum TextStyle: String, CaseIterable, Sendable, Codable {
     case plain, bold, outlined, pill, softPill, shadow, mono
 
     public var title: String {
@@ -59,6 +59,40 @@ public enum TextStyle: String, CaseIterable, Sendable {
     /// Pill styles draw a rounded box behind the text, so their bounds grow by this padding on each side.
     public var padding: CGSize {
         self == .pill || self == .softPill ? CGSize(width: 8, height: 4) : .zero
+    }
+}
+
+/// The last colour, width and styles used with a tool (spec "Marks"), kept across editors and launches
+/// (Isaac 2026-10-07) as JSON in `annotate.styles`.
+public struct MarkToolStyle: Equatable, Sendable, Codable {
+    public var color: MarkColor
+    public var width: MarkWidth
+    public var arrow: ArrowStyle
+    public var text: TextStyle
+
+    public init(color: MarkColor = .red, width: MarkWidth = .medium, arrow: ArrowStyle = .straight,
+                text: TextStyle = .pill) {
+        self.color = color
+        self.width = width
+        self.arrow = arrow
+        self.text = text
+    }
+
+    /// Keyed by the tool's raw value, so a tool added or removed later never breaks what is stored.
+    public static func store(_ styles: [MarkTool: MarkToolStyle]) -> String {
+        let keyed = Dictionary(uniqueKeysWithValues: styles.map { ($0.key.rawValue, $0.value) })
+        guard let data = try? JSONEncoder().encode(keyed) else { return "" }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// What `store` wrote; empty for anything it cannot read.
+    public static func restore(_ stored: String) -> [MarkTool: MarkToolStyle] {
+        guard let keyed = try? JSONDecoder().decode([String: MarkToolStyle].self, from: Data(stored.utf8)) else {
+            return [:]
+        }
+        return Dictionary(uniqueKeysWithValues: keyed.compactMap { key, style in
+            MarkTool(rawValue: key).map { ($0, style) }
+        })
     }
 }
 

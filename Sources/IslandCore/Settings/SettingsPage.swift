@@ -140,7 +140,7 @@ extension SettingsPage {
              .captureFreeze, .captureWindowShadow, .captureHideDesktopIcons, .captureCopy, .captureCardSeconds,
              .captureSaveFolder:
             return .control(.capture)
-        case .captureLastArea, .annotateLastTool:
+        case .captureLastArea, .annotateLastTool, .annotateStyles:
             return .stored(.capture)
         case .hudEnabled, .hudHideSystem:
             return .control(.hud)
