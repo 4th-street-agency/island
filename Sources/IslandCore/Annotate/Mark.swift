@@ -78,6 +78,16 @@ public enum MarkTool: String, CaseIterable, Sendable {
         return keys[self]
     }
 
+    /// Whether picking this tool is remembered for the next editor (Isaac 2026-10-07). Crop is not: an editor should
+    /// never open mid-crop.
+    public var isRemembered: Bool { self != .crop }
+
+    /// The tool a new editor opens on, from the stored raw value; Arrow when nothing usable is stored.
+    public static func remembered(_ stored: String) -> MarkTool {
+        guard let tool = MarkTool(rawValue: stored), tool.isRemembered else { return .arrow }
+        return tool
+    }
+
     public static func forKey(_ character: Character) -> MarkTool? {
         let lower = Character(character.lowercased())
         return allCases.first { $0.key == lower }
