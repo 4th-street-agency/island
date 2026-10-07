@@ -1,14 +1,6 @@
 import AppKit
 import IslandCore
 
-/// The last colour, width and styles used for a tool, kept for the session (spec "Marks").
-struct ToolStyle: Equatable {
-    var color: MarkColor = .red
-    var width: MarkWidth = .medium
-    var arrow: ArrowStyle = .straight
-    var text: TextStyle = .pill
-}
-
 /// One editor's state. The canvas draws from it and calls its actions; the bars bind to it.
 @MainActor
 final class AnnotateModel: ObservableObject {
@@ -25,7 +17,8 @@ final class AnnotateModel: ObservableObject {
     @Published var zoom: CGFloat?
     @Published private(set) var cropDraft: CGRect?
     @Published var editingText: UUID?
-    @Published private var styles: [MarkTool: ToolStyle] = [:]
+    /// Each tool's last colour, width and styles, shared by every editor and kept across launches.
+    @Published private var styles = MarkToolStyle.restore(Prefs.string(.annotateStyles))
     private let saved: MarkDocument
 
     /// Set by the canvas: ends text editing, committing what was typed (final review C-1).
@@ -46,7 +39,7 @@ final class AnnotateModel: ObservableObject {
     var hasChanges: Bool { document != saved }
     var cropping: Bool { cropDraft != nil }
 
-    func style(for tool: MarkTool) -> ToolStyle { styles[tool] ?? ToolStyle() }
+    func style(for tool: MarkTool) -> MarkToolStyle { styles[tool] ?? MarkToolStyle() }
 
     /// The tool whose options the bar shows: the selected mark's, else the active tool.
     var optionsTool: MarkTool {
@@ -90,12 +83,16 @@ final class AnnotateModel: ObservableObject {
         }
     }
 
-    private func updateStyle(_ change: (inout ToolStyle) -> Void, restyle: (inout Mark) -> Void) {
+    private func updateStyle(_ change: (inout MarkToolStyle) -> Void, restyle: (inout Mark) -> Void) {
         commitPendingEdits()
         let target = optionsTool
         var style = style(for: target)
         change(&style)
         styles[target] = style
+        // Only this tool's entry is written, so two editors open at once never undo each other's picks.
+        var stored = MarkToolStyle.restore(Prefs.string(.annotateStyles))
+        stored[target] = style
+        Prefs.set(MarkToolStyle.store(stored), .annotateStyles)
         guard let id = selection, var mark = document.mark(id: id) else { return }
         restyle(&mark)
         var next = document

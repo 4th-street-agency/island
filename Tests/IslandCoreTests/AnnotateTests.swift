@@ -20,6 +20,23 @@ import Testing
         #expect(TextStyle.allCases.map(\.title) == ["Plain", "Bold", "Outlined", "Pill", "Soft pill", "Shadow", "Mono"])
     }
 
+    /// Each tool's colour, width and styles carry over to the next editor (Isaac 2026-10-07).
+    @Test func toolStylesSurviveBeingStored() {
+        let custom = MarkColor(0.12, 0.5, 0.25, 0.9)
+        let styles: [MarkTool: MarkToolStyle] = [
+            .rectangle: MarkToolStyle(color: custom, width: .thick),
+            .arrow: MarkToolStyle(color: .palette[4], width: .thin, arrow: .curved),
+            .text: MarkToolStyle(text: .outlined),
+        ]
+        let stored = MarkToolStyle.store(styles)
+        #expect(MarkToolStyle.restore(stored) == styles)
+        #expect(MarkToolStyle.restore("") == [:])
+        #expect(MarkToolStyle.restore("not json") == [:])
+        // The defaults: red, medium, straight arrows, pill texts.
+        #expect(MarkToolStyle() == MarkToolStyle(color: .red, width: .medium, arrow: .straight, text: .pill))
+        #expect(SettingsPage.placement(of: .annotateStyles) == .stored(.capture))
+    }
+
     /// The editor opens on the last tool picked (Isaac 2026-10-07), never on Crop.
     @Test func theLastPickedToolIsRemembered() {
         #expect(MarkTool.remembered("rectangle") == .rectangle)
