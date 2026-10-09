@@ -61,7 +61,7 @@ import Testing
                       .breaksLongDuration, .breaksEnforcement, .breaksSnoozesPerDay, .breaksDoubleEscapeSkips,
                       .breaksWaitForTyping, .breaksSmartPauseMeetings, .breaksSmartPauseFullScreen,
                       .breaksAwayMinutes, .breaksIdlePauseMinutes, .breaksSmartPauseCalendar,
-                      .breaksPauseMedia, .breaksLiveActivity, .breaksCountdownLead, .breaksOvertimeNudge,
+                      .breaksMusic, .breaksLiveActivity, .breaksCountdownLead, .breaksOvertimeNudge,
                       .breaksSoundStart, .breaksSoundEnd, .breaksMessage, .breaksBackground, .breaksArtZoom],
             .timer: [.timerDefaultMinutes],
             .tray: [.screenshotsToTray, .downloadsEnabled, .dropWhileDragging, .clipboardEnabled,
@@ -85,7 +85,7 @@ import Testing
             .breaksIdleStop, .breaksTypingQuiet, .breaksTypingMaxWait, .breaksSmartPauseCooldown,
             .breaksStateDay, .breaksStateSnoozes, .breaksStateSkipped, .breaksStatePausedUntil, .breaksStateFocus,
             .breaksStateNumber, .breaksStateLastTaken, .breaksStateMisses, .breaksStateSavedAt,
-            .onboardingCompleted, .heldPermissions, .captureLastArea, .annotateLastTool, .annotateStyles, .breaksArtQueue, .breaksMufflePermission,
+            .onboardingCompleted, .heldPermissions, .captureLastArea, .annotateLastTool, .annotateStyles, .breaksArtQueue, .breaksMufflePermission, .breaksPauseMedia,
         ])
         #expect(SettingsPage.placement(of: .breaksStateFocus) == .stored(.breaks))
         #expect(SettingsPage.placement(of: .onboardingCompleted) == .stored(.general))
