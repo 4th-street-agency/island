@@ -16,11 +16,17 @@ import Testing
     }
 
     @Test func whatABreakDoesToTheMusic() {
-        #expect(BreakMusicPolicy.atBreakStart(.muffle, othersPlaying: true) == .muffle)
-        #expect(BreakMusicPolicy.atBreakStart(.muffle, othersPlaying: false) == .none)
-        #expect(BreakMusicPolicy.atBreakStart(.pause, othersPlaying: true) == .pause)
-        #expect(BreakMusicPolicy.atBreakStart(.pause, othersPlaying: false) == .pause)
-        #expect(BreakMusicPolicy.atBreakStart(.keepPlaying, othersPlaying: true) == .none)
+        #expect(BreakMusicPolicy.atBreakStart(.muffle, othersPlaying: true, nowPlayingIsPlaying: true) == .muffle)
+        #expect(BreakMusicPolicy.atBreakStart(.muffle, othersPlaying: false, nowPlayingIsPlaying: false) == .none)
+        #expect(BreakMusicPolicy.atBreakStart(.pause, othersPlaying: true, nowPlayingIsPlaying: true) == .pause)
+        #expect(BreakMusicPolicy.atBreakStart(.pause, othersPlaying: false, nowPlayingIsPlaying: false) == .pause)
+        #expect(BreakMusicPolicy.atBreakStart(.keepPlaying, othersPlaying: true, nowPlayingIsPlaying: true) == .none)
+    }
+
+    /// Final review: music on a remote speaker (AirPlay, Spotify Connect) has no local process to tap; it pauses,
+    /// as it did before Muffle, instead of playing through the break at full volume.
+    @Test func remoteMusicPausesWhenThereIsNothingToMuffle() {
+        #expect(BreakMusicPolicy.atBreakStart(.muffle, othersPlaying: false, nowPlayingIsPlaying: true) == .pause)
     }
 }
 

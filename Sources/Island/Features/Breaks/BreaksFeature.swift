@@ -294,7 +294,8 @@ final class BreaksFeature: ObservableObject, IslandFeature {
                 break
             case .breakStarted:
                 if Prefs.bool(.breaksSoundStart) { NSSound(named: "Glass")?.play() }
-                switch BreakMusicPolicy.atBreakStart(musicSetting, othersPlaying: !AudioMuffler.playingProcesses().isEmpty) {
+                switch BreakMusicPolicy.atBreakStart(musicSetting, othersPlaying: !AudioMuffler.playingProcesses().isEmpty,
+                                                      nowPlayingIsPlaying: mediaIsPlaying()) {
                 case .muffle: if !muffler.goUnder() { pauseInstead() }
                 case .pause: pauseInstead()
                 case .none: break

@@ -37,10 +37,11 @@ public enum BreakMusicPolicy {
         nowPlayingIsPlaying ? .notAllowed : .nothingAudible
     }
 
-    /// At a break's start. Pause leaves "is anything playing" to the existing Now Playing check.
-    public static func atBreakStart(_ setting: BreakMusic, othersPlaying: Bool) -> BreakMusicAction {
+    /// At a break's start. Pause leaves "is anything playing" to the existing Now Playing check. Muffle with nothing
+    /// local to tap but Now Playing playing (AirPlay, Spotify Connect) pauses, as before Muffle (final review).
+    public static func atBreakStart(_ setting: BreakMusic, othersPlaying: Bool, nowPlayingIsPlaying: Bool) -> BreakMusicAction {
         switch setting {
-        case .muffle: return othersPlaying ? .muffle : .none
+        case .muffle: return othersPlaying ? .muffle : (nowPlayingIsPlaying ? .pause : .none)
         case .pause: return .pause
         case .keepPlaying: return .none
         }

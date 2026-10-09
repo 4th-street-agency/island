@@ -102,7 +102,10 @@ final class AudioMuffler {
         var status = AudioHardwareCreateProcessTap(description, &newTap)
         guard status == noErr else { return fail("tap", status) }
         tap = newTap
-        guard let output = Self.defaultOutputUID() else { return fail("output uid", -1) }
+        guard let device = Self.defaultOutputDevice(), let output = Self.uid(of: device) else { return fail("output uid", -1) }
+        // A display or interface with microphones puts its own input buffers before the tap's (final review I1).
+        let deviceInputs = Self.inputBufferCount(of: device)
+        let stereoPair = Self.stereoPair(of: device)
         let settings: [String: Any] = [
             kAudioAggregateDeviceNameKey: "Island Muffle",
             kAudioAggregateDeviceUIDKey: UUID().uuidString,
@@ -119,7 +122,9 @@ final class AudioMuffler {
         guard status == noErr else { return fail("aggregate", status) }
         aggregate = newAggregate
         let rate = Self.read(aggregate, kAudioDevicePropertyNominalSampleRate, as: Float64.self) ?? 48_000
-        let renderer = MuffleRenderer(dsp: UnderwaterDSP(sampleRate: rate, channels: 2, strength: strength))
+        let renderer = MuffleRenderer(dsp: UnderwaterDSP(sampleRate: rate, channels: 2, strength: strength),
+                                      tapIndex: MuffleRouting.tapBufferIndex(outputDeviceInputBuffers: deviceInputs),
+                                      stereoPair: stereoPair)
         self.renderer = renderer
         var newProc: AudioDeviceIOProcID?
         status = AudioDeviceCreateIOProcIDWithBlock(&newProc, aggregate, ioQueue) { _, input, _, output, _ in
@@ -127,10 +132,13 @@ final class AudioMuffler {
         }
         guard status == noErr, let newProc else { return fail("ioproc", status) }
         procID = newProc
+        // Keep the device's own microphones off: only the tap's input is read.
+        if deviceInputs > 0 { Self.turnOffInputs(deviceInputs, of: aggregate, proc: newProc) }
         status = AudioDeviceStart(aggregate, newProc)
         guard status == noErr else { return fail("start", status) }
         log.info("""
             muffle.built processes=\(self.processes.count, privacy: .public) rate=\(rate, privacy: .public) \
+            deviceInputs=\(deviceInputs, privacy: .public) pair=\(stereoPair.0, privacy: .public),\(stereoPair.1, privacy: .public) \
             tapFormat=\(Self.formatText(tapFormat: self.tap), privacy: .public) \
             latencyMs=\(self.latencyMs(), privacy: .public)
             """)
@@ -202,9 +210,56 @@ final class AudioMuffler {
         mSelector: kAudioHardwarePropertyDefaultOutputDevice, mScope: kAudioObjectPropertyScopeGlobal,
         mElement: kAudioObjectPropertyElementMain)
 
-    private static func defaultOutputUID() -> String? {
-        guard let device = read(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultOutputDevice,
-                                as: AudioObjectID.self) else { return nil }
+    private static func defaultOutputDevice() -> AudioObjectID? {
+        read(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultOutputDevice, as: AudioObjectID.self)
+    }
+
+    /// How many input buffers the device has (microphones on a display or interface).
+    private static func inputBufferCount(of device: AudioObjectID) -> Int {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreamConfiguration,
+                                                 mScope: kAudioObjectPropertyScopeInput,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var size = UInt32(0)
+        guard AudioObjectGetPropertyDataSize(device, &address, 0, nil, &size) == noErr, size > 0 else { return 0 }
+        let raw = UnsafeMutableRawPointer.allocate(byteCount: Int(size), alignment: 16)
+        defer { raw.deallocate() }
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, raw) == noErr else { return 0 }
+        let list = UnsafeMutableAudioBufferListPointer(raw.assumingMemoryBound(to: AudioBufferList.self))
+        return list.count
+    }
+
+    /// The device's stereo pair, 0-based (Audio MIDI Setup can move it off channels 1 and 2).
+    private static func stereoPair(of device: AudioObjectID) -> (Int, Int) {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyPreferredChannelsForStereo,
+                                                 mScope: kAudioObjectPropertyScopeOutput,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var pair: (UInt32, UInt32) = (1, 2)
+        var size = UInt32(MemoryLayout<(UInt32, UInt32)>.size)
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &pair) == noErr,
+              pair.0 >= 1, pair.1 >= 1 else { return (0, 1) }
+        return (Int(pair.0) - 1, Int(pair.1) - 1)
+    }
+
+    /// Turns the first `count` input streams off for this IOProc, so the device's microphones never open.
+    private static func turnOffInputs(_ count: Int, of device: AudioObjectID, proc: AudioDeviceIOProcID) {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyIOProcStreamUsage,
+                                                 mScope: kAudioObjectPropertyScopeInput,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var size = UInt32(0)
+        guard AudioObjectGetPropertyDataSize(device, &address, 0, nil, &size) == noErr, size > 0 else { return }
+        let raw = UnsafeMutableRawPointer.allocate(byteCount: Int(size), alignment: 16)
+        defer { raw.deallocate() }
+        raw.storeBytes(of: unsafeBitCast(proc, to: UnsafeMutableRawPointer.self), as: UnsafeMutableRawPointer.self)
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, raw) == noErr else { return }
+        let usage = raw.assumingMemoryBound(to: AudioHardwareIOProcStreamUsage.self)
+        let streams = Int(usage.pointee.mNumberStreams)
+        let offset = MemoryLayout<AudioHardwareIOProcStreamUsage>.offset(of: \.mStreamIsOn) ?? 12
+        let flags = raw.advanced(by: offset).assumingMemoryBound(to: UInt32.self)
+        for index in 0..<min(count, streams) { flags[index] = 0 }
+        AudioObjectSetPropertyData(device, &address, 0, nil, size, raw)
+    }
+
+    private static func uid(of device: AudioObjectID) -> String? {
         var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyDeviceUID,
                                                  mScope: kAudioObjectPropertyScopeGlobal,
                                                  mElement: kAudioObjectPropertyElementMain)
@@ -239,24 +294,31 @@ final class AudioMuffler {
     }
 }
 
-/// Runs on the IO queue: copies the tap's stereo input into a scratch buffer, runs the DSP, writes every output
-/// channel (left to channel 0, right to the rest). Nothing here allocates after init.
+/// Runs on the IO queue: copies the tap's stereo input into a scratch buffer, runs the DSP, writes left and right
+/// to the output's stereo pair (`MuffleRouting`). Nothing here allocates after init.
 final class MuffleRenderer: @unchecked Sendable {
     let dsp: UnderwaterDSP
+    private let tapIndex: Int
+    private let stereoPair: (Int, Int)
     private var scratch = [Float](repeating: 0, count: 8192 * 2)
 
-    init(dsp: UnderwaterDSP) {
+    init(dsp: UnderwaterDSP, tapIndex: Int, stereoPair: (Int, Int)) {
         self.dsp = dsp
+        self.tapIndex = tapIndex
+        self.stereoPair = stereoPair
     }
 
     func render(input: UnsafePointer<AudioBufferList>, output: UnsafeMutablePointer<AudioBufferList>) {
         let inputs = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input))
         let outputs = UnsafeMutableAudioBufferListPointer(output)
-        guard let first = inputs.first, first.mDataByteSize > 0 else {
+        // The tap's buffer follows the output device's own inputs (final review I1).
+        let index = tapIndex < inputs.count ? tapIndex : 0
+        guard index < inputs.count, inputs[index].mDataByteSize > 0, inputs[index].mData != nil else {
             for buffer in outputs { if let data = buffer.mData { memset(data, 0, Int(buffer.mDataByteSize)) } }
             return
         }
-        // Interleaved stereo from either one two-channel buffer or two one-channel buffers.
+        // Interleaved stereo from either one two-channel buffer, or two one-channel buffers from the tap's index.
+        let first = inputs[index]
         let inChannels = Int(first.mNumberChannels)
         let frames = min(Int(first.mDataByteSize) / MemoryLayout<Float>.size / max(1, inChannels), scratch.count / 2)
         scratch.withUnsafeMutableBufferPointer { s in
@@ -265,7 +327,7 @@ final class MuffleRenderer: @unchecked Sendable {
                     let value: Float
                     if inChannels >= 2 {
                         value = first.mData!.assumingMemoryBound(to: Float.self)[frame * inChannels + channel]
-                    } else if inputs.count > channel, let data = inputs[channel].mData {
+                    } else if index + channel < inputs.count, let data = inputs[index + channel].mData {
                         value = data.assumingMemoryBound(to: Float.self)[frame]
                     } else {
                         value = first.mData!.assumingMemoryBound(to: Float.self)[frame]
@@ -274,16 +336,7 @@ final class MuffleRenderer: @unchecked Sendable {
                 }
             }
             dsp.process(s.baseAddress!, frames: frames)
-            for buffer in outputs {
-                guard let data = buffer.mData?.assumingMemoryBound(to: Float.self) else { continue }
-                let channels = Int(buffer.mNumberChannels)
-                let outFrames = min(frames, Int(buffer.mDataByteSize) / MemoryLayout<Float>.size / max(1, channels))
-                for frame in 0..<outFrames {
-                    for channel in 0..<channels {
-                        data[frame * channels + channel] = s[frame * 2 + min(channel, 1)]
-                    }
-                }
-            }
+            MuffleRouting.write(stereo: s.baseAddress!, frames: frames, into: outputs, stereoPair: stereoPair)
         }
     }
 }
