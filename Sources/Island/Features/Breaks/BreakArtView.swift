@@ -164,6 +164,7 @@ struct BreakArtView: View {
     /// The break's length: the drift runs over all of it.
     let duration: TimeInterval
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(PrefKey.breaksArtZoom.rawValue) private var zoom = true
     @State private var drifted = false
 
     var body: some View {
@@ -173,7 +174,7 @@ struct BreakArtView: View {
                 .interpolation(.high)
                 .aspectRatio(contentMode: .fill)
                 .frame(width: proxy.size.width, height: proxy.size.height)
-                .scaleEffect(BreakArt.driftScale(progress: drifted ? 1 : 0, reduceMotion: reduceMotion))
+                .scaleEffect(BreakArt.driftScale(progress: drifted ? 1 : 0, reduceMotion: reduceMotion, zoom: zoom))
                 .clipped()
         }
         .onAppear {

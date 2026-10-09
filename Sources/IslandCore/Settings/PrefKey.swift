@@ -93,6 +93,8 @@ public enum PrefKey: String, CaseIterable, Sendable {
     case breaksBackground = "breaks.background"
     /// `BreakArtRotation.stored`.
     case breaksArtQueue = "breaks.art.queue"
+    /// Whether the landscape slowly zooms over a break (2026-10-09).
+    case breaksArtZoom = "breaks.art.zoom"
     case breaksSoundStart = "breaks.soundStart"
     case breaksSoundEnd = "breaks.soundEnd"
     case breaksDoubleEscapeSkips = "breaks.doubleEscapeSkips"

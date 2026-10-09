@@ -41,9 +41,10 @@ public enum BreakArt {
         return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
     }
 
-    /// The image's scale at `progress` (0 at the break's start, 1 at its end); none with Reduce Motion.
-    public static func driftScale(progress: Double, reduceMotion: Bool) -> Double {
-        reduceMotion ? 1 : 1 + drift * min(1, max(0, progress))
+    /// The image's scale at `progress` (0 at the break's start, 1 at its end); none with Reduce Motion or with the
+    /// slow zoom turned off (`breaks.art.zoom`).
+    public static func driftScale(progress: Double, reduceMotion: Bool, zoom: Bool = true) -> Double {
+        reduceMotion || !zoom ? 1 : 1 + drift * min(1, max(0, progress))
     }
 }
 

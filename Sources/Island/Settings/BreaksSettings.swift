@@ -27,6 +27,7 @@ struct BreaksSettings: View {
     @AppStorage(PrefKey.breaksSoundEnd.rawValue) private var soundEnd = false
     @AppStorage(PrefKey.breaksMessage.rawValue) private var message = "Look at something far away"
     @AppStorage(PrefKey.breaksBackground.rawValue) private var background = BreakBackground.prefDefault.rawValue
+    @AppStorage(PrefKey.breaksArtZoom.rawValue) private var zoom = true
 
     var body: some View {
         SettingsPageView(page: .breaks) {
@@ -108,6 +109,8 @@ struct BreaksSettings: View {
                     PickerRow(title: "Break background", selection: $background) {
                         ForEach(BreakBackground.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
                     }
+                    ToggleRow(title: "Slowly zoom the landscape", caption: "Off keeps the image still.", isOn: $zoom)
+                        .disabled(background != BreakBackground.landscapes.rawValue)
                 }
                 SettingsGroup(title: "Sounds") {
                     ToggleRow(title: "Play a sound when a break starts", isOn: $soundStart)
