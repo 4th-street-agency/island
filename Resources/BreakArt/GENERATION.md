@@ -4,7 +4,7 @@ Island's own images, generated from text prompts only (no reference images). Sty
 
 ## Style
 
-A fine line engraving in the manner of a banknote vignette. The sky is filled with guilloche: fine interlaced wave lines. Land, water and buildings are drawn only with parallel and cross-hatched engraved lines, never flat fills. Ink is deep ultramarine and Prussian blue on a warm cream paper ground. One warm accent, terracotta or soft amber, appears only on the focal element named below and covers no more than about a tenth of the image. Calm, wide and distant, with a far horizon. The middle band of the frame is calm sky, water or distant hills, with no dense detail and no accent colour. No text, numbers, signatures, borders, frames, vignette corners or watermarks. No recognisable people; any figure is small, distant and seen from behind or the side.
+A fine line engraving in the manner of a banknote vignette. The sky is filled with guilloche: fine interlaced wave lines. Land, water and buildings are drawn only with parallel and cross-hatched engraved lines, never flat fills. Ink is deep ultramarine and Prussian blue on a warm cream paper ground. One warm accent, terracotta or soft amber, appears only on the focal element named below and covers no more than about a tenth of the image. Calm, wide and distant, with a far horizon. The horizon sits in the lower third of the frame, and the middle of the frame is open sky or calm water, with no dense detail, no figure and no accent colour there. Full bleed: the engraving runs off all four edges of the image, with no paper margin, no ruled frame line, no border and no vignette corners. No text, numbers, signatures or watermarks. No recognisable people; any figure is small, distant and seen from behind or the side.
 
 ## Subjects
 
@@ -25,5 +25,8 @@ A fine line engraving in the manner of a banknote vignette. The sky is filled wi
 
 | Date | Slug | Kind | Model | Size | USD |
 |---|---|---|---|---|---|
+| 2026-10-09T12:30:28 | kotor-harbour | draft | gemini-2.5-flash-image | 1K | 0.039 |
+| 2026-10-09T12:30:35 | fuji-pagoda | draft | gemini-2.5-flash-image | 1K | 0.039 |
+| 2026-10-09T12:30:42 | desert-rider | draft | gemini-2.5-flash-image | 1K | 0.039 |
 
-Total: $0.00 of the $5.00 cap.
+Total: $0.12 of the $5.00 cap.

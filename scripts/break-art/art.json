@@ -1,17 +1,65 @@
 {
-  "style": "A fine line engraving in the manner of a banknote vignette. The sky is filled with guilloche: fine interlaced wave lines. Land, water and buildings are drawn only with parallel and cross-hatched engraved lines, never flat fills. Ink is deep ultramarine and Prussian blue on a warm cream paper ground. One warm accent, terracotta or soft amber, appears only on the focal element named below and covers no more than about a tenth of the image. Calm, wide and distant, with a far horizon. The middle band of the frame is calm sky, water or distant hills, with no dense detail and no accent colour. No text, numbers, signatures, borders, frames, vignette corners or watermarks. No recognisable people; any figure is small, distant and seen from behind or the side.",
+  "style": "A fine line engraving in the manner of a banknote vignette. The sky is filled with guilloche: fine interlaced wave lines. Land, water and buildings are drawn only with parallel and cross-hatched engraved lines, never flat fills. Ink is deep ultramarine and Prussian blue on a warm cream paper ground. One warm accent, terracotta or soft amber, appears only on the focal element named below and covers no more than about a tenth of the image. Calm, wide and distant, with a far horizon. The horizon sits in the lower third of the frame, and the middle of the frame is open sky or calm water, with no dense detail, no figure and no accent colour there. Full bleed: the engraving runs off all four edges of the image, with no paper margin, no ruled frame line, no border and no vignette corners. No text, numbers, signatures or watermarks. No recognisable people; any figure is small, distant and seen from behind or the side.",
   "subjects": [
-    {"slug": "alps-lake", "subject": "A still mountain lake in the Alps, a small wooden boathouse on the shore, peaks beyond", "accent": "the boathouse roof"},
-    {"slug": "kotor-harbour", "subject": "A small Adriatic harbour town of stone houses below steep mountains, a wooden boat moored in the foreground", "accent": "the terracotta roofs"},
-    {"slug": "fuji-pagoda", "subject": "Mount Fuji in the distance beyond a five storey pagoda among cherry trees", "accent": "the pagoda"},
-    {"slug": "big-sur", "subject": "The Big Sur coastline, a concrete arch bridge over a canyon, the Pacific to the horizon", "accent": "the bridge lit by low sun"},
-    {"slug": "lofoten", "subject": "Lofoten fjords, fishing cabins on stilts at the water's edge, sheer peaks", "accent": "the cabins"},
-    {"slug": "dolomites", "subject": "The Dolomites at dawn, jagged rock towers above a green alpine meadow with a small hut", "accent": "the sunlit faces of the peaks"},
-    {"slug": "patagonia", "subject": "Patagonian granite spires above a glacial lake and windswept grass", "accent": "the sunlit faces of the spires"},
-    {"slug": "ha-long-bay", "subject": "Limestone islands rising from Ha Long Bay, a single junk boat with a sail", "accent": "the sail"},
-    {"slug": "highlands", "subject": "The Scottish Highlands, a long glen, a single stone cottage, low cloud on the hills", "accent": "the cottage door and window light"},
-    {"slug": "desert-rider", "subject": "A wide high desert of sagebrush and distant mesas, a lone rider on horseback far off", "accent": "a thin band of sunset on the horizon"},
-    {"slug": "santorini", "subject": "The Santorini caldera, white cliff top houses, the sea far below", "accent": "one domed roof"},
-    {"slug": "iceland-falls", "subject": "An Icelandic waterfall falling into a wide valley, a river winding to the sea", "accent": "the sunlit valley floor"}
+    {
+      "slug": "alps-lake",
+      "subject": "A still mountain lake in the Alps, a small wooden boathouse on the shore, peaks beyond",
+      "accent": "the boathouse roof"
+    },
+    {
+      "slug": "kotor-harbour",
+      "subject": "A small Adriatic harbour town of stone houses below steep mountains, a wooden boat moored in the foreground",
+      "accent": "the terracotta roofs"
+    },
+    {
+      "slug": "fuji-pagoda",
+      "subject": "Mount Fuji in the distance beyond a five storey pagoda among cherry trees",
+      "accent": "the pagoda"
+    },
+    {
+      "slug": "big-sur",
+      "subject": "The Big Sur coastline, a concrete arch bridge over a canyon, the Pacific to the horizon",
+      "accent": "the bridge lit by low sun"
+    },
+    {
+      "slug": "lofoten",
+      "subject": "Lofoten fjords, fishing cabins on stilts at the water's edge, sheer peaks",
+      "accent": "the cabins"
+    },
+    {
+      "slug": "dolomites",
+      "subject": "The Dolomites at dawn, jagged rock towers above a green alpine meadow with a small hut",
+      "accent": "the sunlit faces of the peaks"
+    },
+    {
+      "slug": "patagonia",
+      "subject": "Patagonian granite spires above a glacial lake and windswept grass",
+      "accent": "the sunlit faces of the spires"
+    },
+    {
+      "slug": "ha-long-bay",
+      "subject": "Limestone islands rising from Ha Long Bay, a single junk boat with a sail",
+      "accent": "the sail"
+    },
+    {
+      "slug": "highlands",
+      "subject": "The Scottish Highlands, a long glen, a single stone cottage, low cloud on the hills",
+      "accent": "the cottage door and window light"
+    },
+    {
+      "slug": "desert-rider",
+      "subject": "A wide high desert of sagebrush and distant mesas, a lone rider on horseback far off",
+      "accent": "a thin band of sunset on the horizon"
+    },
+    {
+      "slug": "santorini",
+      "subject": "The Santorini caldera, white cliff top houses, the sea far below",
+      "accent": "one domed roof"
+    },
+    {
+      "slug": "iceland-falls",
+      "subject": "An Icelandic waterfall falling into a wide valley, a river winding to the sea",
+      "accent": "the sunlit valley floor"
+    }
   ]
 }
