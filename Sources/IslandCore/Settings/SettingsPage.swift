@@ -130,7 +130,7 @@ extension SettingsPage {
         case .breaksIdleStop, .breaksTypingQuiet, .breaksTypingMaxWait, .breaksSmartPauseCooldown,
              .breaksStateDay, .breaksStateSnoozes, .breaksStateSkipped, .breaksStatePausedUntil, .breaksStateFocus,
              .breaksStateNumber, .breaksStateLastTaken, .breaksStateMisses, .breaksStateSavedAt,
-             .breaksArtQueue:
+             .breaksArtQueue, .breaksMufflePermission:
             return .stored(.breaks)
         case .timerDefaultMinutes:
             return .control(.timer)

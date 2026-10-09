@@ -37,6 +37,8 @@ final class BreaksFeature: ObservableObject, IslandFeature {
     private let microphone = MicrophoneMonitor()
     private let camera = CameraMonitor()
     private var mediaPause = BreakMediaPause()
+    /// The break muffle (2026-10-09). Wired to breaks in Task 4; the debug route drives it directly.
+    let muffler = AudioMuffler()
     private var pauseForMeetings = true
     private var pauseForCalendar = true
     private var pauseForFullScreen = true
@@ -195,6 +197,14 @@ final class BreaksFeature: ObservableObject, IslandFeature {
     /// Set by `debugIdle`.
     private var debugIdleSince: Date?
     private var debugIdleHeldUntil: Date?
+
+    /// Muffles for `seconds` without a break, going under and coming up as a break would.
+    func debugMuffle(for seconds: TimeInterval) {
+        guard muffler.goUnder() else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+            MainActor.assumeIsolated { self?.muffler.comeUp() }
+        }
+    }
 
     /// Starts over completely, today's counts included.
     func debugReset() { reset(settings: scheduler.settings, keepToday: false) }
@@ -565,7 +575,7 @@ final class CameraMonitor {
 }
 
 /// The CoreAudio side of `MicrophoneMonitor`. Every call and listener runs on `queue`.
-private final class AudioProcessWatcher: @unchecked Sendable {
+final class AudioProcessWatcher: @unchecked Sendable {
     private let queue = DispatchQueue(label: "island.breaks.microphone")
     private let onChange: @Sendable (Bool) -> Void
     private let ownPID = ProcessInfo.processInfo.processIdentifier
@@ -645,7 +655,7 @@ private final class AudioProcessWatcher: @unchecked Sendable {
         onChange(recording)
     }
 
-    private static func processObjects() -> [AudioObjectID] {
+    static func processObjects() -> [AudioObjectID] {
         var address = listAddress
         var size = UInt32(0)
         let system = AudioObjectID(kAudioObjectSystemObject)
@@ -655,7 +665,7 @@ private final class AudioProcessWatcher: @unchecked Sendable {
         return Array(objects.prefix(Int(size) / MemoryLayout<AudioObjectID>.size))
     }
 
-    private static func read<T: BitwiseCopyable>(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector,
+    static func read<T: BitwiseCopyable>(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector,
                                                  as type: T.Type) -> T? {
         var address = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal,
                                                  mElement: kAudioObjectPropertyElementMain)

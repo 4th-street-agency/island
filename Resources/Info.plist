@@ -20,6 +20,7 @@
     <string>Island watches for new screenshots so it can offer them in the tray. Nothing is moved or changed.</string>
     <key>NSDownloadsFolderUsageDescription</key>
     <string>Island shows how far along your downloads are. Nothing is opened or changed.</string>
+    <key>NSAudioCaptureUsageDescription</key><string>Island lowers and muffles what is playing during your screen breaks.</string>
     <key>NSBluetoothAlwaysUsageDescription</key>
     <string>Island shows which headphones are connected and how much charge they have left.</string>
     <key>CFBundleURLTypes</key>

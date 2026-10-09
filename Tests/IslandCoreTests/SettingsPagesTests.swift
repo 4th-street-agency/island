@@ -85,7 +85,7 @@ import Testing
             .breaksIdleStop, .breaksTypingQuiet, .breaksTypingMaxWait, .breaksSmartPauseCooldown,
             .breaksStateDay, .breaksStateSnoozes, .breaksStateSkipped, .breaksStatePausedUntil, .breaksStateFocus,
             .breaksStateNumber, .breaksStateLastTaken, .breaksStateMisses, .breaksStateSavedAt,
-            .onboardingCompleted, .heldPermissions, .captureLastArea, .annotateLastTool, .annotateStyles, .breaksArtQueue,
+            .onboardingCompleted, .heldPermissions, .captureLastArea, .annotateLastTool, .annotateStyles, .breaksArtQueue, .breaksMufflePermission,
         ])
         #expect(SettingsPage.placement(of: .breaksStateFocus) == .stored(.breaks))
         #expect(SettingsPage.placement(of: .onboardingCompleted) == .stored(.general))

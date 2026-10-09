@@ -95,6 +95,8 @@ public enum PrefKey: String, CaseIterable, Sendable {
     case breaksArtQueue = "breaks.art.queue"
     /// Whether the landscape slowly zooms over a break (2026-10-09).
     case breaksArtZoom = "breaks.art.zoom"
+    /// The last muffle attempt's outcome: "", "allowed" or "denied" (2026-10-09).
+    case breaksMufflePermission = "breaks.muffle.permission"
     case breaksSoundStart = "breaks.soundStart"
     case breaksSoundEnd = "breaks.soundEnd"
     case breaksDoubleEscapeSkips = "breaks.doubleEscapeSkips"
