@@ -28,9 +28,10 @@ effect; muffling the break's own start and end sounds.
 macOS 14.2 and later let an app tap the audio other processes play (`AudioHardwareCreateProcessTap`). For the length
 of a break, Island:
 
-1. creates a private global tap of every process except Island (`CATapDescription`, stereo, excluding Island's own
-   audio process object), with `muteBehavior` set to muted-when-tapped, so the original sound stops reaching the
-   speakers while Island holds the tap;
+1. creates a private tap of the processes playing when the break starts (`CATapDescription`, a stereo mixdown of
+   those processes, never Island), with `muteBehavior` set to muted-when-tapped, so the original sound stops reaching
+   the speakers while Island holds the tap. (Amended 2026-10-09: a global tap could not reliably exclude Island's
+   own output, which would feed back into itself. Audio that starts during a break plays unmuffled.);
 2. creates a private aggregate device whose main sub-device is the current default output, with the tap as its input;
 3. in that device's IO callback, runs the tapped audio through the effect and writes it to the output;
 4. at the end of the break, runs the effect back out, then destroys the device and the tap, which hands the original
@@ -80,9 +81,10 @@ It replaces the "Pause music during breaks" switch; an existing `breaks.pauseMed
 - Info.plist gains `NSAudioCaptureUsageDescription`: "Island lowers and muffles what is playing during your screen
   breaks."
 - The first break with Muffle chosen asks macOS for the permission, which shows its prompt. Isaac answers it.
-- Whether the permission is in place is read by checking that the tap delivers sound: if some other process is
-  sending audio to an output and the tap's first second of input is all silence, the permission is treated as missing.
-  Island then releases the tap and pauses instead for that break.
+- Whether the permission is in place is read by checking that the tap delivers sound: if the tap's first second of
+  input is all silence while the Now Playing app reports it is playing, the permission is treated as missing; Island
+  releases the tap and pauses instead for that break. Silence with nothing playing in Now Playing is an app holding a
+  silent output open (Electron helpers do), so Island just lets go. (Amended 2026-10-09.)
 - The Breaks page shows a status row under the picker when Muffle is chosen: "Allowed" or "Not allowed, breaks pause
   music instead" with an "Open Privacy & Security" button that opens the Screen & System Audio Recording pane.
 
@@ -116,7 +118,7 @@ would, for tuning by ear.
 - IslandCore tests first: the biquad's response (100 Hz within 1 dB, 5 kHz at least 30 dB down with two stages at
   500 Hz), its stability at 44.1 and 48 kHz; the strength curve at 0, 0.75 and 1.5 s both ways; reversing mid-ramp;
   the policy's outcomes for every setting, permission state and playing state; the old pref's migration.
-- Plan task 1 is a probe on Isaac's Mac before the rest is built: a tap of a playing track through the effect to the
+- Plan task 2 (after the pure DSP) is a probe on Isaac's Mac before the rest is built: a tap of a playing track through the effect to the
   MacBook speakers, the Studio Display speakers and AirPods, checking that the original is muted while tapped, that
   the extra latency is under 100 ms on wired outputs, and that quitting Island mid-tap returns the audio.
 - On the Mac: the debug route with music playing; the CPU use of the IO callback measured with `top` (target under 2%
