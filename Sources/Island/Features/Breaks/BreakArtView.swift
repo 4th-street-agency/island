@@ -57,7 +57,7 @@ final class BreakArtPicker {
         }
         var generator = SystemRandomNumberGenerator()
         let slug = rotation.next(using: &generator)
-        Prefs.set(rotation.stored, .breaksArtQueue)
+        save()
         return slug
     }
 
@@ -65,8 +65,14 @@ final class BreakArtPicker {
     func peek() -> String? {
         var generator = SystemRandomNumberGenerator()
         let slug = rotation.peek(using: &generator)
-        Prefs.set(rotation.stored, .breaksArtQueue)
+        save()
         return slug
+    }
+
+    /// Writes only a change: the Settings preview peeks every second, and every write wakes each feature's sync.
+    private func save() {
+        let stored = rotation.stored
+        if Prefs.string(.breaksArtQueue) != stored { Prefs.set(stored, .breaksArtQueue) }
     }
 }
 

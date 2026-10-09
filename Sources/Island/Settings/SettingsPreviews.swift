@@ -304,6 +304,8 @@ struct BreaksSettingsPreview: View {
     let live: Bool
     let lead: Double
     let message: String
+    /// `BreakBackground` raw value: the landscapes draw the next break's image under glass, as the break will.
+    let background: String
     @State private var countdown: Int? = nil
     /// Seconds since the preview started ticking: the break screen's readout and the capsule's cycle follow it.
     @State private var second = 0
@@ -340,13 +342,19 @@ struct BreaksSettingsPreview: View {
         let duration = max(15, Int(shortDuration))
         let session = BreakScreenModel.Session(kind: .short, startedAt: Self.started,
                                                endsAt: Self.started.addingTimeInterval(Double(duration)))
-        return ZStack {
-            LinearGradient(colors: [Color(hex: "#20252F") ?? .black, Color(hex: "#0D0F13") ?? .black],
-                           startPoint: .topLeading, endPoint: .bottomTrailing)
-            BreakContent(session: session, now: Self.started.addingTimeInterval(Double(3 + second % (duration - 3))),
-                         breaks: breaks, showsControls: true, preview: true)
-                .id(message)
-            BreakClock().padding(.top, BreakClock.topInset).frame(maxHeight: .infinity, alignment: .top)
+        let peeked = background == BreakBackground.landscapes.rawValue ? BreakArtPicker.shared.peek() : nil
+        let art = peeked.flatMap { BreakArtLibrary.image($0) != nil ? $0 : nil }
+        return BreakArtStage(slug: art, startedAt: Self.started, duration: 3600) {
+            ZStack {
+                if art == nil {
+                    LinearGradient(colors: [Color(hex: "#20252F") ?? .black, Color(hex: "#0D0F13") ?? .black],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing)
+                }
+                BreakContent(session: session, now: Self.started.addingTimeInterval(Double(3 + second % (duration - 3))),
+                             breaks: breaks, showsControls: true, preview: true)
+                    .id(message)
+                BreakClock().padding(.top, BreakClock.topInset).frame(maxHeight: .infinity, alignment: .top)
+            }
         }
         .frame(width: stage.width, height: stage.height)
         .scaleEffect(scale)
