@@ -98,16 +98,24 @@ def convert(slug, source):
     size = subprocess.run(["sips", "-g", "pixelWidth", "-g", "pixelHeight", source], capture_output=True, text=True).stdout
     width = int(size.split("pixelWidth:")[1].split()[0])
     height = int(size.split("pixelHeight:")[1].split()[0])
-    # Crop to exactly 16:9 about the centre, then scale to 3840 by 2160.
-    if width * 9 > height * 16:
-        crop_w, crop_h = height * 16 // 9, height
+    # Crop away any paper margin or ruled frame (border.swift finds them), then the largest centred 16:9 inside
+    # what is left, then scale to 3840 by 2160.
+    found = subprocess.run(["swift", os.path.join(ROOT, "scripts/break-art/border.swift"), source],
+                           capture_output=True, text=True, check=True).stdout.split()
+    left, top, right, bottom = (float(v) for v in found)
+    x0, y0 = width * left, height * top
+    content_w, content_h = width * (1 - left - right), height * (1 - top - bottom)
+    if content_w * 9 > content_h * 16:
+        crop_w, crop_h = int(content_h * 16 / 9), int(content_h)
     else:
-        crop_w, crop_h = width, width * 9 // 16
+        crop_w, crop_h = int(content_w), int(content_w * 9 / 16)
+    offset_x = int(x0 + (content_w - crop_w) / 2)
+    offset_y = int(y0 + (content_h - crop_h) / 2)
     target = os.path.join(ROOT, "Resources/BreakArt", f"{slug}.heic")
     with tempfile.TemporaryDirectory() as tmp:
         cropped = os.path.join(tmp, "cropped.png")
-        subprocess.run(["sips", "--cropToHeightWidth", str(crop_h), str(crop_w), source, "--out", cropped],
-                       check=True, capture_output=True)
+        subprocess.run(["sips", "--cropToHeightWidth", str(crop_h), str(crop_w), "--cropOffset", str(offset_y),
+                        str(offset_x), source, "--out", cropped], check=True, capture_output=True)
         subprocess.run(["sips", "-s", "format", "heic", "-s", "formatOptions", "70", "--resampleHeightWidth", "2160",
                         "3840", cropped, "--out", target], check=True, capture_output=True)
     print(target)
