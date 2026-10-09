@@ -15,6 +15,8 @@ final class BreakScreenModel: ObservableObject {
 
     @Published var session: Session?
     @Published var controlsScreen = 0
+    /// The landscape this break shows, or nil for the dimmed desktop. Chosen once per break, shared by every display.
+    @Published var art: String?
 }
 
 /// The full-screen break (spec 5.1): one window per display, above everything, over a dark blur of the desktop.
@@ -68,6 +70,10 @@ final class BreakWindowController {
     private func show() {
         generation += 1
         isFadingOut = false
+        // Each showing is a new break (a break that interrupts a fade out included), so it takes the next image.
+        let background = BreakBackground(rawValue: Prefs.string(.breaksBackground)) ?? .prefDefault
+        let slug = background == .landscapes ? BreakArtPicker.shared.next() : nil
+        model.art = slug.flatMap { BreakArtLibrary.image($0) != nil ? $0 : nil }
         // The app to hand the keyboard back to afterwards: a regular app, not Island or the login window.
         if previousApp == nil, let frontmost = NSWorkspace.shared.frontmostApplication, frontmost != .current,
            frontmost.activationPolicy == .regular {
@@ -269,21 +275,25 @@ struct BreakScreenView: View {
     let screenIndex: Int
 
     var body: some View {
-        Group {
-            if let session = model.session {
-                // Ticks on the break's own seconds, so the readout changes exactly as each second is used up.
-                TimelineView(.periodic(from: session.startedAt, by: 1)) { context in
-                    BreakContent(session: session, now: context.date, breaks: breaks,
-                                 showsControls: model.controlsScreen == screenIndex)
+        // Over the blur and the wash (the landscape is opaque); without one, the dimmed desktop shows as before.
+        BreakArtStage(slug: model.art, startedAt: model.session?.startedAt ?? .distantPast,
+                      duration: model.session.map { $0.endsAt.timeIntervalSince($0.startedAt) } ?? 0) {
+            Group {
+                if let session = model.session {
+                    // Ticks on the break's own seconds, so the readout changes exactly as each second is used up.
+                    TimelineView(.periodic(from: session.startedAt, by: 1)) { context in
+                        BreakContent(session: session, now: context.date, breaks: breaks,
+                                     showsControls: model.controlsScreen == screenIndex)
+                    }
+                    // A new break gets fresh view state (the Balanced ring), even in reused windows.
+                    .id(session.startedAt)
                 }
-                // A new break gets fresh view state (the Balanced ring), even in reused windows.
-                .id(session.startedAt)
             }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // Every display, not only the one with the buttons: what time it is, without leaving the break.
-        .overlay(alignment: .top) {
-            if model.session != nil { BreakClock().padding(.top, BreakClock.topInset) }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // Every display, not only the one with the buttons: what time it is, without leaving the break.
+            .overlay(alignment: .top) {
+                if model.session != nil { BreakClock().padding(.top, BreakClock.topInset) }
+            }
         }
     }
 }
@@ -292,18 +302,24 @@ struct BreakScreenView: View {
 /// notch (about 33 pt). It redraws exactly on each minute, and only then.
 struct BreakClock: View {
     static let topInset: CGFloat = 40
+    @Environment(\.breakGlass) private var glass
 
     var body: some View {
+        let ink = BreakInk.color(glass)
         TimelineView(.everyMinute) { context in
             VStack(spacing: 4) {
                 Text(BreakText.clock(context.date))
                     .font(.system(size: 22, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.7))
+                    .foregroundStyle(ink.opacity(glass == nil ? 0.7 : 0.9))
                 Text(BreakText.clockDate(context.date))
                     .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(ink.opacity(glass == nil ? 0.5 : 0.7))
             }
             .accessibilityElement(children: .combine)
+            // On the landscapes, a small pill of the same glass as the card.
+            .padding(.horizontal, glass == nil ? 0 : 20)
+            .padding(.vertical, glass == nil ? 0 : 10)
+            .breakGlass(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .allowsHitTesting(false)
     }
@@ -317,23 +333,31 @@ struct BreakContent: View {
     let showsControls: Bool
     /// The Settings preview: no break is running, so Skip is drawn as it is once it can be used.
     var preview = false
+    @Environment(\.breakGlass) private var glass
 
     var body: some View {
+        let ink = BreakInk.color(glass)
         VStack(spacing: 0) {
-            Image(systemName: IslandSymbols.screenBreak)
-                .font(.system(size: 40, weight: .medium))
-                .foregroundStyle(.white.opacity(0.9))
-            Text(message)
-                .font(.system(size: 24, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.9))
-                .multilineTextAlignment(.center)
-                .padding(.top, 18)
-            Text(readout)
-                .font(.system(size: 96, weight: .semibold).monospacedDigit())
-                .foregroundStyle(.white)
-                .padding(.top, 6)
-            ProgressBar(fraction: elapsedFraction)
-                .frame(width: 260, height: 4)
+            // On the landscapes, everything but the buttons sits on one card of light frosted glass.
+            VStack(spacing: 0) {
+                Image(systemName: IslandSymbols.screenBreak)
+                    .font(.system(size: 40, weight: .medium))
+                    .foregroundStyle(ink.opacity(0.9))
+                Text(message)
+                    .font(.system(size: 24, weight: .semibold))
+                    .foregroundStyle(ink.opacity(0.9))
+                    .multilineTextAlignment(.center)
+                    .padding(.top, 18)
+                Text(readout)
+                    .font(.system(size: 96, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(ink)
+                    .padding(.top, 6)
+                ProgressBar(fraction: elapsedFraction)
+                    .frame(width: 260, height: 4)
+            }
+            .padding(.horizontal, glass == nil ? 0 : 56)
+            .padding(.vertical, glass == nil ? 0 : 36)
+            .breakGlass(RoundedRectangle(cornerRadius: 28, style: .continuous))
             controls
                 .padding(.top, 40)
                 .opacity(showsControls ? 1 : 0)
@@ -377,7 +401,10 @@ struct BreakContent: View {
             }
             Text("No snoozes left")
                 .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(.white.opacity(0.55))
+                .foregroundStyle(BreakInk.color(glass).opacity(glass == nil ? 0.55 : 0.75))
+                .padding(.horizontal, glass == nil ? 0 : 12)
+                .padding(.vertical, glass == nil ? 0 : 5)
+                .breakGlass(Capsule())
                 .opacity(canPostpone ? 0 : 1)
         }
     }
@@ -389,6 +416,7 @@ private struct BalancedSkip: View {
     let ready: Bool
     let action: () -> Void
     @State private var fill: CGFloat = 0
+    @Environment(\.breakGlass) private var glass
 
     var body: some View {
         Button("Skip", action: action)
@@ -397,7 +425,7 @@ private struct BalancedSkip: View {
             .overlay {
                 Capsule()
                     .trim(from: 0, to: fill)
-                    .stroke(.white.opacity(0.85), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                    .stroke(BreakInk.color(glass).opacity(0.85), style: StrokeStyle(lineWidth: 2, lineCap: .round))
                     .opacity(ready ? 0 : 1)
                     .animation(.easeOut(duration: 0.25), value: ready)
                     .allowsHitTesting(false)
@@ -413,12 +441,14 @@ private struct BalancedSkip: View {
 
 private struct ProgressBar: View {
     let fraction: Double
+    @Environment(\.breakGlass) private var glass
 
     var body: some View {
+        let ink = BreakInk.color(glass)
         GeometryReader { proxy in
             ZStack(alignment: .leading) {
-                Capsule().fill(.white.opacity(0.16))
-                Capsule().fill(.white.opacity(0.8))
+                Capsule().fill(ink.opacity(0.16))
+                Capsule().fill(ink.opacity(0.8))
                     .frame(width: proxy.size.width * fraction)
                     // One short step a second, in time with the readout; idle in between (no per-frame redraw).
                     .animation(.easeOut(duration: 0.25), value: fraction)
@@ -427,7 +457,8 @@ private struct ProgressBar: View {
     }
 }
 
-/// A white-on-dark capsule that shrinks a little while pressed and dims when disabled.
+/// A white-on-dark capsule (ink on glass over the landscapes) that shrinks a little while pressed and dims when
+/// disabled.
 private struct BreakPillStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         PillLabel(configuration: configuration)
@@ -436,15 +467,18 @@ private struct BreakPillStyle: ButtonStyle {
     private struct PillLabel: View {
         let configuration: ButtonStyleConfiguration
         @Environment(\.isEnabled) private var isEnabled
+        @Environment(\.breakGlass) private var glass
 
         var body: some View {
             configuration.label
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(BreakInk.color(glass))
                 .lineLimit(1)
                 .padding(.horizontal, 20)
                 .frame(height: 36)
-                .background(Capsule().fill(.white.opacity(configuration.isPressed ? 0.26 : 0.16)))
+                .breakGlass(Capsule())
+                .background(Capsule().fill((glass == nil ? Color.white : BreakInk.color(glass))
+                    .opacity(configuration.isPressed ? (glass == nil ? 0.26 : 0.12) : (glass == nil ? 0.16 : 0))))
                 .contentShape(Capsule())
                 .opacity(isEnabled ? 1 : 0.4)
                 .scaleEffect(configuration.isPressed ? 0.96 : 1)

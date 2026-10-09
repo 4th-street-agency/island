@@ -115,6 +115,8 @@ extension AppModel {
     /// break live activity (merge, then split 1.5 s later) or, when it is not showing, a 20 s stand-in (cleared by
     /// `demo=clear`).
     private func runBreaksDebug(_ command: String, seconds: TimeInterval?, query: [String: String]) {
+        // `art=<slug>` shows that landscape on the next break; `art=next` leaves the rotation to choose.
+        if let art = query["art"], art != "next", BreakArt.contains(art) { BreakArtPicker.shared.forced = art }
         switch command {
         case "soon": breaks.debugSoon()
         // Debug breaks are practice: they never move the real schedule.
