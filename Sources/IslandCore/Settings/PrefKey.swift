@@ -89,6 +89,10 @@ public enum PrefKey: String, CaseIterable, Sendable {
     /// Pause what is playing when a break starts, and play it again when it ends.
     case breaksPauseMedia = "breaks.pauseMedia"
     case breaksMessage = "breaks.message"
+    /// `BreakBackground` raw value (2026-10-09).
+    case breaksBackground = "breaks.background"
+    /// `BreakArtRotation.stored`.
+    case breaksArtQueue = "breaks.art.queue"
     case breaksSoundStart = "breaks.soundStart"
     case breaksSoundEnd = "breaks.soundEnd"
     case breaksDoubleEscapeSkips = "breaks.doubleEscapeSkips"

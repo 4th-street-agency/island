@@ -125,11 +125,12 @@ extension SettingsPage {
              .breaksWaitForTyping, .breaksSmartPauseMeetings, .breaksSmartPauseFullScreen, .breaksAwayMinutes,
              .breaksIdlePauseMinutes, .breaksSmartPauseCalendar, .breaksPauseMedia,
              .breaksLiveActivity, .breaksCountdownLead, .breaksOvertimeNudge, .breaksSoundStart, .breaksSoundEnd,
-             .breaksMessage:
+             .breaksMessage, .breaksBackground:
             return .control(.breaks)
         case .breaksIdleStop, .breaksTypingQuiet, .breaksTypingMaxWait, .breaksSmartPauseCooldown,
              .breaksStateDay, .breaksStateSnoozes, .breaksStateSkipped, .breaksStatePausedUntil, .breaksStateFocus,
-             .breaksStateNumber, .breaksStateLastTaken, .breaksStateMisses, .breaksStateSavedAt:
+             .breaksStateNumber, .breaksStateLastTaken, .breaksStateMisses, .breaksStateSavedAt,
+             .breaksArtQueue:
             return .stored(.breaks)
         case .timerDefaultMinutes:
             return .control(.timer)

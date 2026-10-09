@@ -26,11 +26,13 @@ struct BreaksSettings: View {
     @AppStorage(PrefKey.breaksSoundStart.rawValue) private var soundStart = false
     @AppStorage(PrefKey.breaksSoundEnd.rawValue) private var soundEnd = false
     @AppStorage(PrefKey.breaksMessage.rawValue) private var message = "Look at something far away"
+    @AppStorage(PrefKey.breaksBackground.rawValue) private var background = BreakBackground.prefDefault.rawValue
 
     var body: some View {
         SettingsPageView(page: .breaks) {
             BreaksSettingsPreview(model: model, breaks: model.breaks, enabled: enabled, interval: interval,
-                                  shortDuration: shortDuration, live: live, lead: lead, message: message)
+                                  shortDuration: shortDuration, live: live, lead: lead, message: message,
+                                  background: background)
         } content: {
             SettingsGroup {
                 ToggleRow(title: "Screen breaks", isOn: $enabled)
@@ -101,6 +103,11 @@ struct BreaksSettings: View {
                     ToggleRow(title: "Nudge me after breaks in a row are skipped", isOn: $overtime)
                     ToggleRow(title: "Pause media during breaks",
                               caption: "Plays again when the break ends, unless a call ended it.", isOn: $pauseMedia)
+                }
+                SettingsGroup(title: "Break screen") {
+                    PickerRow(title: "Break background", selection: $background) {
+                        ForEach(BreakBackground.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
+                    }
                 }
                 SettingsGroup(title: "Sounds") {
                     ToggleRow(title: "Play a sound when a break starts", isOn: $soundStart)
