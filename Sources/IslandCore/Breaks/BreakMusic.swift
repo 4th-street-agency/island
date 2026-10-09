@@ -23,7 +23,20 @@ public enum BreakMusicAction: Equatable, Sendable {
     case muffle, pause, none
 }
 
+/// What a second of silence from the muffle's tap means.
+public enum MuffleSilence: Equatable, Sendable {
+    /// Music is playing but the tap hears nothing: the permission is missing. Pause instead and say so in Settings.
+    case notAllowed
+    /// Nothing audible was playing (an app holding a silent output open): let go quietly.
+    case nothingAudible
+}
+
 public enum BreakMusicPolicy {
+    /// After the tap's first second gave only silence.
+    public static func afterSilence(nowPlayingIsPlaying: Bool) -> MuffleSilence {
+        nowPlayingIsPlaying ? .notAllowed : .nothingAudible
+    }
+
     /// At a break's start. Pause leaves "is anything playing" to the existing Now Playing check.
     public static func atBreakStart(_ setting: BreakMusic, othersPlaying: Bool) -> BreakMusicAction {
         switch setting {

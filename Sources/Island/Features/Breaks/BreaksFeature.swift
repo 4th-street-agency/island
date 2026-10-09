@@ -57,6 +57,8 @@ final class BreaksFeature: ObservableObject, IslandFeature {
     init(hub: ActivityHub) {
         self.hub = hub
         hub.everySecond { [weak self] now in self?.tick(now) }
+        muffler.onFailed = { [weak self] in self?.pauseInstead() }
+        muffler.nowPlayingIsPlaying = { [weak self] in self?.mediaIsPlaying() ?? false }
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification] {
             sleepObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
@@ -198,6 +200,17 @@ final class BreaksFeature: ObservableObject, IslandFeature {
     private var debugIdleSince: Date?
     private var debugIdleHeldUntil: Date?
 
+    /// The music choice (`breaks.music`), or what the old pause switch carries over to.
+    private var musicSetting: BreakMusic {
+        BreakMusic.setting(stored: Prefs.string(.breaksMusic),
+                           legacyPauseMedia: UserDefaults.standard.object(forKey: PrefKey.breaksPauseMedia.rawValue) as? Bool)
+    }
+
+    /// The muffle could not run: this break pauses the Now Playing app instead, as before.
+    private func pauseInstead() {
+        if let command = mediaPause.breakStarted(isPlaying: mediaIsPlaying(), enabled: true) { sendMedia(command) }
+    }
+
     /// Muffles for `seconds` without a break, going under and coming up as a break would.
     func debugMuffle(for seconds: TimeInterval) {
         guard muffler.goUnder() else { return }
@@ -213,8 +226,9 @@ final class BreaksFeature: ObservableObject, IslandFeature {
 
     private func reset(settings: BreakSettings, keepToday: Bool) {
         let now = Date()
-        // Breaks turned off mid-break: what the break paused plays again.
+        // Breaks turned off mid-break: what the break paused plays again, and a muffle comes up.
         if let command = mediaPause.breakEnded(onCall: false) { sendMedia(command) }
+        muffler.comeUp()
         var fresh = BreakScheduler(settings: settings, now: now)
         if keepToday { restoreSavedState(into: &fresh, now: now) }
         scheduler = fresh
@@ -280,11 +294,15 @@ final class BreaksFeature: ObservableObject, IslandFeature {
                 break
             case .breakStarted:
                 if Prefs.bool(.breaksSoundStart) { NSSound(named: "Glass")?.play() }
-                if let command = mediaPause.breakStarted(isPlaying: mediaIsPlaying(), enabled: Prefs.bool(.breaksPauseMedia)) {
-                    sendMedia(command)
+                switch BreakMusicPolicy.atBreakStart(musicSetting, othersPlaying: !AudioMuffler.playingProcesses().isEmpty) {
+                case .muffle: if !muffler.goUnder() { pauseInstead() }
+                case .pause: pauseInstead()
+                case .none: break
                 }
             case .breakEnded(let taken):
                 // Taken, skipped or snoozed, what the break paused plays again; a call that ended it keeps it paused.
+                // A muffle comes up the same way, call or not.
+                muffler.comeUp()
                 if let command = mediaPause.breakEnded(onCall: smartPause() == .meeting) { sendMedia(command) }
                 guard taken else { break }
                 if Prefs.bool(.breaksSoundEnd) { NSSound(named: "Hero")?.play() }

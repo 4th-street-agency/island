@@ -11,6 +11,8 @@ import os
 final class AudioMuffler {
     /// Called once when the muffle could not run (an error, or a second of silence): the caller pauses instead.
     var onFailed: (() -> Void)?
+    /// Whether the Now Playing app reports it is playing: a silent tap means "not allowed" only then.
+    var nowPlayingIsPlaying: () -> Bool = { false }
     private(set) var isActive = false
 
     private let log = Logger(subsystem: "com.4thstreet.island", category: "muffle")
@@ -51,16 +53,22 @@ final class AudioMuffler {
         renderer?.dsp.target = 1
         isActive = true
         watchOutput()
-        // The permission has no direct check: a second of nothing but silence from processes that are playing means
-        // the tap is not allowed (or the track is silent), and this break pauses instead.
+        // The permission has no direct check: a second of nothing but silence while music is playing means the tap
+        // is not allowed, and this break pauses instead. Silence with no music is an app holding a silent output open.
         let check = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, self.isActive, let renderer = self.renderer else { return }
                 if renderer.dsp.inputPeak == 0 {
-                    self.log.info("muffle.silent: treating as not allowed")
-                    Prefs.set("denied", .breaksMufflePermission)
-                    self.release()
-                    self.onFailed?()
+                    switch BreakMusicPolicy.afterSilence(nowPlayingIsPlaying: self.nowPlayingIsPlaying()) {
+                    case .notAllowed:
+                        self.log.info("muffle.silent: music is playing, treating as not allowed")
+                        Prefs.set("denied", .breaksMufflePermission)
+                        self.release()
+                        self.onFailed?()
+                    case .nothingAudible:
+                        self.log.info("muffle.silent: nothing audible, letting go")
+                        self.release()
+                    }
                 } else {
                     Prefs.set("allowed", .breaksMufflePermission)
                 }

@@ -23,3 +23,15 @@ import Testing
         #expect(BreakMusicPolicy.atBreakStart(.keepPlaying, othersPlaying: true) == .none)
     }
 }
+
+/// A second of silence from the tap means "not allowed" only when music is known to be playing; apps that hold a
+/// silent output open (Electron helpers) would otherwise mark the permission denied and pause for nothing.
+@Suite struct MuffleSilenceTests {
+    @Test func silenceWhileMusicPlaysMeansNotAllowed() {
+        #expect(BreakMusicPolicy.afterSilence(nowPlayingIsPlaying: true) == .notAllowed)
+    }
+
+    @Test func silenceWithNothingPlayingIsJustSilence() {
+        #expect(BreakMusicPolicy.afterSilence(nowPlayingIsPlaying: false) == .nothingAudible)
+    }
+}
