@@ -84,7 +84,8 @@ The prompts (style plus subject) are kept in `GENERATION.md` so any image can be
 
 - With "Landscapes" chosen, each display shows, from back to front:
   1. the image, filling the display (aspect fill, centred);
-  2. a scrim, black at 25% at the edges rising to 45% behind the centre content, plus a top band behind the clock;
+  2. a scrim, black at 25% at the edges rising behind the centre content to that image's measured value (between 45%
+     and 75%, the least that gives white text 4.5:1 there), plus a top band behind the clock;
   3. the existing clock, message, countdown, progress bar and buttons, unchanged.
 - The blur and the 68% wash are not drawn under an image.
 - Drift: the image scales from 100% to 103% about its centre, linearly over the break's length. With Reduce Motion on,
@@ -108,7 +109,7 @@ The prompts (style plus subject) are kept in `GENERATION.md` so any image can be
 
 ## Debug
 
-`island://debug?breaks=start&art=<slug>` starts a break on that image; `art=next` uses the rotation.
+`island://debug?breaks=now&art=<slug>` starts a practice break on that image; `art=next` uses the rotation.
 
 ## Architecture
 
@@ -125,8 +126,9 @@ The prompts (style plus subject) are kept in `GENERATION.md` so any image can be
 - IslandCore tests first: the catalog has twelve unique slugs with files named after them; the rotation shows all
   twelve before any repeats, `peek()` matches the following `next()`, never repeats across a reshuffle boundary, survives a save and restore, and skips an
   unknown slug; the setting's default.
-- A script measures, for each committed image with the scrim applied, the luminance behind the countdown and checks
-  that white text there has at least 4.5:1 contrast. An image that fails is regenerated or darkened, not shipped.
+- A script measures, for each image, the luminance behind the countdown and the centre scrim that gives white text
+  4.5:1 there; that value is stored per image. An image needing more than 75% is regenerated with a darker centre
+  band, not shipped.
 - On screen: a break on the MacBook display and the Studio Display through the debug route, cropped; the Settings
   preview cropped.
 - The DMG's size and `check-shared-assets.sh` exit 0 are recorded at packaging.
