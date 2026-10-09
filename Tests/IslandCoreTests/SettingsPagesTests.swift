@@ -62,7 +62,7 @@ import Testing
                       .breaksWaitForTyping, .breaksSmartPauseMeetings, .breaksSmartPauseFullScreen,
                       .breaksAwayMinutes, .breaksIdlePauseMinutes, .breaksSmartPauseCalendar,
                       .breaksPauseMedia, .breaksLiveActivity, .breaksCountdownLead, .breaksOvertimeNudge,
-                      .breaksSoundStart, .breaksSoundEnd, .breaksMessage, .breaksBackground],
+                      .breaksSoundStart, .breaksSoundEnd, .breaksMessage, .breaksBackground, .breaksArtZoom],
             .timer: [.timerDefaultMinutes],
             .tray: [.screenshotsToTray, .downloadsEnabled, .dropWhileDragging, .clipboardEnabled,
                     .clipboardRetentionDays, .clipboardIgnoredApps],

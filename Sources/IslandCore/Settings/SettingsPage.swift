@@ -125,7 +125,7 @@ extension SettingsPage {
              .breaksWaitForTyping, .breaksSmartPauseMeetings, .breaksSmartPauseFullScreen, .breaksAwayMinutes,
              .breaksIdlePauseMinutes, .breaksSmartPauseCalendar, .breaksPauseMedia,
              .breaksLiveActivity, .breaksCountdownLead, .breaksOvertimeNudge, .breaksSoundStart, .breaksSoundEnd,
-             .breaksMessage, .breaksBackground:
+             .breaksMessage, .breaksBackground, .breaksArtZoom:
             return .control(.breaks)
         case .breaksIdleStop, .breaksTypingQuiet, .breaksTypingMaxWait, .breaksSmartPauseCooldown,
              .breaksStateDay, .breaksStateSnoozes, .breaksStateSkipped, .breaksStatePausedUntil, .breaksStateFocus,

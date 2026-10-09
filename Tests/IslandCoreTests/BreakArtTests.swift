@@ -38,6 +38,13 @@ struct SeededGenerator: RandomNumberGenerator {
         #expect(BreakArt.driftScale(progress: 1, reduceMotion: true) == 1)
     }
 
+    /// The slow zoom is a setting (Isaac 2026-10-09), on by default; off keeps the landscape still.
+    @Test func theZoomCanBeTurnedOff() {
+        #expect(BreakArt.driftScale(progress: 1, reduceMotion: false, zoom: false) == 1)
+        #expect(abs(BreakArt.driftScale(progress: 1, reduceMotion: false, zoom: true) - 1.03) < 1e-9)
+        #expect(SettingsPage.placement(of: .breaksArtZoom) == .control(.breaks))
+    }
+
     /// Glass A (Isaac 2026-10-09): ink text on light frosted glass reads at 4.5:1 or better over any image, black
     /// included, so no image needs darkening.
     @Test func inkOnGlassReadsOverAnyImage() {

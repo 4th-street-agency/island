@@ -31,7 +31,7 @@ enum Prefs {
             .featureNowPlaying: true, .featureCalendar: true, .featureAgents: true, .featureBreaks: true,
             .featureTimer: true, .featureTray: true, .featureClipboard: true, .featureCapture: true, .featureHUD: true,
             .featurePower: true,
-            .breaksBackground: BreakBackground.prefDefault.rawValue, .breaksArtQueue: "",
+            .breaksBackground: BreakBackground.prefDefault.rawValue, .breaksArtQueue: "", .breaksArtZoom: true,
         ]
         UserDefaults.standard.register(defaults: Dictionary(uniqueKeysWithValues: defaults.map { ($0.key.rawValue, $0.value) }))
     }
