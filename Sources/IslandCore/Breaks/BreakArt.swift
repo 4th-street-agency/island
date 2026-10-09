@@ -103,3 +103,22 @@ public struct BreakArtRotation: Equatable, Sendable {
         queue = fresh
     }
 }
+
+/// The break screen's progress bar (Isaac 2026-10-09: it glides instead of stepping). The screen redraws once a second;
+/// each time, the bar heads for where the break will be a second later and takes exactly that second to get there,
+/// so it moves without stopping and nothing redraws between ticks.
+public enum BreakBar {
+    public static let glideDuration: TimeInterval = 1
+
+    /// How much of the break has passed at `now`, 0 to 1.
+    public static func fraction(startedAt: Date, endsAt: Date, at now: Date) -> Double {
+        let total = endsAt.timeIntervalSince(startedAt)
+        guard total > 0 else { return 1 }
+        return min(1, max(0, now.timeIntervalSince(startedAt) / total))
+    }
+
+    /// Where the bar glides to from the tick at `now`.
+    public static func glideTarget(startedAt: Date, endsAt: Date, at now: Date) -> Double {
+        fraction(startedAt: startedAt, endsAt: endsAt, at: now.addingTimeInterval(glideDuration))
+    }
+}

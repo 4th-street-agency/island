@@ -352,7 +352,7 @@ struct BreakContent: View {
                     .font(.system(size: 96, weight: .semibold).monospacedDigit())
                     .foregroundStyle(ink)
                     .padding(.top, 6)
-                ProgressBar(fraction: elapsedFraction)
+                ProgressBar(fraction: BreakBar.glideTarget(startedAt: session.startedAt, endsAt: session.endsAt, at: now))
                     .frame(width: 260, height: 4)
             }
             .padding(.horizontal, glass == nil ? 0 : 56)
@@ -376,12 +376,6 @@ struct BreakContent: View {
     private var readout: String {
         let left = max(0, Int((session.endsAt.timeIntervalSince(now) - 0.05).rounded(.up)))
         return String(format: "%02d:%02d", left / 60, left % 60)
-    }
-
-    private var elapsedFraction: Double {
-        let total = session.endsAt.timeIntervalSince(session.startedAt)
-        guard total > 0 else { return 1 }
-        return min(1, max(0, now.timeIntervalSince(session.startedAt) / total))
     }
 
     private var controls: some View {
@@ -450,8 +444,9 @@ private struct ProgressBar: View {
                 Capsule().fill(ink.opacity(0.16))
                 Capsule().fill(ink.opacity(0.8))
                     .frame(width: proxy.size.width * fraction)
-                    // One short step a second, in time with the readout; idle in between (no per-frame redraw).
-                    .animation(.easeOut(duration: 0.25), value: fraction)
+                    // Each second's tick glides, linearly over that second, to where the next tick will be: a steady
+                    // fill with no per-frame redraw (Core Animation draws the frames in between).
+                    .animation(.linear(duration: BreakBar.glideDuration), value: fraction)
             }
         }
     }

@@ -116,3 +116,25 @@ struct SeededGenerator: RandomNumberGenerator {
         #expect(empty.next(using: &rng) == nil)
     }
 }
+
+/// The break screen's progress bar glides instead of stepping each second (Isaac 2026-10-09).
+@Suite struct BreakBarTests {
+    let start = Date(timeIntervalSinceReferenceDate: 1000)
+
+    @Test func theFractionRunsFromStartToEnd() {
+        let end = start.addingTimeInterval(40)
+        #expect(BreakBar.fraction(startedAt: start, endsAt: end, at: start) == 0)
+        #expect(BreakBar.fraction(startedAt: start, endsAt: end, at: start.addingTimeInterval(10)) == 0.25)
+        #expect(BreakBar.fraction(startedAt: start, endsAt: end, at: end.addingTimeInterval(5)) == 1)
+        #expect(BreakBar.fraction(startedAt: start, endsAt: start, at: start) == 1)
+    }
+
+    /// Each tick heads for where the break will be a second later, over that second, so the bar never stops.
+    @Test func eachTickGlidesToTheNextSecond() {
+        let end = start.addingTimeInterval(40)
+        #expect(BreakBar.glideTarget(startedAt: start, endsAt: end, at: start) == 0.025)
+        #expect(BreakBar.glideTarget(startedAt: start, endsAt: end, at: start.addingTimeInterval(39)) == 1)
+        #expect(BreakBar.glideTarget(startedAt: start, endsAt: end, at: end) == 1)
+        #expect(BreakBar.glideDuration == 1)
+    }
+}
