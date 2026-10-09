@@ -17,7 +17,8 @@ struct BreaksSettings: View {
     @AppStorage(PrefKey.breaksSmartPauseMeetings.rawValue) private var meetings = true
     @AppStorage(PrefKey.breaksSmartPauseFullScreen.rawValue) private var fullScreen = true
     @AppStorage(PrefKey.breaksSmartPauseCalendar.rawValue) private var calendarCalls = true
-    @AppStorage(PrefKey.breaksPauseMedia.rawValue) private var pauseMedia = true
+    @AppStorage(PrefKey.breaksMusic.rawValue) private var music = ""
+    @AppStorage(PrefKey.breaksMufflePermission.rawValue) private var mufflePermission = ""
     @AppStorage(PrefKey.breaksCountdownLead.rawValue) private var lead = 10.0
     @AppStorage(PrefKey.breaksOvertimeNudge.rawValue) private var overtime = true
     @AppStorage(PrefKey.breaksLiveActivity.rawValue) private var live = true
@@ -102,8 +103,18 @@ struct BreaksSettings: View {
                         ForEach([5.0, 10.0, 15.0], id: \.self) { Text("\(Int($0)) seconds").tag($0) }
                     }
                     ToggleRow(title: "Nudge me after breaks in a row are skipped", isOn: $overtime)
-                    ToggleRow(title: "Pause media during breaks",
-                              caption: "Plays again when the break ends, unless a call ended it.", isOn: $pauseMedia)
+                    PickerRow(title: "During a break, music", selection: musicChoice) {
+                        ForEach(BreakMusic.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                    if musicChoice.wrappedValue == .muffle {
+                        SettingsRow(title: "System audio", caption: muffleCaption) {
+                            Button("Open Privacy & Security") {
+                                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture") {
+                                    NSWorkspace.shared.open(url)
+                                }
+                            }
+                        }
+                    }
                 }
                 SettingsGroup(title: "Break screen") {
                     PickerRow(title: "Break background", selection: $background) {
@@ -145,6 +156,21 @@ struct BreaksSettings: View {
         case .casual: return "Skip is there from the start."
         case .balanced: return "Skip appears after 5 seconds."
         case .hardcore: return "No Skip button. Snoozes still work until they run out."
+        }
+    }
+
+    /// The stored choice, or what the old pause switch carries over to until one is made.
+    private var musicChoice: Binding<BreakMusic> {
+        Binding(get: { BreakMusic.setting(stored: music,
+                                          legacyPauseMedia: UserDefaults.standard.object(forKey: PrefKey.breaksPauseMedia.rawValue) as? Bool) },
+                set: { music = $0.rawValue })
+    }
+
+    private var muffleCaption: String {
+        switch mufflePermission {
+        case "allowed": return "Allowed. Music goes quiet and muffled for the break, then comes back."
+        case "denied": return "Not allowed, breaks pause music instead."
+        default: return "macOS asks the first time a break muffles music."
         }
     }
 }
