@@ -62,7 +62,7 @@ import Testing
                       .breaksWaitForTyping, .breaksSmartPauseMeetings, .breaksSmartPauseFullScreen,
                       .breaksAwayMinutes, .breaksIdlePauseMinutes, .breaksSmartPauseCalendar,
                       .breaksPauseMedia, .breaksLiveActivity, .breaksCountdownLead, .breaksOvertimeNudge,
-                      .breaksSoundStart, .breaksSoundEnd, .breaksMessage],
+                      .breaksSoundStart, .breaksSoundEnd, .breaksMessage, .breaksBackground],
             .timer: [.timerDefaultMinutes],
             .tray: [.screenshotsToTray, .downloadsEnabled, .dropWhileDragging, .clipboardEnabled,
                     .clipboardRetentionDays, .clipboardIgnoredApps],
@@ -85,7 +85,7 @@ import Testing
             .breaksIdleStop, .breaksTypingQuiet, .breaksTypingMaxWait, .breaksSmartPauseCooldown,
             .breaksStateDay, .breaksStateSnoozes, .breaksStateSkipped, .breaksStatePausedUntil, .breaksStateFocus,
             .breaksStateNumber, .breaksStateLastTaken, .breaksStateMisses, .breaksStateSavedAt,
-            .onboardingCompleted, .heldPermissions, .captureLastArea, .annotateLastTool, .annotateStyles,
+            .onboardingCompleted, .heldPermissions, .captureLastArea, .annotateLastTool, .annotateStyles, .breaksArtQueue,
         ])
         #expect(SettingsPage.placement(of: .breaksStateFocus) == .stored(.breaks))
         #expect(SettingsPage.placement(of: .onboardingCompleted) == .stored(.general))
