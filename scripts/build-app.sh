@@ -45,6 +45,9 @@ fi
 cp Resources/Island.icns "$APP/Contents/Resources/"
 # Island's own AirPods spin renders (tools/airpods-renders), in every build.
 cp -R Resources/AccessoryVideos "$APP/Contents/Resources/"
+# Island's own break landscapes (HEIC only: the generation log and spend sheet stay in the repo).
+mkdir -p "$APP/Contents/Resources/BreakArt"
+find Resources/BreakArt -maxdepth 1 -name '*.heic' -exec cp {} "$APP/Contents/Resources/BreakArt/" \;
 # A shared build must hold nothing from Resources/Borrowed (licensed for one Mac only).
 if [ "$DISTRIBUTION" = 1 ]; then
   scripts/check-shared-assets.sh "$APP"
