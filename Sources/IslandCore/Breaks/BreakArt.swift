@@ -1,40 +1,44 @@
 import Foundation
 
-/// One of Island's engraved landscapes for the break screen (2026-10-09 break backgrounds spec).
-public struct BreakArtEntry: Equatable, Sendable {
-    public let slug: String
-    /// The black scrim behind the centre content that gives white text 4.5:1 on this image, measured by
-    /// `scripts/break-art/contrast.swift` (Task 4 writes the measured values).
-    public let centreScrim: Double
-
-    public init(slug: String, centreScrim: Double) {
-        self.slug = slug
-        self.centreScrim = centreScrim
-    }
-}
-
+/// Island's engraved landscapes for the break screen (2026-10-09 break backgrounds spec), and the light frosted
+/// glass the break's text sits on over them (glass A, Isaac 2026-10-09).
 public enum BreakArt {
     public static let folder = "BreakArt"
     public static let fileExtension = "heic"
-    public static let edgeScrim = 0.25
-    public static let minimumCentreScrim = 0.45
-    public static let maximumCentreScrim = 0.75
     /// How far the image grows over a break.
     public static let drift = 0.03
 
-    /// In the spec's order. Centre scrims are placeholders until Task 4 measures the finals.
-    public static let catalog: [BreakArtEntry] = [
+    /// In the spec's order.
+    public static let slugs: [String] = [
         "alps-lake", "kotor-harbour", "fuji-pagoda", "big-sur", "lofoten", "dolomites", "patagonia", "ha-long-bay",
         "highlands", "desert-rider", "santorini", "iceland-falls",
-    ].map { BreakArtEntry(slug: $0, centreScrim: minimumCentreScrim) }
+    ]
 
-    public static var slugs: [String] { catalog.map(\.slug) }
+    public static func contains(_ slug: String) -> Bool { slugs.contains(slug) }
 
-    public static func entry(_ slug: String) -> BreakArtEntry? { catalog.first { $0.slug == slug } }
+    /// The glass: the image blurred, under this cream at this opacity. The break's text, bar and pills draw in ink.
+    public static let glassTintHex = "#FAF5E8"
+    public static let glassTintOpacity = 0.62
+    public static let inkHex = "#17264D"
 
-    /// The opacity of the radial layer that, over the edge scrim, darkens the centre to `centre`.
-    public static func radialScrim(centre: Double) -> Double {
-        max(0, 1 - (1 - centre) / (1 - edgeScrim))
+    /// The relative luminance of the glass over an image whose blurred luminance behind it is `behind`.
+    public static func glassLuminance(behind: Double) -> Double {
+        (1 - glassTintOpacity) * behind + glassTintOpacity * luminance(hex: glassTintHex)
+    }
+
+    /// The ink's contrast ratio on the glass over `behind`.
+    public static func inkContrast(behind: Double) -> Double {
+        (glassLuminance(behind: behind) + 0.05) / (luminance(hex: inkHex) + 0.05)
+    }
+
+    /// WCAG relative luminance of a "#RRGGBB" colour.
+    static func luminance(hex: String) -> Double {
+        let value = UInt32(hex.dropFirst(), radix: 16) ?? 0
+        func channel(_ shift: UInt32) -> Double {
+            let c = Double((value >> shift) & 0xFF) / 255
+            return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
     }
 
     /// The image's scale at `progress` (0 at the break's start, 1 at its end); none with Reduce Motion.

@@ -28,5 +28,17 @@ A fine line engraving in the manner of a banknote vignette. The sky is filled wi
 | 2026-10-09T12:30:28 | kotor-harbour | draft | gemini-2.5-flash-image | 1K | 0.039 |
 | 2026-10-09T12:30:35 | fuji-pagoda | draft | gemini-2.5-flash-image | 1K | 0.039 |
 | 2026-10-09T12:30:42 | desert-rider | draft | gemini-2.5-flash-image | 1K | 0.039 |
+| 2026-10-09T13:51:27 | alps-lake | final | gemini-3-pro-image | 4K | 0.240 |
+| 2026-10-09T13:51:58 | kotor-harbour | final | gemini-3-pro-image | 4K | 0.240 |
+| 2026-10-09T13:52:35 | fuji-pagoda | final | gemini-3-pro-image | 4K | 0.240 |
+| 2026-10-09T13:53:08 | big-sur | final | gemini-3-pro-image | 4K | 0.240 |
+| 2026-10-09T13:53:42 | lofoten | final | gemini-3-pro-image | 4K | 0.240 |
+| 2026-10-09T13:54:16 | dolomites | final | gemini-3-pro-image | 4K | 0.240 |
+| 2026-10-09T13:54:49 | patagonia | final | gemini-3-pro-image | 4K | 0.240 |
+| 2026-10-09T13:55:24 | ha-long-bay | final | gemini-3-pro-image | 4K | 0.240 |
+| 2026-10-09T13:56:00 | highlands | final | gemini-3-pro-image | 4K | 0.240 |
+| 2026-10-09T13:56:36 | desert-rider | final | gemini-3-pro-image | 4K | 0.240 |
+| 2026-10-09T13:57:06 | santorini | final | gemini-3-pro-image | 4K | 0.240 |
+| 2026-10-09T13:57:46 | iceland-falls | final | gemini-3-pro-image | 4K | 0.240 |
 
-Total: $0.12 of the $5.00 cap.
+Total: $3.00 of the $5.00 cap.

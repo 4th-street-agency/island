@@ -20,7 +20,7 @@ fits what an eye break asks for ("Look at something far away").
 
 ## Scope
 
-In: twelve generated images; bundling them in the app; showing one per break on every display with a scrim and a
+In: twelve generated images; bundling them in the app; showing one per break on every display under frosted glass content and a
 slow drift; the rotation; a setting to choose the landscapes or the dimmed desktop; the Settings preview; a debug
 route.
 
@@ -82,11 +82,11 @@ The prompts (style plus subject) are kept in `GENERATION.md` so any image can be
 
 ## The break screen
 
-- With "Landscapes" chosen, each display shows, from back to front:
-  1. the image, filling the display (aspect fill, centred);
-  2. a scrim, black at 25% at the edges rising behind the centre content to that image's measured value (between 45%
-     and 75%, the least that gives white text 4.5:1 there), plus a top band behind the clock;
-  3. the existing clock, message, countdown, progress bar and buttons, unchanged.
+- With "Landscapes" chosen, each display shows, from back to front (glass A, Isaac 2026-10-09):
+  1. the image, filling the display (aspect fill, centred), at full brightness: no dark wash;
+  2. the message, countdown, progress bar and buttons on a card of light frosted glass (the image blurred, under
+     cream #FAF5E8 at 62%, a thin white edge, 28 pt corners), and the clock on a small pill of the same glass;
+  3. all of that text, the bar, the ring and the button pills in deep ink blue (#17264D) instead of white.
 - The blur and the 68% wash are not drawn under an image.
 - Drift: the image scales from 100% to 103% about its centre, linearly over the break's length. With Reduce Motion on,
   it stays still.
@@ -105,7 +105,7 @@ The prompts (style plus subject) are kept in `GENERATION.md` so any image can be
 ## Settings
 
 - Breaks page: "Break background", a picker with "Landscapes" (default) and "Dimmed desktop" (`breaks.background`).
-- The Breaks page preview draws the image the next break will show, with the same scrim.
+- The Breaks page preview draws the image the next break will show, with the same glass.
 
 ## Debug
 
@@ -117,8 +117,8 @@ The prompts (style plus subject) are kept in `GENERATION.md` so any image can be
 |---|---|---|
 | `BreakArt` | IslandCore | The catalog: slugs in order, the file name for each |
 | `BreakArtRotation` | IslandCore | The shuffled queue, `next()` and `peek()`, saving and restoring, skipping unknown slugs |
-| `BreakBackground` | IslandCore | The setting's cases and the scrim's stops and opacities |
-| `BreakArtView` | Island | The image layer with the drift, and the scrim |
+| `BreakBackground` | IslandCore | The setting's cases; the glass tint, the ink and the ink's contrast on glass (in `BreakArt`) |
+| `BreakArtView` | Island | The image layer with the drift, and the glass card and pill behind the content |
 | `BreakScreen` changes | Island | Image or blur per the setting; the slug chosen once per break, shared by every display |
 
 ## Testing and verification
@@ -126,9 +126,8 @@ The prompts (style plus subject) are kept in `GENERATION.md` so any image can be
 - IslandCore tests first: the catalog has twelve unique slugs with files named after them; the rotation shows all
   twelve before any repeats, `peek()` matches the following `next()`, never repeats across a reshuffle boundary, survives a save and restore, and skips an
   unknown slug; the setting's default.
-- A script measures, for each image, the luminance behind the countdown and the centre scrim that gives white text
-  4.5:1 there; that value is stored per image. An image needing more than 75% is regenerated with a darker centre
-  band, not shipped.
+- A script measures, for each image, the darkest part of the blurred image behind the card and the ink's contrast on
+  the glass there; every image must reach 4.5:1.
 - On screen: a break on the MacBook display and the Studio Display through the debug route, cropped; the Settings
   preview cropped.
 - The DMG's size and `check-shared-assets.sh` exit 0 are recorded at packaging.

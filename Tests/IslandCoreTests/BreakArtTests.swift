@@ -19,11 +19,8 @@ struct SeededGenerator: RandomNumberGenerator {
         #expect(BreakArt.slugs == ["alps-lake", "kotor-harbour", "fuji-pagoda", "big-sur", "lofoten", "dolomites",
                                    "patagonia", "ha-long-bay", "highlands", "desert-rider", "santorini", "iceland-falls"])
         #expect(Set(BreakArt.slugs).count == 12)
-        for entry in BreakArt.catalog {
-            #expect(entry.centreScrim >= BreakArt.minimumCentreScrim && entry.centreScrim <= BreakArt.maximumCentreScrim)
-        }
-        #expect(BreakArt.entry("lofoten")?.slug == "lofoten")
-        #expect(BreakArt.entry("nowhere") == nil)
+        #expect(BreakArt.contains("lofoten"))
+        #expect(!BreakArt.contains("nowhere"))
     }
 
     @Test func theSettingDefaultsToLandscapes() {
@@ -41,13 +38,22 @@ struct SeededGenerator: RandomNumberGenerator {
         #expect(BreakArt.driftScale(progress: 1, reduceMotion: true) == 1)
     }
 
-    /// The radial layer sits on the 25% edge scrim; black layers combine as 1 - (1 - a)(1 - b), so the radial layer
-    /// is what brings the centre to the image's measured value.
-    @Test func theRadialLayerReachesTheMeasuredCentre() {
-        #expect(abs(BreakArt.radialScrim(centre: 0.25)) < 1e-9)
-        for centre in [0.45, 0.6, 0.75] {
-            let radial = BreakArt.radialScrim(centre: centre)
-            #expect(abs(1 - (1 - BreakArt.edgeScrim) * (1 - radial) - centre) < 1e-9)
+    /// Glass A (Isaac 2026-10-09): ink text on light frosted glass reads at 4.5:1 or better over any image, black
+    /// included, so no image needs darkening.
+    @Test func inkOnGlassReadsOverAnyImage() {
+        for behind in [0.0, 0.05, 0.2, 0.5, 1.0] {
+            #expect(BreakArt.inkContrast(behind: behind) >= 4.5, "behind \(behind)")
+        }
+        #expect(BreakArt.inkContrast(behind: 1) > BreakArt.inkContrast(behind: 0))
+        #expect(BreakArt.inkHex == "#17264D" && BreakArt.glassTintHex == "#FAF5E8" && BreakArt.glassTintOpacity == 0.62)
+    }
+
+    @Test func everyImageIsCommitted() {
+        let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../Resources/BreakArt").standardized
+        for slug in BreakArt.slugs {
+            let file = folder.appendingPathComponent("\(slug).\(BreakArt.fileExtension)")
+            #expect(FileManager.default.fileExists(atPath: file.path), "\(slug) has no image")
         }
     }
 
