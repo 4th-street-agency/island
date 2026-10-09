@@ -117,6 +117,9 @@ struct BreakGlassBackground<S: InsettableShape>: ViewModifier {
                 }
                 .clipShape(shape)
                 .overlay(shape.strokeBorder(.white.opacity(0.7), lineWidth: 1))
+                // Decoration only: the screen-sized image under the clip would otherwise take clicks meant for
+                // the buttons (final review I1: "No snoozes left" swallowed Skip, +1m and +5m).
+                .allowsHitTesting(false)
             }
         }
     }
