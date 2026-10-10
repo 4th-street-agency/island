@@ -125,6 +125,7 @@ extension AppModel {
         case "reset": breaks.debugReset()
         case "idle": breaks.debugIdle(holdFor: seconds.map { min(60, max(1, $0)) })
         case "call": breaks.debugCall(for: min(60, max(1, seconds ?? 10)))
+        case "muffle": breaks.debugMuffle(for: min(60, max(3, seconds ?? 10)))
         case "live":
             // Replays the real live activity (it merges into the island, then splits out again); with none showing,
             // a stand-in for it for 20 s, for when breaks are paused or off.

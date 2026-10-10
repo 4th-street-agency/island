@@ -123,14 +123,14 @@ extension SettingsPage {
         case .breaksEnabled, .breaksInterval, .breaksShortDuration, .breaksLongEnabled, .breaksLongEvery,
              .breaksLongDuration, .breaksEnforcement, .breaksSnoozesPerDay, .breaksDoubleEscapeSkips,
              .breaksWaitForTyping, .breaksSmartPauseMeetings, .breaksSmartPauseFullScreen, .breaksAwayMinutes,
-             .breaksIdlePauseMinutes, .breaksSmartPauseCalendar, .breaksPauseMedia,
+             .breaksIdlePauseMinutes, .breaksSmartPauseCalendar, .breaksMusic,
              .breaksLiveActivity, .breaksCountdownLead, .breaksOvertimeNudge, .breaksSoundStart, .breaksSoundEnd,
              .breaksMessage, .breaksBackground, .breaksArtZoom:
             return .control(.breaks)
         case .breaksIdleStop, .breaksTypingQuiet, .breaksTypingMaxWait, .breaksSmartPauseCooldown,
              .breaksStateDay, .breaksStateSnoozes, .breaksStateSkipped, .breaksStatePausedUntil, .breaksStateFocus,
              .breaksStateNumber, .breaksStateLastTaken, .breaksStateMisses, .breaksStateSavedAt,
-             .breaksArtQueue:
+             .breaksArtQueue, .breaksMufflePermission, .breaksPauseMedia:
             return .stored(.breaks)
         case .timerDefaultMinutes:
             return .control(.timer)

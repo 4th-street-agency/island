@@ -37,6 +37,8 @@ final class BreaksFeature: ObservableObject, IslandFeature {
     private let microphone = MicrophoneMonitor()
     private let camera = CameraMonitor()
     private var mediaPause = BreakMediaPause()
+    /// The break muffle (2026-10-09). Wired to breaks in Task 4; the debug route drives it directly.
+    let muffler = AudioMuffler()
     private var pauseForMeetings = true
     private var pauseForCalendar = true
     private var pauseForFullScreen = true
@@ -55,6 +57,8 @@ final class BreaksFeature: ObservableObject, IslandFeature {
     init(hub: ActivityHub) {
         self.hub = hub
         hub.everySecond { [weak self] now in self?.tick(now) }
+        muffler.onFailed = { [weak self] in self?.pauseInstead() }
+        muffler.nowPlayingIsPlaying = { [weak self] in self?.mediaIsPlaying() ?? false }
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification] {
             sleepObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
@@ -196,6 +200,25 @@ final class BreaksFeature: ObservableObject, IslandFeature {
     private var debugIdleSince: Date?
     private var debugIdleHeldUntil: Date?
 
+    /// The music choice (`breaks.music`), or what the old pause switch carries over to.
+    private var musicSetting: BreakMusic {
+        BreakMusic.setting(stored: Prefs.string(.breaksMusic),
+                           legacyPauseMedia: UserDefaults.standard.object(forKey: PrefKey.breaksPauseMedia.rawValue) as? Bool)
+    }
+
+    /// The muffle could not run: this break pauses the Now Playing app instead, as before.
+    private func pauseInstead() {
+        if let command = mediaPause.breakStarted(isPlaying: mediaIsPlaying(), enabled: true) { sendMedia(command) }
+    }
+
+    /// Muffles for `seconds` without a break, going under and coming up as a break would.
+    func debugMuffle(for seconds: TimeInterval) {
+        guard muffler.goUnder() else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+            MainActor.assumeIsolated { self?.muffler.comeUp() }
+        }
+    }
+
     /// Starts over completely, today's counts included.
     func debugReset() { reset(settings: scheduler.settings, keepToday: false) }
 
@@ -203,8 +226,9 @@ final class BreaksFeature: ObservableObject, IslandFeature {
 
     private func reset(settings: BreakSettings, keepToday: Bool) {
         let now = Date()
-        // Breaks turned off mid-break: what the break paused plays again.
+        // Breaks turned off mid-break: what the break paused plays again, and a muffle comes up.
         if let command = mediaPause.breakEnded(onCall: false) { sendMedia(command) }
+        muffler.comeUp()
         var fresh = BreakScheduler(settings: settings, now: now)
         if keepToday { restoreSavedState(into: &fresh, now: now) }
         scheduler = fresh
@@ -270,12 +294,24 @@ final class BreaksFeature: ObservableObject, IslandFeature {
                 break
             case .breakStarted:
                 if Prefs.bool(.breaksSoundStart) { NSSound(named: "Glass")?.play() }
-                if let command = mediaPause.breakStarted(isPlaying: mediaIsPlaying(), enabled: Prefs.bool(.breaksPauseMedia)) {
-                    sendMedia(command)
+                switch BreakMusicPolicy.atBreakStart(musicSetting, othersPlaying: !AudioMuffler.playingProcesses().isEmpty,
+                                                      nowPlayingIsPlaying: mediaIsPlaying()) {
+                case .muffle: if !muffler.goUnder() { pauseInstead() }
+                case .pause: pauseInstead()
+                case .none: break
                 }
             case .breakEnded(let taken):
                 // Taken, skipped or snoozed, what the break paused plays again; a call that ended it keeps it paused.
-                if let command = mediaPause.breakEnded(onCall: smartPause() == .meeting) { sendMedia(command) }
+                // A muffle comes up; a call that ended it pauses the music first (Isaac 2026-10-10, B).
+                let onCall = smartPause() == .meeting
+                switch BreakMusicPolicy.atBreakEnd(wasMuffling: muffler.isActive, endedByCall: onCall) {
+                case .pauseThenComeUp:
+                    sendMedia(.pause)
+                    muffler.comeUp()
+                case .comeUp: muffler.comeUp()
+                case .nothing: break
+                }
+                if let command = mediaPause.breakEnded(onCall: onCall) { sendMedia(command) }
                 guard taken else { break }
                 if Prefs.bool(.breaksSoundEnd) { NSSound(named: "Hero")?.play() }
                 peek("Break done", for: 2.5, now: now)
@@ -565,7 +601,7 @@ final class CameraMonitor {
 }
 
 /// The CoreAudio side of `MicrophoneMonitor`. Every call and listener runs on `queue`.
-private final class AudioProcessWatcher: @unchecked Sendable {
+final class AudioProcessWatcher: @unchecked Sendable {
     private let queue = DispatchQueue(label: "island.breaks.microphone")
     private let onChange: @Sendable (Bool) -> Void
     private let ownPID = ProcessInfo.processInfo.processIdentifier
@@ -645,7 +681,7 @@ private final class AudioProcessWatcher: @unchecked Sendable {
         onChange(recording)
     }
 
-    private static func processObjects() -> [AudioObjectID] {
+    static func processObjects() -> [AudioObjectID] {
         var address = listAddress
         var size = UInt32(0)
         let system = AudioObjectID(kAudioObjectSystemObject)
@@ -655,7 +691,7 @@ private final class AudioProcessWatcher: @unchecked Sendable {
         return Array(objects.prefix(Int(size) / MemoryLayout<AudioObjectID>.size))
     }
 
-    private static func read<T: BitwiseCopyable>(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector,
+    static func read<T: BitwiseCopyable>(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector,
                                                  as type: T.Type) -> T? {
         var address = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal,
                                                  mElement: kAudioObjectPropertyElementMain)
