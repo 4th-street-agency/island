@@ -56,7 +56,7 @@ All four are constants in `UnderwaterProfile` (IslandCore), so tuning after Isaa
 - Going under: when the break screen appears, over 1.5 s. The cutoff moves from 20 kHz to 500 Hz on an exponential
   curve (even to the ear) and the gain from 1 to 0.35 on a linear one.
 - Coming up: when the break ends (taken, skipped or snoozed), the same in reverse over 1.5 s, then the tap is
-  released. A call that ends the break comes up the same way; it does not cut off abruptly.
+  released. A call that ends the break pauses the Now Playing app first, then comes up, so the music never returns into the call (Isaac 2026-10-10, B).
 - Every parameter change is smoothed per sample, so nothing clicks.
 - If nothing other than Island is sending audio to an output when the break starts, nothing is tapped.
 
