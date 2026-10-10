@@ -302,9 +302,16 @@ final class BreaksFeature: ObservableObject, IslandFeature {
                 }
             case .breakEnded(let taken):
                 // Taken, skipped or snoozed, what the break paused plays again; a call that ended it keeps it paused.
-                // A muffle comes up the same way, call or not.
-                muffler.comeUp()
-                if let command = mediaPause.breakEnded(onCall: smartPause() == .meeting) { sendMedia(command) }
+                // A muffle comes up; a call that ended it pauses the music first (Isaac 2026-10-10, B).
+                let onCall = smartPause() == .meeting
+                switch BreakMusicPolicy.atBreakEnd(wasMuffling: muffler.isActive, endedByCall: onCall) {
+                case .pauseThenComeUp:
+                    sendMedia(.pause)
+                    muffler.comeUp()
+                case .comeUp: muffler.comeUp()
+                case .nothing: break
+                }
+                if let command = mediaPause.breakEnded(onCall: onCall) { sendMedia(command) }
                 guard taken else { break }
                 if Prefs.bool(.breaksSoundEnd) { NSSound(named: "Hero")?.play() }
                 peek("Break done", for: 2.5, now: now)

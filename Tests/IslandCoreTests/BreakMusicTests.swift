@@ -41,3 +41,20 @@ import Testing
         #expect(BreakMusicPolicy.afterSilence(nowPlayingIsPlaying: false) == .nothingAudible)
     }
 }
+
+/// Isaac 2026-10-10 (B): a call that ends a muffled break pauses the music first, so it never comes back up into
+/// the call; any other end just comes up.
+@Suite struct BreakEndMusicTests {
+    @Test func aCallPausesBeforeComingUp() {
+        #expect(BreakMusicPolicy.atBreakEnd(wasMuffling: true, endedByCall: true) == .pauseThenComeUp)
+    }
+
+    @Test func anyOtherEndJustComesUp() {
+        #expect(BreakMusicPolicy.atBreakEnd(wasMuffling: true, endedByCall: false) == .comeUp)
+    }
+
+    @Test func withNoMuffleThereIsNothingToDo() {
+        #expect(BreakMusicPolicy.atBreakEnd(wasMuffling: false, endedByCall: true) == .nothing)
+        #expect(BreakMusicPolicy.atBreakEnd(wasMuffling: false, endedByCall: false) == .nothing)
+    }
+}

@@ -31,7 +31,21 @@ public enum MuffleSilence: Equatable, Sendable {
     case nothingAudible
 }
 
+/// What happens to a muffled break's music when the break ends.
+public enum BreakEndMusic: Equatable, Sendable {
+    /// A call ended the break: pause the Now Playing app, then come up, so the music never returns into the call.
+    case pauseThenComeUp
+    case comeUp
+    case nothing
+}
+
 public enum BreakMusicPolicy {
+    /// Isaac 2026-10-10 (B): a call keeps the music paused, as it did before Muffle.
+    public static func atBreakEnd(wasMuffling: Bool, endedByCall: Bool) -> BreakEndMusic {
+        guard wasMuffling else { return .nothing }
+        return endedByCall ? .pauseThenComeUp : .comeUp
+    }
+
     /// After the tap's first second gave only silence.
     public static func afterSilence(nowPlayingIsPlaying: Bool) -> MuffleSilence {
         nowPlayingIsPlaying ? .notAllowed : .nothingAudible
