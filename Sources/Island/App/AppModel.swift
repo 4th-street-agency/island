@@ -112,6 +112,7 @@ final class AppModel: ObservableObject {
         capture.onEdit = { [weak self] item in self?.annotate.open(item) }
         tray.onEdit = { [weak self] item in if FeatureSwitch.capture.isOn { self?.annotate.open(item) } }
         capture.isOnBreak = { [weak self] in self?.breaks.onBreak != nil }
+        breaks.screenRecording = { [weak self] in self?.capture.isRecordingScreen ?? false }
         breaks.frontmostIsFullScreen = { [weak self] in self?.frontmostIsFullScreen ?? false }
         breaks.calendarCallInProgress = { [weak self] in
             guard let self else { return false }
@@ -198,6 +199,11 @@ final class AppModel: ObservableObject {
     }
 
     func send(_ input: IslandInput) {
+        // A click on the recording's countdown cancels it; on the recording, stops it.
+        if input == .click, !machine.isExpanded, primary?.id == RecordingFlow.activityID {
+            capture.recording.stop()
+            return
+        }
         // A click on the capture countdown cancels it.
         if input == .click, !machine.isExpanded, primary?.id == CaptureFeature.timerID {
             capture.cancelTimer()

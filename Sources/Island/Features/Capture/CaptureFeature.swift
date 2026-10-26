@@ -21,6 +21,12 @@ final class CaptureFeature: ObservableObject, IslandFeature {
     init(hub: ActivityHub, tray: TrayFeature) {
         self.hub = hub
         self.tray = tray
+        recording = RecordingFlow(hub: hub, tray: tray)
+        recording.copyAfterRecording = { [weak self] in self?.options.copyAfterCapture ?? true }
+        recording.peek = { [weak self] title, symbol in self?.peek(id: "capture.record.peek", title: title, symbol: symbol, seconds: 3) }
+        recording.onFinished = { [weak self] item, url, duration, copied in
+            self?.recordingFinished(item: item, url: url, duration: duration, copied: copied)
+        }
         hub.everySecond { [weak self] now in
             guard let self, self.card != nil, self.policy.shouldClose(at: now) else { return }
             self.card = nil
@@ -147,6 +153,16 @@ final class CaptureFeature: ObservableObject, IslandFeature {
     private func overlayFinished(_ result: CaptureOverlayController.Result, stills: [UInt32: CGImage]) {
         stillTimer?.invalidate()
         stillTimer = nil
+        let purpose = overlayPurpose
+        overlayPurpose = .capture
+        if purpose == .record {
+            switch result {
+            case .cancelled: return
+            case .area(let rect, let display): recording.start(display: display, rect: rect)
+            case .window(let id, _): recordWindowArea(id)
+            }
+            return
+        }
         switch result {
         case .cancelled:
             return
@@ -164,6 +180,17 @@ final class CaptureFeature: ObservableObject, IslandFeature {
         case .window(let id, let app):
             capture(windowID: id, app: app)
         }
+    }
+
+    /// A window picked in record mode: its frame on screen, recorded as an area (window recording is a later round).
+    private func recordWindowArea(_ id: CGWindowID) {
+        guard let info = (CGWindowListCopyWindowInfo([.optionIncludingWindow], id) as? [[String: Any]])?.first,
+              let bounds = info[kCGWindowBounds as String] as? [String: CGFloat],
+              let x = bounds["X"], let y = bounds["Y"], let w = bounds["Width"], let h = bounds["Height"] else { return }
+        let rect = CGRect(x: x, y: y, width: w, height: h)
+        guard let display = CaptureGeometry.display(containing: CGPoint(x: rect.midX, y: rect.midY),
+                                                    in: CaptureEngine.displays()) else { return }
+        recording.start(display: display, rect: CaptureGeometry.clamp(rect, to: display))
     }
 
     private func switchToWindowMode(displays: [CaptureDisplay]) {
@@ -209,8 +236,39 @@ final class CaptureFeature: ObservableObject, IslandFeature {
         }
     }
 
-    /// ⌥⇧7: starts a full screen recording, or stops the one running (wired in the recording flow, Task 3).
-    func toggleRecording() {}
+    let recording: RecordingFlow
+
+    /// Counting down to or making a screen recording: breaks hold while it is true.
+    var isRecordingScreen: Bool { recording.isActive }
+
+    /// ⌥⇧7: starts a full screen recording of the display under the pointer, or stops the one running.
+    func toggleRecording() {
+        if recording.isActive {
+            recording.stop()
+            return
+        }
+        guard ready(), let display = CaptureGeometry.display(containing: Self.pointer(), in: CaptureEngine.displays())
+        else { return }
+        recording.start(display: display, rect: nil)
+    }
+
+    /// "Record Area": the area overlay picks the rectangle, then the recording starts on it.
+    func startRecordingArea() {
+        guard !recording.isActive else { return }
+        overlayPurpose = .record
+        startArea()
+    }
+
+    private enum OverlayPurpose { case capture, record }
+    private var overlayPurpose = OverlayPurpose.capture
+
+    /// The tray item and file are in; the card shows the recording (Task 6) or a peek says it is ready.
+    private func recordingFinished(item: TrayItem, url: URL, duration: TimeInterval, copied: Bool) {
+        let bytes = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int64) ?? 0
+        peek(id: "capture.record.peek", title: "Recording saved",
+             subtitle: RecordingText.detail(duration: duration, bytes: bytes, copied: copied),
+             symbol: "record.circle", seconds: 4)
+    }
 
     let recorder = ScreenRecorder()
 
@@ -254,6 +312,20 @@ final class CaptureFeature: ObservableObject, IslandFeature {
         _ = item("Area") { [weak self] in self?.startArea() }
         _ = item("Window") { [weak self] in self?.startWindow() }
         _ = item("Fullscreen") { [weak self] in self?.captureFullscreen() }
+        menu.addItem(.separator())
+        if recording.isActive {
+            _ = item("Stop Recording") { [weak self] in self?.recording.stop() }
+        } else {
+            _ = item("Record Screen") { [weak self] in self?.toggleRecording() }
+            _ = item("Record Area") { [weak self] in self?.startRecordingArea() }
+        }
+        for (title, key) in [("Microphone", PrefKey.captureRecordMicrophone), ("System Audio", .captureRecordSystemAudio),
+                             ("Camera", .captureRecordCamera)] {
+            let toggle = item(title) { Prefs.set(!Prefs.bool(key), key) }
+            toggle.state = Prefs.bool(key) ? .on : .off
+            toggle.indentationLevel = 1
+        }
+        menu.addItem(.separator())
         let timer = NSMenuItem(title: "Timer", action: nil, keyEquivalent: "")
         let seconds = NSMenu()
         for length in [3, 5, 10] {

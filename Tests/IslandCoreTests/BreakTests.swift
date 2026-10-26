@@ -114,6 +114,17 @@ private struct Rig {
         #expect(long.scheduler.breakNumber == 4)
     }
 
+    /// A screen recording holds breaks the way a call does (2026-10-26), so no break screen lands in a recording.
+    @Test func aScreenRecordingStopsTheCount() {
+        var rig = Rig()
+        rig.run(10)
+        rig.run(30, paused: .recording)
+        #expect(rig.scheduler.focusSeconds == 10)
+        #expect(rig.scheduler.phase == .paused(.recording))
+        rig.run(5)
+        #expect(rig.scheduler.phase == .focusing)
+    }
+
     @Test func pausesStopTheCount() {
         var rig = Rig()
         rig.run(10)
@@ -1395,6 +1406,7 @@ private struct Rig {
         #expect(BreakText.title(for: .onBreak(kind: .short, endsAt: now + 30), now: now, calendar: utc) == "On a break")
         #expect(BreakText.title(for: .paused(.meeting), now: now, calendar: utc) == "Paused: in a meeting")
         #expect(BreakText.title(for: .paused(.fullScreen), now: now, calendar: utc) == "Paused: full screen app")
+        #expect(BreakText.title(for: .paused(.recording), now: now, calendar: utc) == "Paused: recording the screen")
         #expect(BreakText.title(for: .paused(.idle), now: now, calendar: utc) == "Paused: idle")
     }
 

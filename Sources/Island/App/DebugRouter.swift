@@ -83,6 +83,15 @@ extension AppModel {
         }
         // `record=start&seconds=N` records the display under the pointer (or `x,y,w,h` an area) straight to a file in
         // the temporary folder, without the countdown or the island; `mic=0` and `audio=0` leave those out.
+        // `record=toggle` starts or stops the real flow (countdown, island, tray) like ⌥⇧7; with `x,y,w,h`, an area.
+        if query["record"] == "toggle" {
+            if let rect = debugRect(query), !capture.recording.isActive,
+               let display = CaptureGeometry.display(containing: CGPoint(x: rect.midX, y: rect.midY), in: CaptureEngine.displays()) {
+                capture.recording.start(display: display, rect: CaptureGeometry.clamp(rect, to: display))
+            } else {
+                capture.toggleRecording()
+            }
+        }
         if query["record"] == "start" {
             capture.debugRecord(seconds: min(120, max(1, query["seconds"].flatMap(Double.init) ?? 5)),
                                 rect: debugRect(query), microphone: query["mic"] != "0", systemAudio: query["audio"] != "0")

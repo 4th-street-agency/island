@@ -82,6 +82,7 @@ public enum BreakText {
         case .onBreak: return "On a break"
         case .paused(.meeting): return "Paused: in a meeting"
         case .paused(.fullScreen): return "Paused: full screen app"
+        case .paused(.recording): return "Paused: recording the screen"
         case .paused(.idle): return "Paused: idle"
         case .paused(.none): return "Paused"
         case .paused(.manual(let until)): return manualPause(until: until, now: now, calendar: calendar)
