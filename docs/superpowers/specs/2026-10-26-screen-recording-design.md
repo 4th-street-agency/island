@@ -49,7 +49,7 @@ or share links, drawing on the screen while recording.
   the recorded display (inside the area for an area recording). It is a real window on screen, so the recording picks
   it up, the way Loom does. It can be dragged anywhere and stays where it was put for next time. It shows during the
   countdown so it can be placed before recording starts.
-- **Starting:** a 3 second countdown in the island ("Recording in 3"), which a click on the island cancels.
+- **Starting:** a 3 second countdown in the island ("Record in 3", short enough for the pill), which a click on the island cancels.
 - **While recording:** the island shows a red dot and the elapsed time ("0:42"). A click on it, or the record shortcut
   again, stops. Breaks hold while recording, the way they hold during a call.
 - **Shortcut:** ⌥⇧7 starts a full screen recording, and stops any recording. The capture menu (⌥⇧5) gains "Record
