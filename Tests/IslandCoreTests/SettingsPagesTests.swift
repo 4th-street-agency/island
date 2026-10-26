@@ -26,6 +26,7 @@ import Testing
     @Test func eachCaptureActionHasItsShortcutKey() {
         #expect(CaptureAction.allCases.map(PrefKey.captureShortcut(for:)) == [
             .captureShortcutFullscreen, .captureShortcutArea, .captureShortcutMenu, .captureShortcutRetake,
+            .captureShortcutRecord,
         ])
     }
 
@@ -68,7 +69,8 @@ import Testing
                     .clipboardRetentionDays, .clipboardIgnoredApps],
             .capture: [.captureShortcutFullscreen, .captureShortcutArea, .captureShortcutMenu, .captureShortcutRetake,
                        .captureFreeze, .captureWindowShadow, .captureHideDesktopIcons, .captureCopy, .captureCardSeconds,
-                       .captureSaveFolder],
+                       .captureSaveFolder, .captureShortcutRecord, .captureRecordMicrophone,
+                       .captureRecordSystemAudio, .captureRecordCamera],
             .hud: [.hudEnabled, .hudHideSystem],
             .power: [.powerAlerts, .lowBatteryThreshold, .accessoriesEnabled, .airPodsMaxColor],
             .about: [],
@@ -85,7 +87,7 @@ import Testing
             .breaksIdleStop, .breaksTypingQuiet, .breaksTypingMaxWait, .breaksSmartPauseCooldown,
             .breaksStateDay, .breaksStateSnoozes, .breaksStateSkipped, .breaksStatePausedUntil, .breaksStateFocus,
             .breaksStateNumber, .breaksStateLastTaken, .breaksStateMisses, .breaksStateSavedAt,
-            .onboardingCompleted, .heldPermissions, .captureLastArea, .annotateLastTool, .annotateStyles, .breaksArtQueue, .breaksMufflePermission, .breaksPauseMedia,
+            .onboardingCompleted, .heldPermissions, .captureLastArea, .annotateLastTool, .annotateStyles, .breaksArtQueue, .breaksMufflePermission, .breaksPauseMedia, .captureBubbleOrigin,
         ])
         #expect(SettingsPage.placement(of: .breaksStateFocus) == .stored(.breaks))
         #expect(SettingsPage.placement(of: .onboardingCompleted) == .stored(.general))

@@ -272,7 +272,7 @@ private let above = CaptureDisplay(id: 3, frame: CGRect(x: 300, y: -900, width: 
         #expect(CaptureShortcut.defaultFor(.area) == CaptureShortcut(keyCode: 0x15, modifiers: optionShift))
         #expect(CaptureShortcut.defaultFor(.menu) == CaptureShortcut(keyCode: 0x17, modifiers: optionShift))
         #expect(CaptureShortcut.defaultFor(.retake) == CaptureShortcut(keyCode: 0x16, modifiers: optionShift))
-        #expect(CaptureAction.allCases.map { CaptureShortcut.defaultFor($0).display } == ["⌥⇧3", "⌥⇧4", "⌥⇧5", "⌥⇧6"])
+        #expect(CaptureAction.allCases.map { CaptureShortcut.defaultFor($0).display } == ["⌥⇧3", "⌥⇧4", "⌥⇧5", "⌥⇧6", "⌥⇧7"])
     }
 
     @Test func modifiersReadInTheMacOSOrder() {

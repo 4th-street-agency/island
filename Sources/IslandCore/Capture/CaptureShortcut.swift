@@ -1,8 +1,8 @@
 import Foundation
 
-/// The four capture shortcuts (spec "Shortcuts").
+/// The capture shortcuts (spec "Shortcuts"); `record` starts or stops a screen recording (2026-10-26).
 public enum CaptureAction: String, CaseIterable, Sendable {
-    case fullscreen, area, menu, retake
+    case fullscreen, area, menu, retake, record
 }
 
 /// A global shortcut as Carbon's `RegisterEventHotKey` takes it: a virtual key code and Carbon modifier flags.
@@ -28,6 +28,7 @@ public struct CaptureShortcut: Equatable, Hashable, Sendable {
         case .area: return CaptureShortcut(keyCode: 0x15, modifiers: optionShift)
         case .menu: return CaptureShortcut(keyCode: 0x17, modifiers: optionShift)
         case .retake: return CaptureShortcut(keyCode: 0x16, modifiers: optionShift)
+        case .record: return CaptureShortcut(keyCode: 0x1A, modifiers: optionShift)
         }
     }
 

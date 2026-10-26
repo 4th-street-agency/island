@@ -205,8 +205,12 @@ final class CaptureFeature: ObservableObject, IslandFeature {
         case .area: startArea()
         case .menu: timerEnd == nil ? showMenu() : cancelTimer()
         case .retake: retake()
+        case .record: toggleRecording()
         }
     }
+
+    /// ⌥⇧7: starts a full screen recording, or stops the one running (wired in the recording flow, Task 3).
+    func toggleRecording() {}
 
     func retake() {
         guard let area = lastArea, let display = area.resolve(in: CaptureEngine.displays()) else {

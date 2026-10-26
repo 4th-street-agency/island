@@ -104,6 +104,7 @@ private struct ShortcutRow: View {
         case .area: return "Capture an area"
         case .menu: return "Capture menu"
         case .retake: return "Retake last area"
+        case .record: return "Record the screen"
         }
     }
 

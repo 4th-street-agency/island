@@ -40,7 +40,7 @@ public enum CaptureNaming {
     }
 
     /// "2026-10-05 at 14.03.22": 24 hour, whatever the locale.
-    private static func stamp(_ date: Date, _ calendar: Calendar) -> String {
+    static func stamp(_ date: Date, _ calendar: Calendar) -> String {
         let c = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
         return String(format: "%04d-%02d-%02d at %02d.%02d.%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0,
                       c.hour ?? 0, c.minute ?? 0, c.second ?? 0)

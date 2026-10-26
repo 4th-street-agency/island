@@ -31,6 +31,12 @@ public enum PrefKey: String, CaseIterable, Sendable {
     case captureShortcutArea = "capture.shortcut.area"
     case captureShortcutMenu = "capture.shortcut.menu"
     case captureShortcutRetake = "capture.shortcut.retake"
+    case captureShortcutRecord = "capture.shortcut.record"
+    // Screen recording (2026-10-26): what a recording takes in, and where the face bubble was left ("x,y").
+    case captureRecordMicrophone = "capture.record.microphone"
+    case captureRecordSystemAudio = "capture.record.systemAudio"
+    case captureRecordCamera = "capture.record.camera"
+    case captureBubbleOrigin = "capture.bubble.origin"
     case captureFreeze = "capture.freeze"
     case captureWindowShadow = "capture.windowShadow"
     case captureHideDesktopIcons = "capture.hideDesktopIcons"
@@ -132,6 +138,7 @@ extension PrefKey {
         case .area: return .captureShortcutArea
         case .menu: return .captureShortcutMenu
         case .retake: return .captureShortcutRetake
+        case .record: return .captureShortcutRecord
         }
     }
 }

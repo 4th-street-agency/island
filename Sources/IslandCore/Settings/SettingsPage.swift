@@ -138,10 +138,11 @@ extension SettingsPage {
              .clipboardIgnoredApps:
             return .control(.tray)
         case .captureShortcutFullscreen, .captureShortcutArea, .captureShortcutMenu, .captureShortcutRetake,
+             .captureShortcutRecord, .captureRecordMicrophone, .captureRecordSystemAudio, .captureRecordCamera,
              .captureFreeze, .captureWindowShadow, .captureHideDesktopIcons, .captureCopy, .captureCardSeconds,
              .captureSaveFolder:
             return .control(.capture)
-        case .captureLastArea, .annotateLastTool, .annotateStyles:
+        case .captureLastArea, .annotateLastTool, .annotateStyles, .captureBubbleOrigin:
             return .stored(.capture)
         case .hudEnabled, .hudHideSystem:
             return .control(.hud)
