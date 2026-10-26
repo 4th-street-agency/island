@@ -11,8 +11,7 @@ struct CaptureCardView: View {
         if let card = capture.card {
             CaptureCardBody(title: card.title, detail: card.detail, thumbnail: card.thumbnail,
                             saved: card.savedURL != nil,
-                            actions: CaptureCardActions(copy: capture.copy, save: capture.save, pin: capture.pin,
-                                                        open: capture.edit, delete: capture.delete),
+                            actions: actions(for: card),
                             drag: capture.dragProvider)
                 .overlay(alignment: .topTrailing) {
                     if hovering {
@@ -28,6 +27,12 @@ struct CaptureCardView: View {
                 .onHover { hovering = $0 }
         }
     }
+
+    private func actions(for card: CaptureFeature.Card) -> CaptureCardActions {
+        let pin: (() -> Void)? = card.isRecording ? nil : { capture.pin() }
+        return CaptureCardActions(copy: { capture.copy() }, save: { capture.save() }, pin: pin,
+                                  open: { capture.edit() }, delete: { capture.delete() }, isRecording: card.isRecording)
+    }
 }
 
 struct CaptureCardActions {
@@ -37,6 +42,8 @@ struct CaptureCardActions {
     var pin: (() -> Void)?
     var open: () -> Void
     var delete: () -> Void
+    /// A screen recording: Open (QuickTime) in place of Edit, and no Pin.
+    var isRecording = false
 }
 
 /// The card's layout, also drawn by the Capture settings preview with a sample image.
@@ -60,7 +67,8 @@ struct CaptureCardBody: View {
                     CardButton(symbol: saved ? "folder" : "square.and.arrow.down", help: saved ? "Show in Finder" : "Save",
                                action: actions.save)
                     if let pin = actions.pin { CardButton(symbol: "pin", help: "Pin", action: pin) }
-                    CardButton(symbol: "pencil.tip.crop.circle", help: "Edit", action: actions.open)
+                    CardButton(symbol: actions.isRecording ? "play.circle" : "pencil.tip.crop.circle",
+                               help: actions.isRecording ? "Open" : "Edit", action: actions.open)
                     CardButton(symbol: "trash", help: "Delete", action: actions.delete)
                 }
             }

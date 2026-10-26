@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import IslandCore
 
 /// Island Capture (spec 2026-10-05): takes a screenshot, writes it into the tray, copies it, and shows it in the
@@ -273,12 +274,23 @@ final class CaptureFeature: ObservableObject, IslandFeature {
     private enum OverlayPurpose { case capture, record }
     private var overlayPurpose = OverlayPurpose.capture
 
-    /// The tray item and file are in; the card shows the recording (Task 6) or a peek says it is ready.
+    /// The tray item and file are in: the card shows the recording's first frame, length and size.
     private func recordingFinished(item: TrayItem, url: URL, duration: TimeInterval, copied: Bool) {
         let bytes = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int64) ?? 0
-        peek(id: "capture.record.peek", title: "Recording saved",
-             subtitle: RecordingText.detail(duration: duration, bytes: bytes, copied: copied),
-             symbol: "record.circle", seconds: 4)
+        card = Card(item: item, title: "Recording", pointSize: .zero, copied: copied, savedURL: nil,
+                    thumbnail: Self.firstFrame(of: url), duration: duration, bytes: bytes)
+        policy = CaptureCardPolicy(autoClose: options.cardSeconds)
+        policy.opened(at: Date(), hovered: pointerOverIsland)
+        publishCard()
+    }
+
+    /// A recording's first frame, for the card.
+    private static func firstFrame(of url: URL) -> NSImage? {
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 600, height: 600)
+        guard let image = try? generator.copyCGImage(at: CMTime(value: 1, timescale: 10), actualTime: nil) else { return nil }
+        return NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
     }
 
     let recorder = ScreenRecorder()
@@ -444,8 +456,17 @@ final class CaptureFeature: ObservableObject, IslandFeature {
         var copied: Bool
         var savedURL: URL?
         let thumbnail: NSImage?
+        /// A screen recording's length and size (2026-10-26); nil for a screenshot.
+        var duration: TimeInterval? = nil
+        var bytes: Int64 = 0
 
-        var detail: String { CaptureText.detail(size: pointSize, copied: copied, saved: savedURL != nil) }
+        var isRecording: Bool { duration != nil }
+
+        var detail: String {
+            guard let duration else { return CaptureText.detail(size: pointSize, copied: copied, saved: savedURL != nil) }
+            let base = RecordingText.detail(duration: duration, bytes: bytes, copied: false)
+            return savedURL != nil ? "\(base) · Saved" : (copied ? "\(base) · Copied" : base)
+        }
     }
 
     @Published private(set) var card: Card?
@@ -487,8 +508,15 @@ final class CaptureFeature: ObservableObject, IslandFeature {
     }
 
     func copy() {
-        guard var card, let url = tray.fileURL(for: card.item), let png = try? Data(contentsOf: url) else { return }
-        Self.copyToPasteboard(png)
+        guard var card, let url = tray.fileURL(for: card.item) else { return }
+        if card.isRecording {
+            // The file itself, so Slack and Finder take it as an upload or a copy.
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.writeObjects([url as NSURL])
+        } else {
+            guard let png = try? Data(contentsOf: url) else { return }
+            Self.copyToPasteboard(png)
+        }
         card.copied = true
         self.card = card
     }
@@ -501,7 +529,8 @@ final class CaptureFeature: ObservableObject, IslandFeature {
             return
         }
         let folder = saveFolder
-        let url = CaptureNaming.unique(CaptureNaming.savedName(at: card.item.addedAt), in: folder) {
+        let name = card.isRecording ? card.item.name : CaptureNaming.savedName(at: card.item.addedAt)
+        let url = CaptureNaming.unique(name, in: folder) {
             FileManager.default.fileExists(atPath: $0.path)
         }
         do {
@@ -524,6 +553,15 @@ final class CaptureFeature: ObservableObject, IslandFeature {
 
     func edit() {
         guard let card else { return }
+        if card.isRecording {
+            // A recording opens in QuickTime Player; there is no editor for it in this round.
+            if let url = tray.fileURL(for: card.item) {
+                NSWorkspace.shared.open([url], withApplicationAt: URL(fileURLWithPath: "/System/Applications/QuickTime Player.app"),
+                                        configuration: NSWorkspace.OpenConfiguration())
+            }
+            dismissCard()
+            return
+        }
         onEdit?(card.item)
         dismissCard()
     }
