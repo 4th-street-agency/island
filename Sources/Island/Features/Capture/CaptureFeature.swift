@@ -24,7 +24,10 @@ final class CaptureFeature: ObservableObject, IslandFeature {
         self.tray = tray
         recording = RecordingFlow(hub: hub, tray: tray)
         recording.copyAfterRecording = { [weak self] in self?.options.copyAfterCapture ?? true }
-        recording.peek = { [weak self] title, symbol in self?.peek(id: "capture.record.peek", title: title, symbol: symbol, seconds: 3) }
+        // Above the recording's own activity (97), so a warning during the countdown is seen.
+        recording.peek = { [weak self] title, subtitle, symbol in
+            self?.peek(id: "capture.record.peek", title: title, subtitle: subtitle, symbol: symbol, seconds: 3, priority: 98)
+        }
         recording.onFinished = { [weak self] item, url, duration, copied in
             self?.recordingFinished(item: item, url: url, duration: duration, copied: copied)
         }
@@ -36,8 +39,9 @@ final class CaptureFeature: ObservableObject, IslandFeature {
         recording.hideBubble = { [weak self] in self?.bubble.hide() }
         bubble.onUnavailable = { [weak self] reason in
             self?.peek(id: "capture.record.peek", title: reason, subtitle: "Recording without the camera",
-                       symbol: "video.slash.fill", seconds: 4)
+                       symbol: "video.slash.fill", seconds: 4, priority: 98)
         }
+        bubble.onShown = { [weak self] in self?.recording.bubbleShown() }
         hub.everySecond { [weak self] now in
             guard let self, self.card != nil, self.policy.shouldClose(at: now) else { return }
             self.card = nil
@@ -120,8 +124,11 @@ final class CaptureFeature: ObservableObject, IslandFeature {
     private var stillTimer: Timer?
 
     /// ⌥⇧4: stills of every display (the magnifier's source, and the image itself when frozen), then the overlay.
-    func startArea() {
+    func startArea(recording purpose: Bool = false) {
         guard ready(), !CaptureOverlayController.shared.isOpen else { return }
+        // Set only once the overlay will open, so a refused Record Area never turns the next ⌥⇧4 into a recording
+        // (final review I5).
+        overlayPurpose = purpose ? .record : .capture
         let displays = CaptureEngine.displays()
         busy = true
         Task { @MainActor in
@@ -267,8 +274,7 @@ final class CaptureFeature: ObservableObject, IslandFeature {
     /// "Record Area": the area overlay picks the rectangle, then the recording starts on it.
     func startRecordingArea() {
         guard !recording.isActive else { return }
-        overlayPurpose = .record
-        startArea()
+        startArea(recording: true)
     }
 
     private enum OverlayPurpose { case capture, record }
@@ -644,11 +650,12 @@ final class CaptureFeature: ObservableObject, IslandFeature {
         if let tiff = NSBitmapImageRep(data: png)?.tiffRepresentation { pasteboard.setData(tiff, forType: .tiff) }
     }
 
-    func peek(id: String, title: String, subtitle: String? = nil, symbol: String, seconds: TimeInterval) {
+    func peek(id: String, title: String, subtitle: String? = nil, symbol: String, seconds: TimeInterval,
+              priority: Int? = nil) {
         let now = Date()
         hub.send(.upsert(LiveActivity(id: id, kind: .screenshot, presentation: .peek, startedAt: now,
                                       expiresAt: now.addingTimeInterval(seconds), title: title, subtitle: subtitle,
-                                      symbol: symbol, tintHex: Self.tintHex)))
+                                      symbol: symbol, tintHex: Self.tintHex, priority: priority)))
     }
 }
 

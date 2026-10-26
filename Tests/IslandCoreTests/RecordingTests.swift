@@ -14,11 +14,39 @@ import Testing
         #expect(machine.phase == .countdown(endsAt: t0.addingTimeInterval(3)))
         #expect(machine.tick(now: t0.addingTimeInterval(2)) == nil)
         #expect(machine.tick(now: t0.addingTimeInterval(3)) == .begin)
-        #expect(machine.phase == .recording(startedAt: t0.addingTimeInterval(3)))
+        #expect(machine.phase == .starting)
+        #expect(machine.started(now: t0.addingTimeInterval(3.2)) == nil)
+        #expect(machine.phase == .recording(startedAt: t0.addingTimeInterval(3.2)))
         #expect(machine.tick(now: t0.addingTimeInterval(9)) == nil)
-        #expect(machine.stop(now: t0.addingTimeInterval(45)) == .end(duration: 42))
+        #expect(machine.stop(now: t0.addingTimeInterval(45.2)) == .end(duration: 42))
         #expect(machine.phase == .finishing)
         machine.finished()
+        #expect(machine.phase == .idle)
+    }
+
+    /// Final review C1: a stop while the recorder is still starting waits for it, then stops it at once, so nothing
+    /// is left recording with no way to stop it.
+    @Test func aStopWhileStartingStopsOnceStarted() {
+        var machine = RecordingMachine()
+        machine.start(now: t0, countdown: 0)
+        #expect(machine.tick(now: t0) == .begin)
+        #expect(machine.stop(now: t0.addingTimeInterval(0.1)) == nil)
+        #expect(machine.phase == .stopRequested)
+        #expect(machine.started(now: t0.addingTimeInterval(0.4)) == .end(duration: 0))
+        #expect(machine.phase == .finishing)
+    }
+
+    @Test func aFailedStartGoesBackToIdle() {
+        var machine = RecordingMachine()
+        machine.start(now: t0, countdown: 0)
+        _ = machine.tick(now: t0)
+        machine.startFailed()
+        #expect(machine.phase == .idle)
+        // Also after a stop was requested.
+        machine.start(now: t0, countdown: 0)
+        _ = machine.tick(now: t0)
+        _ = machine.stop(now: t0)
+        machine.startFailed()
         #expect(machine.phase == .idle)
     }
 
@@ -34,6 +62,7 @@ import Testing
         #expect(machine.stop(now: t0) == nil)
         machine.start(now: t0, countdown: 0)
         #expect(machine.tick(now: t0) == .begin)
+        _ = machine.started(now: t0)
         _ = machine.stop(now: t0.addingTimeInterval(1))
         #expect(machine.stop(now: t0.addingTimeInterval(2)) == nil)
         // A second start while one runs is ignored.
@@ -102,5 +131,26 @@ import Testing
         #expect(BubblePlacement.origin(saved: "2500,900", area: screen) == CGPoint(x: 32, y: 32))
         #expect(BubblePlacement.origin(saved: "nope", area: screen) == CGPoint(x: 32, y: 32))
         #expect(BubblePlacement.diameter == 180)
+    }
+}
+
+/// Final review I2: what a recording does about the microphone before it starts.
+@Suite struct RecordingMicrophoneTests {
+    @Test func aGrantedMicIsUsed() {
+        #expect(RecordingInputs.microphone(wanted: true, status: .allowed) == .use)
+    }
+
+    @Test func anUnaskedMicIsAskedForFirst() {
+        #expect(RecordingInputs.microphone(wanted: true, status: .notAsked) == .ask)
+    }
+
+    @Test func aDeniedMicRecordsWithoutItAndSaysSo() {
+        #expect(RecordingInputs.microphone(wanted: true, status: .denied) == .skipAndWarn)
+    }
+
+    @Test func aMicTurnedOffIsLeftAlone() {
+        for status in [RecordingInputs.Permission.allowed, .notAsked, .denied] {
+            #expect(RecordingInputs.microphone(wanted: false, status: status) == .skip)
+        }
     }
 }

@@ -5,6 +5,10 @@ import Foundation
 public enum RecordingPhase: Equatable, Sendable {
     case idle
     case countdown(endsAt: Date)
+    /// The countdown ended and the recorder is starting (it takes a moment).
+    case starting
+    /// Stop was pressed while starting: stop as soon as the recorder has started (final review C1).
+    case stopRequested
     case recording(startedAt: Date)
     /// Stopped, the file still being written.
     case finishing
@@ -32,8 +36,27 @@ public struct RecordingMachine: Equatable, Sendable {
 
     public mutating func tick(now: Date) -> RecordingEvent? {
         guard case .countdown(let endsAt) = phase, now >= endsAt else { return nil }
-        phase = .recording(startedAt: now)
+        phase = .starting
         return .begin
+    }
+
+    /// The recorder started. Recording runs from now, or, if stop was pressed meanwhile, ends at once.
+    public mutating func started(now: Date) -> RecordingEvent? {
+        switch phase {
+        case .starting:
+            phase = .recording(startedAt: now)
+            return nil
+        case .stopRequested:
+            phase = .finishing
+            return .end(duration: 0)
+        default:
+            return nil
+        }
+    }
+
+    /// The recorder could not start: nothing was recorded.
+    public mutating func startFailed() {
+        if phase == .starting || phase == .stopRequested { phase = .idle }
     }
 
     public mutating func stop(now: Date) -> RecordingEvent? {
@@ -44,7 +67,10 @@ public struct RecordingMachine: Equatable, Sendable {
         case .recording(let startedAt):
             phase = .finishing
             return .end(duration: max(0, now.timeIntervalSince(startedAt)))
-        case .idle, .finishing:
+        case .starting:
+            phase = .stopRequested
+            return nil
+        case .idle, .finishing, .stopRequested:
             return nil
         }
     }
@@ -117,5 +143,27 @@ public enum BubblePlacement {
 
     public static func stored(_ origin: CGPoint) -> String {
         "\(Int(origin.x.rounded())),\(Int(origin.y.rounded()))"
+    }
+}
+
+/// What a recording does about the microphone before it starts (final review I2).
+public enum RecordingInputs {
+    public enum Permission: Equatable, Sendable { case allowed, notAsked, denied }
+    public enum Microphone: Equatable, Sendable {
+        case use
+        /// Ask macOS first (the prompt shows during the countdown).
+        case ask
+        /// Record without it and say so.
+        case skipAndWarn
+        case skip
+    }
+
+    public static func microphone(wanted: Bool, status: Permission) -> Microphone {
+        guard wanted else { return .skip }
+        switch status {
+        case .allowed: return .use
+        case .notAsked: return .ask
+        case .denied: return .skipAndWarn
+        }
     }
 }

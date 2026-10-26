@@ -5,7 +5,8 @@ import os
 import ScreenCaptureKit
 
 /// Screen recordings through ScreenCaptureKit (2026-10-26 spec): an `SCStream` with an `SCRecordingOutput` that writes
-/// the MP4 itself, with system audio and the microphone from the same stream. Every Island window is left out except
+/// the MP4 itself, with system audio and the microphone from the same stream. Island is left out as an application,
+/// so windows it opens mid-recording (the capture menu, Settings) stay out too; the only Island windows recorded are
 /// those marked `includedWindowIdentifier` (the face bubble).
 @MainActor
 final class ScreenRecorder: NSObject {
@@ -15,12 +16,18 @@ final class ScreenRecorder: NSObject {
         case noDisplay, notRecording, timedOut
     }
 
-    /// The stream or the file failed on its own (a display went away, the disk filled): the caller keeps the file.
+    /// The stream ended on its own (a display went away, the menu bar's stop control): the caller keeps the file.
     var onFailure: ((Error) -> Void)?
     private(set) var isRecording = false
     private var stream: SCStream?
     private var output: SCRecordingOutput?
+    private var display: SCDisplay?
     private var fileURL: URL?
+    /// Set when the stream stops by itself; `stop()` then waits for the file instead of stopping it again.
+    private var streamEnded = false
+    private var outputFinished = false
+    /// One per recording, so a late timeout or callback from an earlier one never resolves this one (final review M1).
+    private var session = 0
     private var finishWaiter: CheckedContinuation<Void, Error>?
     private let log = Logger(subsystem: "com.4thstreet.island", category: "record")
 
@@ -28,13 +35,6 @@ final class ScreenRecorder: NSObject {
     func start(display: CaptureDisplay, rect: CGRect?, microphone: Bool, systemAudio: Bool, to url: URL) async throws {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard let scDisplay = content.displays.first(where: { $0.displayID == display.id }) else { throw Failure.noDisplay }
-        let ownPID = ProcessInfo.processInfo.processIdentifier
-        let included = Set(NSApp.windows.filter { $0.identifier == Self.includedWindowIdentifier }
-            .map { CGWindowID($0.windowNumber) })
-        let excluded = content.windows.filter {
-            $0.owningApplication?.processID == ownPID && !included.contains($0.windowID)
-        }
-        let filter = SCContentFilter(display: scDisplay, excludingWindows: excluded)
         let area = rect.map { CaptureGeometry.localRect($0, on: display) } ?? CGRect(origin: .zero, size: display.frame.size)
         let size = RecordingSize.pixels(forPoints: area.size)
         let config = SCStreamConfiguration()
@@ -51,74 +51,128 @@ final class ScreenRecorder: NSObject {
         recording.outputURL = url
         recording.outputFileType = .mp4
         recording.videoCodecType = .h264
+        session += 1
+        streamEnded = false
+        outputFinished = false
         let output = SCRecordingOutput(configuration: recording, delegate: self)
-        let stream = SCStream(filter: filter, configuration: config, delegate: self)
+        let stream = SCStream(filter: Self.filter(for: scDisplay, in: content), configuration: config, delegate: self)
         try stream.addRecordingOutput(output)
         try await stream.startCapture()
         self.stream = stream
         self.output = output
+        self.display = scDisplay
         fileURL = url
         isRecording = true
         log.info("""
             record.started size=\(size.width, privacy: .public)x\(size.height, privacy: .public) \
-            mic=\(microphone, privacy: .public) audio=\(systemAudio, privacy: .public) \
-            excluded=\(excluded.count, privacy: .public) included=\(included.count, privacy: .public)
+            mic=\(microphone, privacy: .public) audio=\(systemAudio, privacy: .public)
             """)
     }
 
-    /// Stops and waits for the file to be finished (at most 10 s), then returns it.
+    /// Re-reads the windows so a bubble that appeared after the start is in the recording.
+    func refreshFilter() {
+        guard isRecording, let stream, let display else { return }
+        Task { @MainActor in
+            guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+            else { return }
+            try? await stream.updateContentFilter(Self.filter(for: display, in: content))
+            log.info("record.filterUpdated")
+        }
+    }
+
+    /// Stops and waits for the file to be finished (at most 10 s, or 3 s when the stream already ended), then returns it.
     func stop() async throws -> URL {
-        guard let stream, let fileURL else { throw Failure.notRecording }
+        guard let fileURL else { throw Failure.notRecording }
+        let current = session
         isRecording = false
-        try await withCheckedThrowingContinuation { (waiter: CheckedContinuation<Void, Error>) in
-            finishWaiter = waiter
-            Task { @MainActor in
-                do { try await stream.stopCapture() } catch { self.resumeFinish(with: error) }
-            }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
-                MainActor.assumeIsolated { self?.resumeFinish(with: Failure.timedOut) }
+        if !outputFinished {
+            do {
+                try await withCheckedThrowingContinuation { (waiter: CheckedContinuation<Void, Error>) in
+                    finishWaiter = waiter
+                    if !streamEnded, let stream {
+                        Task { @MainActor in
+                            do { try await stream.stopCapture() } catch { self.resumeFinish(with: error, session: current) }
+                        }
+                    }
+                    let wait: TimeInterval = streamEnded ? 3 : 10
+                    DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+                        MainActor.assumeIsolated { self?.resumeFinish(with: Failure.timedOut, session: current) }
+                    }
+                }
+            } catch {
+                // A stream that ended by itself may already have written a playable file: keep it.
+                guard FileManager.default.fileExists(atPath: fileURL.path) else { throw error }
+                log.error("record.stopWithoutFinish \(String(describing: error), privacy: .public); keeping the file")
             }
         }
-        self.stream = nil
+        stream = nil
         output = nil
+        display = nil
         self.fileURL = nil
         log.info("record.finished \(fileURL.lastPathComponent, privacy: .public)")
         return fileURL
     }
 
-    private func resumeFinish(with error: Error?) {
-        guard let waiter = finishWaiter else { return }
+    private func resumeFinish(with error: Error?, session: Int) {
+        guard session == self.session, let waiter = finishWaiter else { return }
         finishWaiter = nil
         if let error { waiter.resume(throwing: error) } else { waiter.resume() }
+    }
+
+    /// Everything on the display but Island, except the windows marked to be recorded.
+    private static func filter(for display: SCDisplay, in content: SCShareableContent) -> SCContentFilter {
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let included = Set(NSApp.windows.filter { $0.identifier == includedWindowIdentifier && $0.isVisible }
+            .map { CGWindowID($0.windowNumber) })
+        let excepted = content.windows.filter { included.contains($0.windowID) }
+        guard let island = content.applications.first(where: { $0.processID == ownPID }) else {
+            let excluded = content.windows.filter {
+                $0.owningApplication?.processID == ownPID && !included.contains($0.windowID)
+            }
+            return SCContentFilter(display: display, excludingWindows: excluded)
+        }
+        return SCContentFilter(display: display, excludingApplications: [island], exceptingWindows: excepted)
     }
 }
 
 extension ScreenRecorder: SCRecordingOutputDelegate, SCStreamDelegate {
     nonisolated func recordingOutputDidFinishRecording(_ recordingOutput: SCRecordingOutput) {
-        DispatchQueue.main.async { MainActor.assumeIsolated { self.resumeFinish(with: nil) } }
+        let id = ObjectIdentifier(recordingOutput)
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                guard id == self.output.map(ObjectIdentifier.init) else { return }
+                self.outputFinished = true
+                self.resumeFinish(with: nil, session: self.session)
+            }
+        }
     }
 
     nonisolated func recordingOutput(_ recordingOutput: SCRecordingOutput, didFailWithError error: Error) {
+        let id = ObjectIdentifier(recordingOutput)
         DispatchQueue.main.async {
             MainActor.assumeIsolated {
+                guard id == self.output.map(ObjectIdentifier.init) else { return }
                 self.log.error("record.outputFailed \(error.localizedDescription, privacy: .public)")
-                if self.finishWaiter != nil { self.resumeFinish(with: error) } else { self.failed(error) }
+                if self.finishWaiter != nil { self.resumeFinish(with: error, session: self.session) } else { self.ended(error) }
             }
         }
     }
 
     nonisolated func stream(_ stream: SCStream, didStopWithError error: Error) {
+        let id = ObjectIdentifier(stream)
         DispatchQueue.main.async {
             MainActor.assumeIsolated {
+                guard id == self.stream.map(ObjectIdentifier.init) else { return }
                 self.log.error("record.streamStopped \(error.localizedDescription, privacy: .public)")
-                if self.finishWaiter == nil { self.failed(error) }
+                self.streamEnded = true
+                if self.finishWaiter == nil { self.ended(error) }
             }
         }
     }
 
-    private func failed(_ error: Error) {
+    /// The recording ended without a stop: let the owner finish it (which keeps the file).
+    private func ended(_ error: Error) {
         guard isRecording else { return }
-        isRecording = false
         onFailure?(error)
     }
 }

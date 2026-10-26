@@ -9,6 +9,10 @@ import os
 final class CameraBubble {
     /// Called when the camera cannot be used (no permission, no camera): the recording goes on without the bubble.
     var onUnavailable: (String) -> Void = { _ in }
+    /// The bubble is on screen (so a running recording can take it in).
+    var onShown: () -> Void = {}
+    /// False once `hide()` ran, so a permission answered after a cancel never opens the camera (final review I3).
+    private var wanted = false
 
     private var panel: NSPanel?
     private var session: AVCaptureSession?
@@ -20,6 +24,7 @@ final class CameraBubble {
     /// `area` is what is being recorded, in AppKit screen coordinates.
     func show(in area: CGRect) {
         guard panel == nil else { return }
+        wanted = true
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:
             present(in: area)
@@ -27,6 +32,7 @@ final class CameraBubble {
             AVCaptureDevice.requestAccess(for: .video) { granted in
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated {
+                        guard self.wanted else { return }
                         if granted { self.present(in: area) } else { self.onUnavailable("Camera not allowed") }
                     }
                 }
@@ -37,6 +43,7 @@ final class CameraBubble {
     }
 
     func hide() {
+        wanted = false
         session?.stopRunning()
         session = nil
         if let moveObserver { NotificationCenter.default.removeObserver(moveObserver) }
@@ -46,7 +53,7 @@ final class CameraBubble {
     }
 
     private func present(in area: CGRect) {
-        guard panel == nil else { return }
+        guard wanted, panel == nil else { return }
         guard let device = AVCaptureDevice.default(for: .video), let input = try? AVCaptureDeviceInput(device: device) else {
             onUnavailable("No camera found")
             return
@@ -95,6 +102,7 @@ final class CameraBubble {
         self.panel = panel
         self.session = session
         DispatchQueue.global(qos: .userInitiated).async { session.startRunning() }
+        onShown()
         log.info("record.bubble shown at \(Int(origin.x), privacy: .public),\(Int(origin.y), privacy: .public)")
     }
 }
