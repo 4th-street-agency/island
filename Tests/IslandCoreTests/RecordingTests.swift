@@ -79,3 +79,28 @@ import Testing
         #expect(SettingsPage.placement(of: .captureBubbleOrigin) == .stored(.capture))
     }
 }
+
+/// Where the face bubble sits (AppKit coordinates, y up): where it was left if that still fits what is recorded,
+/// else the bottom left corner of it.
+@Suite struct BubblePlacementTests {
+    let screen = CGRect(x: 0, y: 0, width: 2560, height: 1440)
+
+    @Test func itStartsBottomLeft() {
+        #expect(BubblePlacement.origin(saved: "", area: screen) == CGPoint(x: 32, y: 32))
+        let area = CGRect(x: 400, y: 300, width: 800, height: 450)
+        #expect(BubblePlacement.origin(saved: "", area: area) == CGPoint(x: 432, y: 332))
+    }
+
+    @Test func itStaysWhereItWasLeft() {
+        #expect(BubblePlacement.origin(saved: "2000,900", area: screen) == CGPoint(x: 2000, y: 900))
+        #expect(BubblePlacement.stored(CGPoint(x: 2000.4, y: 900.6)) == "2000,901")
+    }
+
+    @Test func aSpotOutsideTheRecordingFallsBack() {
+        // Off the recorded area (another display, or outside an area recording), or garbage.
+        #expect(BubblePlacement.origin(saved: "5000,900", area: screen) == CGPoint(x: 32, y: 32))
+        #expect(BubblePlacement.origin(saved: "2500,900", area: screen) == CGPoint(x: 32, y: 32))
+        #expect(BubblePlacement.origin(saved: "nope", area: screen) == CGPoint(x: 32, y: 32))
+        #expect(BubblePlacement.diameter == 180)
+    }
+}

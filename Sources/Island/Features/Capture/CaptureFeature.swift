@@ -27,6 +27,16 @@ final class CaptureFeature: ObservableObject, IslandFeature {
         recording.onFinished = { [weak self] item, url, duration, copied in
             self?.recordingFinished(item: item, url: url, duration: duration, copied: copied)
         }
+        // The face bubble shows from the countdown on, inside what is being recorded.
+        recording.showBubble = { [weak self] display, rect in
+            let primaryHeight = CGDisplayBounds(CGMainDisplayID()).height
+            self?.bubble.show(in: CaptureGeometry.appKitRect(fromCG: rect ?? display.frame, primaryHeight: primaryHeight))
+        }
+        recording.hideBubble = { [weak self] in self?.bubble.hide() }
+        bubble.onUnavailable = { [weak self] reason in
+            self?.peek(id: "capture.record.peek", title: reason, subtitle: "Recording without the camera",
+                       symbol: "video.slash.fill", seconds: 4)
+        }
         hub.everySecond { [weak self] now in
             guard let self, self.card != nil, self.policy.shouldClose(at: now) else { return }
             self.card = nil
@@ -237,6 +247,7 @@ final class CaptureFeature: ObservableObject, IslandFeature {
     }
 
     let recording: RecordingFlow
+    let bubble = CameraBubble()
 
     /// Counting down to or making a screen recording: breaks hold while it is true.
     var isRecordingScreen: Bool { recording.isActive }

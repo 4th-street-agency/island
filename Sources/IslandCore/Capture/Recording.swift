@@ -99,3 +99,23 @@ public enum RecordingText {
         return copied ? "\(text) · Copied" : text
     }
 }
+
+/// Where the face bubble sits, in AppKit screen coordinates (y up): where it was left (`capture.bubble.origin`,
+/// "x,y") if the whole bubble still fits in what is being recorded, else 32 pt in from the bottom left of it.
+public enum BubblePlacement {
+    public static let diameter: CGFloat = 180
+    public static let margin: CGFloat = 32
+
+    public static func origin(saved: String, area: CGRect) -> CGPoint {
+        let parts = saved.split(separator: ",").compactMap { Double($0) }
+        if parts.count == 2 {
+            let frame = CGRect(x: parts[0], y: parts[1], width: diameter, height: diameter)
+            if area.contains(frame) { return frame.origin }
+        }
+        return CGPoint(x: area.minX + margin, y: area.minY + margin)
+    }
+
+    public static func stored(_ origin: CGPoint) -> String {
+        "\(Int(origin.x.rounded())),\(Int(origin.y.rounded()))"
+    }
+}
