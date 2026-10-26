@@ -22,6 +22,7 @@ final class ScreenRecorder: NSObject {
     private var stream: SCStream?
     private var output: SCRecordingOutput?
     private var display: SCDisplay?
+    private var configuration: SCStreamConfiguration?
     private var fileURL: URL?
     /// Set when the stream stops by itself; `stop()` then waits for the file instead of stopping it again.
     private var streamEnded = false
@@ -61,12 +62,29 @@ final class ScreenRecorder: NSObject {
         self.stream = stream
         self.output = output
         self.display = scDisplay
+        configuration = config
         fileURL = url
         isRecording = true
         log.info("""
             record.started size=\(size.width, privacy: .public)x\(size.height, privacy: .public) \
             mic=\(microphone, privacy: .public) audio=\(systemAudio, privacy: .public)
             """)
+    }
+
+    /// Turns the microphone off or on in a running recording (the controls card's Mic button). False if the stream
+    /// would not take the change.
+    func setMicrophone(_ on: Bool) async -> Bool {
+        guard isRecording, let stream, let configuration else { return false }
+        configuration.captureMicrophone = on
+        do {
+            try await stream.updateConfiguration(configuration)
+            log.info("record.microphone \(on, privacy: .public)")
+            return true
+        } catch {
+            configuration.captureMicrophone = !on
+            log.error("record.microphoneFailed \(String(describing: error), privacy: .public)")
+            return false
+        }
     }
 
     /// Re-reads the windows so a bubble that appeared after the start is in the recording.
@@ -108,6 +126,7 @@ final class ScreenRecorder: NSObject {
         stream = nil
         output = nil
         display = nil
+        configuration = nil
         self.fileURL = nil
         log.info("record.finished \(fileURL.lastPathComponent, privacy: .public)")
         return fileURL

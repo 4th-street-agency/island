@@ -290,6 +290,8 @@ final class CaptureFeature: ObservableObject, IslandFeature {
         publishCard()
     }
 
+    func fileURL(for card: Card) -> URL? { tray.fileURL(for: card.item) }
+
     /// A recording's first frame, for the card.
     private static func firstFrame(of url: URL) -> NSImage? {
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))

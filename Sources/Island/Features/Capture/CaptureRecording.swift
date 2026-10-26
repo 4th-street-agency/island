@@ -6,7 +6,7 @@ import os
 /// The screen recording flow (2026-10-26 spec): a 3 second countdown in the island, the recording with a red dot and
 /// the elapsed time, and on stop the file into the tray and onto the clipboard. Owned by `CaptureFeature`.
 @MainActor
-final class RecordingFlow {
+final class RecordingFlow: ObservableObject {
     static let activityID = "capture.record"
     static let countdown: TimeInterval = 3
     static let tintHex = "#FF453A"
@@ -17,8 +17,15 @@ final class RecordingFlow {
     private var machine = RecordingMachine()
     private var target: (display: CaptureDisplay, rect: CGRect?)?
     private var fileURL: URL?
-    /// Whether this recording takes the microphone: settled at the start, after any prompt (final review I2).
-    private var useMicrophone = false
+    /// Whether this recording takes the microphone: settled at the start, after any prompt (final review I2); the
+    /// controls' Mic button changes it while recording.
+    @Published private(set) var useMicrophone = false
+    /// The face bubble is on screen.
+    @Published private(set) var cameraOn = false
+    /// The controls card shows (the pointer is over the island, or the pill was clicked) instead of the small pill.
+    @Published private(set) var controlsShown = false
+    /// Seconds recorded so far, for the controls card.
+    @Published private(set) var elapsed: TimeInterval = 0
     /// Set by `CaptureFeature`: whether a finished recording goes on the clipboard, and how to show it.
     var copyAfterRecording: () -> Bool = { true }
     var onFinished: (TrayItem, URL, TimeInterval, Bool) -> Void = { _, _, _, _ in }
@@ -44,8 +51,53 @@ final class RecordingFlow {
         target = (display, rect)
         machine.start(now: Date(), countdown: Self.countdown)
         settleMicrophone()
-        if Prefs.bool(.captureRecordCamera) { showBubble(display, rect) }
+        cameraOn = Prefs.bool(.captureRecordCamera)
+        if cameraOn { showBubble(display, rect) }
+        controlsShown = false
+        elapsed = 0
         publish(Date())
+    }
+
+    // MARK: Controls (2026-10-26: "quickly stop the recording and access the controls")
+
+    /// Shows the controls card while recording; the small pill otherwise.
+    func showControls(_ shown: Bool) {
+        guard isRecording, controlsShown != shown else { return }
+        controlsShown = shown
+        publish(Date())
+    }
+
+    func toggleMicrophone() {
+        guard isRecording else { return }
+        let next = !useMicrophone
+        Task { @MainActor in
+            if await recorder.setMicrophone(next) { useMicrophone = next } else {
+                peek("Microphone unavailable", "It can be turned on for the next recording", "mic.slash.fill")
+            }
+        }
+    }
+
+    func toggleCamera() {
+        guard isRecording, let target else { return }
+        cameraOn.toggle()
+        if cameraOn { showBubble(target.display, target.rect) } else {
+            hideBubble()
+            recorder.refreshFilter()
+        }
+    }
+
+    /// Stops and throws the take away: nothing goes in the tray.
+    func discard() {
+        guard case .end = machine.stop(now: Date()) else { return }
+        hub.send(.remove(id: Self.activityID))
+        controlsShown = false
+        Task { @MainActor in
+            if let file = try? await recorder.stop() { try? FileManager.default.removeItem(at: file) }
+            machine.finished()
+            hideBubble()
+            cameraOn = false
+            peek("Recording discarded", nil, "trash.fill")
+        }
     }
 
     /// The bubble appeared (perhaps after its permission prompt): put it in a recording already running.
@@ -94,6 +146,7 @@ final class RecordingFlow {
             hub.send(.remove(id: Self.activityID))
         case .end(let duration):
             hub.send(.remove(id: Self.activityID))
+            controlsShown = false
             finish(duration: duration)
         default:
             if machine.phase == .stopRequested { hub.send(.remove(id: Self.activityID)) }
@@ -135,6 +188,7 @@ final class RecordingFlow {
             defer {
                 machine.finished()
                 hideBubble()
+                cameraOn = false
             }
             guard let file = try? await recorder.stop(),
                   let item = tray.addRecording(file, name: file.lastPathComponent),
@@ -168,12 +222,14 @@ final class RecordingFlow {
             subtitle = "Record in \(max(1, Int(endsAt.timeIntervalSince(now).rounded(.up))))"
             symbol = "record.circle"
         case .recording(let startedAt):
-            subtitle = RecordingText.elapsed(now.timeIntervalSince(startedAt))
+            elapsed = now.timeIntervalSince(startedAt)
+            subtitle = RecordingText.elapsed(elapsed)
             symbol = "record.circle.fill"
         default:
             return
         }
-        hub.send(.upsert(LiveActivity(id: Self.activityID, kind: .screenshot, presentation: .compact, startedAt: now,
+        hub.send(.upsert(LiveActivity(id: Self.activityID, kind: .screenshot,
+                                      presentation: controlsShown ? .card : .compact, startedAt: now,
                                       subtitle: subtitle, symbol: symbol, tintHex: Self.tintHex, priority: 97)))
     }
 }

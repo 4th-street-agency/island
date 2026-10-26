@@ -199,9 +199,10 @@ final class AppModel: ObservableObject {
     }
 
     func send(_ input: IslandInput) {
-        // A click on the recording's countdown cancels it; on the recording, stops it.
-        if input == .click, !machine.isExpanded, primary?.id == RecordingFlow.activityID {
-            capture.recording.stop()
+        // A click on the recording's countdown cancels it; on the recording's pill, opens its controls (the controls
+        // card's own buttons take their clicks).
+        if input == .click, !machine.isExpanded, primary?.id == RecordingFlow.activityID, primary?.presentation != .card {
+            if capture.recording.isRecording { capture.recording.showControls(true) } else { capture.recording.stop() }
             return
         }
         // A click on the capture countdown cancels it.
@@ -378,6 +379,17 @@ final class AppModel: ObservableObject {
 
     func pointerInside(_ inside: Bool) {
         capture.cardHover(inside)
+        // While recording, the pointer over the island shows the recording's controls instead of opening the panel.
+        if capture.recording.isRecording, !machine.isExpanded {
+            hoverWork?.cancel()
+            exitWork?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                MainActor.assumeIsolated { self?.capture.recording.showControls(inside) }
+            }
+            if inside { hoverWork = work } else { exitWork = work }
+            DispatchQueue.main.asyncAfter(deadline: .now() + (inside ? Prefs.double(.hoverDelay) : 0.6), execute: work)
+            return
+        }
         hoverWork?.cancel()
         exitWork?.cancel()
         let delay = inside ? Prefs.double(.hoverDelay) : (machine.isExpanded ? 0.35 : 0)

@@ -11,6 +11,7 @@ struct CaptureCardView: View {
         if let card = capture.card {
             CaptureCardBody(title: card.title, detail: card.detail, thumbnail: card.thumbnail,
                             saved: card.savedURL != nil,
+                            videoURL: card.isRecording ? capture.fileURL(for: card) : nil,
                             actions: actions(for: card),
                             drag: capture.dragProvider)
                 .overlay(alignment: .topTrailing) {
@@ -52,6 +53,8 @@ struct CaptureCardBody: View {
     let detail: String
     let thumbnail: NSImage?
     let saved: Bool
+    /// A recording plays here, muted and looping, in place of the thumbnail.
+    var videoURL: URL? = nil
     let actions: CaptureCardActions
     var drag: (() -> NSItemProvider)? = nil
 
@@ -81,7 +84,9 @@ struct CaptureCardBody: View {
     @ViewBuilder private var thumbnailView: some View {
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         let image = Group {
-            if let thumbnail {
+            if let videoURL {
+                LoopingVideoView(url: videoURL)
+            } else if let thumbnail {
                 Image(nsImage: thumbnail).resizable().aspectRatio(contentMode: .fit)
             } else {
                 Color.white.opacity(0.08)

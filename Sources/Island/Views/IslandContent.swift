@@ -22,8 +22,13 @@ struct IslandContent: View {
                     CompactActivityView(activity: activity, model: model)
                 }
             case .captureCard:
-                CaptureCardView(capture: model.capture)
-                    .padding(.top, topInset)
+                if model.primary?.id == RecordingFlow.activityID {
+                    RecordingControlsView(recording: model.capture.recording)
+                        .padding(.top, topInset)
+                } else {
+                    CaptureCardView(capture: model.capture)
+                        .padding(.top, topInset)
+                }
             case .idle:
                 IdleView(model: model)
             case .dropZone:
