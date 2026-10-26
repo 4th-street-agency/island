@@ -212,6 +212,27 @@ final class CaptureFeature: ObservableObject, IslandFeature {
     /// ⌥⇧7: starts a full screen recording, or stops the one running (wired in the recording flow, Task 3).
     func toggleRecording() {}
 
+    let recorder = ScreenRecorder()
+
+    /// Debug: records `seconds` of the display under the pointer (or `rect`) to the temporary folder and logs the path.
+    func debugRecord(seconds: TimeInterval, rect: CGRect?, microphone: Bool, systemAudio: Bool) {
+        let point = rect.map { CGPoint(x: $0.midX, y: $0.midY) } ?? Self.pointer()
+        guard ready(), !recorder.isRecording,
+              let display = CaptureGeometry.display(containing: point, in: CaptureEngine.displays()) else { return }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(RecordingNaming.trayName(at: Date()))
+        let area = rect.map { CaptureGeometry.clamp($0, to: display) }
+        Task { @MainActor in
+            do {
+                try await recorder.start(display: display, rect: area, microphone: microphone, systemAudio: systemAudio, to: url)
+                try await Task.sleep(for: .seconds(seconds))
+                let file = try await recorder.stop()
+                NSLog("Island debug recording: %@", file.path)
+            } catch {
+                NSLog("Island debug recording failed: %@", String(describing: error))
+            }
+        }
+    }
+
     func retake() {
         guard let area = lastArea, let display = area.resolve(in: CaptureEngine.displays()) else {
             startArea()

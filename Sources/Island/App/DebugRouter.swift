@@ -81,6 +81,12 @@ extension AppModel {
             }
         default: break
         }
+        // `record=start&seconds=N` records the display under the pointer (or `x,y,w,h` an area) straight to a file in
+        // the temporary folder, without the countdown or the island; `mic=0` and `audio=0` leave those out.
+        if query["record"] == "start" {
+            capture.debugRecord(seconds: min(120, max(1, query["seconds"].flatMap(Double.init) ?? 5)),
+                                rect: debugRect(query), microphone: query["mic"] != "0", systemAudio: query["audio"] != "0")
+        }
         if let command = query["breaks"] { runBreaksDebug(command, seconds: query["seconds"].flatMap(Double.init), query: query) }
         // Demos that change the drag state return that input, so it joins the batch below.
         var inputs: [IslandInput] = query["demo"].map { runDemo($0, query: query) } ?? []
@@ -92,6 +98,13 @@ extension AppModel {
         if query["shape"] == "collapsed", machine.isExpanded { inputs.append(.escape) }
         if let tab = query["tab"].flatMap(PanelTab.init(rawValue:)) { inputs.append(.selectTab(tab)) }
         send(inputs)
+    }
+
+    /// `x`, `y`, `w`, `h` in CoreGraphics global points, when all four are there.
+    private func debugRect(_ query: [String: String]) -> CGRect? {
+        guard let x = query["x"].flatMap(Double.init), let y = query["y"].flatMap(Double.init),
+              let w = query["w"].flatMap(Double.init), let h = query["h"].flatMap(Double.init) else { return nil }
+        return CGRect(x: x, y: y, width: w, height: h)
     }
 
     /// `timer=<minutes>` starts a real countdown; `pause`, `resume`, `extend` and `cancel` drive it.
