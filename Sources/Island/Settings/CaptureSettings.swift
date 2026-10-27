@@ -10,6 +10,9 @@ struct CaptureSettings: View {
     @AppStorage(PrefKey.captureCopy.rawValue) private var copy = true
     @AppStorage(PrefKey.captureCardSeconds.rawValue) private var cardSeconds = 6.0
     @AppStorage(PrefKey.captureSaveFolder.rawValue) private var saveFolder = ""
+    @AppStorage(PrefKey.captureRecordMicrophone.rawValue) private var recordMicrophone = true
+    @AppStorage(PrefKey.captureRecordSystemAudio.rawValue) private var recordSystemAudio = true
+    @AppStorage(PrefKey.captureRecordCamera.rawValue) private var recordCamera = false
     @State private var granted = CGPreflightScreenCaptureAccess()
 
     init(model: AppModel) {
@@ -46,6 +49,13 @@ struct CaptureSettings: View {
                 ToggleRow(title: "Freeze the screen while choosing", caption: "Menus and hover states stay put.", isOn: $freeze)
                 ToggleRow(title: "Window shadow", isOn: $shadow)
                 ToggleRow(title: "Hide desktop icons", isOn: $hideIcons)
+            }
+            SettingsGroup(title: "Screen recording") {
+                ToggleRow(title: "Microphone", caption: "Your voice, from the Mac's current input.", isOn: $recordMicrophone)
+                ToggleRow(title: "System audio", caption: "What the Mac plays, without Island's own sounds.",
+                          isOn: $recordSystemAudio)
+                ToggleRow(title: "Camera bubble", caption: "A round view of you, bottom left. Drag it anywhere.",
+                          isOn: $recordCamera)
             }
             SettingsGroup(title: "After a capture") {
                 ToggleRow(title: "Copy to the clipboard", isOn: $copy)
@@ -104,6 +114,7 @@ private struct ShortcutRow: View {
         case .area: return "Capture an area"
         case .menu: return "Capture menu"
         case .retake: return "Retake last area"
+        case .record: return "Record the screen"
         }
     }
 

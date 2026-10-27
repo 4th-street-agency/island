@@ -29,6 +29,8 @@ final class BreaksFeature: ObservableObject, IslandFeature {
     var frontmostIsFullScreen: () -> Bool = { false }
     /// Set by `AppModel`: a calendar meeting with a join link in progress (`EventPicker.callInProgress`).
     var calendarCallInProgress: () -> Bool = { false }
+    /// Island is counting down to or making a screen recording: breaks hold (2026-10-26).
+    var screenRecording: () -> Bool = { false }
     /// Set by `AppModel`: whether real media is playing, and how to pause or play it.
     var mediaIsPlaying: () -> Bool = { false }
     var sendMedia: (MediaCommand) -> Void = { _ in }
@@ -277,6 +279,7 @@ final class BreaksFeature: ObservableObject, IslandFeature {
     }
 
     private func smartPause() -> BreakPauseReason {
+        if screenRecording() { return .recording }
         if let until = debugCallUntil, Date() < until { return .meeting }
         if pauseForMeetings && CallDetection.isOnCall(microphone: microphone.isInUse, camera: camera.isInUse,
                                                       calendarCall: calendarCallInProgress(),

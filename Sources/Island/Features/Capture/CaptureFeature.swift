@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import IslandCore
 
 /// Island Capture (spec 2026-10-05): takes a screenshot, writes it into the tray, copies it, and shows it in the
@@ -21,6 +22,26 @@ final class CaptureFeature: ObservableObject, IslandFeature {
     init(hub: ActivityHub, tray: TrayFeature) {
         self.hub = hub
         self.tray = tray
+        recording = RecordingFlow(hub: hub, tray: tray)
+        recording.copyAfterRecording = { [weak self] in self?.options.copyAfterCapture ?? true }
+        // Above the recording's own activity (97), so a warning during the countdown is seen.
+        recording.peek = { [weak self] title, subtitle, symbol in
+            self?.peek(id: "capture.record.peek", title: title, subtitle: subtitle, symbol: symbol, seconds: 3, priority: 98)
+        }
+        recording.onFinished = { [weak self] item, url, duration, copied in
+            self?.recordingFinished(item: item, url: url, duration: duration, copied: copied)
+        }
+        // The face bubble shows from the countdown on, inside what is being recorded.
+        recording.showBubble = { [weak self] display, rect in
+            let primaryHeight = CGDisplayBounds(CGMainDisplayID()).height
+            self?.bubble.show(in: CaptureGeometry.appKitRect(fromCG: rect ?? display.frame, primaryHeight: primaryHeight))
+        }
+        recording.hideBubble = { [weak self] in self?.bubble.hide() }
+        bubble.onUnavailable = { [weak self] reason in
+            self?.peek(id: "capture.record.peek", title: reason, subtitle: "Recording without the camera",
+                       symbol: "video.slash.fill", seconds: 4, priority: 98)
+        }
+        bubble.onShown = { [weak self] in self?.recording.bubbleShown() }
         hub.everySecond { [weak self] now in
             guard let self, self.card != nil, self.policy.shouldClose(at: now) else { return }
             self.card = nil
@@ -103,8 +124,11 @@ final class CaptureFeature: ObservableObject, IslandFeature {
     private var stillTimer: Timer?
 
     /// ⌥⇧4: stills of every display (the magnifier's source, and the image itself when frozen), then the overlay.
-    func startArea() {
+    func startArea(recording purpose: Bool = false) {
         guard ready(), !CaptureOverlayController.shared.isOpen else { return }
+        // Set only once the overlay will open, so a refused Record Area never turns the next ⌥⇧4 into a recording
+        // (final review I5).
+        overlayPurpose = purpose ? .record : .capture
         let displays = CaptureEngine.displays()
         busy = true
         Task { @MainActor in
@@ -147,6 +171,16 @@ final class CaptureFeature: ObservableObject, IslandFeature {
     private func overlayFinished(_ result: CaptureOverlayController.Result, stills: [UInt32: CGImage]) {
         stillTimer?.invalidate()
         stillTimer = nil
+        let purpose = overlayPurpose
+        overlayPurpose = .capture
+        if purpose == .record {
+            switch result {
+            case .cancelled: return
+            case .area(let rect, let display): recording.start(display: display, rect: rect)
+            case .window(let id, _): recordWindowArea(id)
+            }
+            return
+        }
         switch result {
         case .cancelled:
             return
@@ -164,6 +198,17 @@ final class CaptureFeature: ObservableObject, IslandFeature {
         case .window(let id, let app):
             capture(windowID: id, app: app)
         }
+    }
+
+    /// A window picked in record mode: its frame on screen, recorded as an area (window recording is a later round).
+    private func recordWindowArea(_ id: CGWindowID) {
+        guard let info = (CGWindowListCopyWindowInfo([.optionIncludingWindow], id) as? [[String: Any]])?.first,
+              let bounds = info[kCGWindowBounds as String] as? [String: CGFloat],
+              let x = bounds["X"], let y = bounds["Y"], let w = bounds["Width"], let h = bounds["Height"] else { return }
+        let rect = CGRect(x: x, y: y, width: w, height: h)
+        guard let display = CaptureGeometry.display(containing: CGPoint(x: rect.midX, y: rect.midY),
+                                                    in: CaptureEngine.displays()) else { return }
+        recording.start(display: display, rect: CaptureGeometry.clamp(rect, to: display))
     }
 
     private func switchToWindowMode(displays: [CaptureDisplay]) {
@@ -205,6 +250,75 @@ final class CaptureFeature: ObservableObject, IslandFeature {
         case .area: startArea()
         case .menu: timerEnd == nil ? showMenu() : cancelTimer()
         case .retake: retake()
+        case .record: toggleRecording()
+        }
+    }
+
+    let recording: RecordingFlow
+    let bubble = CameraBubble()
+
+    /// Counting down to or making a screen recording: breaks hold while it is true.
+    var isRecordingScreen: Bool { recording.isActive }
+
+    /// ⌥⇧7: starts a full screen recording of the display under the pointer, or stops the one running.
+    func toggleRecording() {
+        if recording.isActive {
+            recording.stop()
+            return
+        }
+        guard ready(), let display = CaptureGeometry.display(containing: Self.pointer(), in: CaptureEngine.displays())
+        else { return }
+        recording.start(display: display, rect: nil)
+    }
+
+    /// "Record Area": the area overlay picks the rectangle, then the recording starts on it.
+    func startRecordingArea() {
+        guard !recording.isActive else { return }
+        startArea(recording: true)
+    }
+
+    private enum OverlayPurpose { case capture, record }
+    private var overlayPurpose = OverlayPurpose.capture
+
+    /// The tray item and file are in: the card shows the recording's first frame, length and size.
+    private func recordingFinished(item: TrayItem, url: URL, duration: TimeInterval, copied: Bool) {
+        let bytes = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int64) ?? 0
+        card = Card(item: item, title: "Recording", pointSize: .zero, copied: copied, savedURL: nil,
+                    thumbnail: Self.firstFrame(of: url), duration: duration, bytes: bytes)
+        policy = CaptureCardPolicy(autoClose: options.cardSeconds)
+        policy.opened(at: Date(), hovered: pointerOverIsland)
+        publishCard()
+    }
+
+    func fileURL(for card: Card) -> URL? { tray.fileURL(for: card.item) }
+
+    /// A recording's first frame, for the card.
+    private static func firstFrame(of url: URL) -> NSImage? {
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 600, height: 600)
+        guard let image = try? generator.copyCGImage(at: CMTime(value: 1, timescale: 10), actualTime: nil) else { return nil }
+        return NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
+    }
+
+    let recorder = ScreenRecorder()
+
+    /// Debug: records `seconds` of the display under the pointer (or `rect`) to the temporary folder and logs the path.
+    func debugRecord(seconds: TimeInterval, rect: CGRect?, microphone: Bool, systemAudio: Bool) {
+        let point = rect.map { CGPoint(x: $0.midX, y: $0.midY) } ?? Self.pointer()
+        guard ready(), !recorder.isRecording,
+              let display = CaptureGeometry.display(containing: point, in: CaptureEngine.displays()) else { return }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(RecordingNaming.trayName(at: Date()))
+        let area = rect.map { CaptureGeometry.clamp($0, to: display) }
+        Task { @MainActor in
+            do {
+                try await recorder.start(display: display, rect: area, microphone: microphone, systemAudio: systemAudio, to: url)
+                try await Task.sleep(for: .seconds(seconds))
+                let file = try await recorder.stop()
+                NSLog("Island debug recording: %@", file.path)
+            } catch {
+                NSLog("Island debug recording failed: %@", String(describing: error))
+            }
         }
     }
 
@@ -229,6 +343,20 @@ final class CaptureFeature: ObservableObject, IslandFeature {
         _ = item("Area") { [weak self] in self?.startArea() }
         _ = item("Window") { [weak self] in self?.startWindow() }
         _ = item("Fullscreen") { [weak self] in self?.captureFullscreen() }
+        menu.addItem(.separator())
+        if recording.isActive {
+            _ = item("Stop Recording") { [weak self] in self?.recording.stop() }
+        } else {
+            _ = item("Record Screen") { [weak self] in self?.toggleRecording() }
+            _ = item("Record Area") { [weak self] in self?.startRecordingArea() }
+        }
+        for (title, key) in [("Microphone", PrefKey.captureRecordMicrophone), ("System Audio", .captureRecordSystemAudio),
+                             ("Camera", .captureRecordCamera)] {
+            let toggle = item(title) { Prefs.set(!Prefs.bool(key), key) }
+            toggle.state = Prefs.bool(key) ? .on : .off
+            toggle.indentationLevel = 1
+        }
+        menu.addItem(.separator())
         let timer = NSMenuItem(title: "Timer", action: nil, keyEquivalent: "")
         let seconds = NSMenu()
         for length in [3, 5, 10] {
@@ -336,8 +464,17 @@ final class CaptureFeature: ObservableObject, IslandFeature {
         var copied: Bool
         var savedURL: URL?
         let thumbnail: NSImage?
+        /// A screen recording's length and size (2026-10-26); nil for a screenshot.
+        var duration: TimeInterval? = nil
+        var bytes: Int64 = 0
 
-        var detail: String { CaptureText.detail(size: pointSize, copied: copied, saved: savedURL != nil) }
+        var isRecording: Bool { duration != nil }
+
+        var detail: String {
+            guard let duration else { return CaptureText.detail(size: pointSize, copied: copied, saved: savedURL != nil) }
+            let base = RecordingText.detail(duration: duration, bytes: bytes, copied: false)
+            return savedURL != nil ? "\(base) · Saved" : (copied ? "\(base) · Copied" : base)
+        }
     }
 
     @Published private(set) var card: Card?
@@ -379,8 +516,15 @@ final class CaptureFeature: ObservableObject, IslandFeature {
     }
 
     func copy() {
-        guard var card, let url = tray.fileURL(for: card.item), let png = try? Data(contentsOf: url) else { return }
-        Self.copyToPasteboard(png)
+        guard var card, let url = tray.fileURL(for: card.item) else { return }
+        if card.isRecording {
+            // The file itself, so Slack and Finder take it as an upload or a copy.
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.writeObjects([url as NSURL])
+        } else {
+            guard let png = try? Data(contentsOf: url) else { return }
+            Self.copyToPasteboard(png)
+        }
         card.copied = true
         self.card = card
     }
@@ -393,7 +537,8 @@ final class CaptureFeature: ObservableObject, IslandFeature {
             return
         }
         let folder = saveFolder
-        let url = CaptureNaming.unique(CaptureNaming.savedName(at: card.item.addedAt), in: folder) {
+        let name = card.isRecording ? card.item.name : CaptureNaming.savedName(at: card.item.addedAt)
+        let url = CaptureNaming.unique(name, in: folder) {
             FileManager.default.fileExists(atPath: $0.path)
         }
         do {
@@ -416,6 +561,15 @@ final class CaptureFeature: ObservableObject, IslandFeature {
 
     func edit() {
         guard let card else { return }
+        if card.isRecording {
+            // A recording opens in QuickTime Player; there is no editor for it in this round.
+            if let url = tray.fileURL(for: card.item) {
+                NSWorkspace.shared.open([url], withApplicationAt: URL(fileURLWithPath: "/System/Applications/QuickTime Player.app"),
+                                        configuration: NSWorkspace.OpenConfiguration())
+            }
+            dismissCard()
+            return
+        }
         onEdit?(card.item)
         dismissCard()
     }
@@ -498,11 +652,12 @@ final class CaptureFeature: ObservableObject, IslandFeature {
         if let tiff = NSBitmapImageRep(data: png)?.tiffRepresentation { pasteboard.setData(tiff, forType: .tiff) }
     }
 
-    func peek(id: String, title: String, subtitle: String? = nil, symbol: String, seconds: TimeInterval) {
+    func peek(id: String, title: String, subtitle: String? = nil, symbol: String, seconds: TimeInterval,
+              priority: Int? = nil) {
         let now = Date()
         hub.send(.upsert(LiveActivity(id: id, kind: .screenshot, presentation: .peek, startedAt: now,
                                       expiresAt: now.addingTimeInterval(seconds), title: title, subtitle: subtitle,
-                                      symbol: symbol, tintHex: Self.tintHex)))
+                                      symbol: symbol, tintHex: Self.tintHex, priority: priority)))
     }
 }
 

@@ -9,10 +9,12 @@ public enum BreakKind: String, Sendable {
     case short, long
 }
 
-/// Why the focus count is stopped. Meetings and full screen come from the app each tick; a manual pause is kept
+/// Why the focus count is stopped. Meetings, full screen and screen recordings come from the app each tick; a manual pause is kept
 /// by the scheduler itself (`pause(until:now:)`), and so is idle (no input for `BreakSettings.idlePause`).
 public enum BreakPauseReason: Equatable, Sendable {
     case none, meeting, fullScreen, idle
+    /// Island is recording the screen (2026-10-26).
+    case recording
     case manual(until: Date)
 }
 
@@ -261,6 +263,7 @@ public struct BreakScheduler: Equatable, Sendable {
         let gap = now.timeIntervalSince(lastTickAt)
         lastTickAt = now
         let smartPaused = input.pausedReason == .meeting || input.pausedReason == .fullScreen
+            || input.pausedReason == .recording
         if smartPaused { smartPausedAt = now }
         // A break on screen ends on time whatever else happened; one that ran out during sleep ends as taken.
         // A scheduled break yields to a call; one the user started by hand stays.

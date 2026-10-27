@@ -119,6 +119,22 @@ final class TrayFeature: ObservableObject, IslandFeature {
         }
     }
 
+    /// A finished screen recording, moved into the tray as Island's own copy (2026-10-26).
+    func addRecording(_ file: URL, name: String) -> TrayItem? {
+        let id = UUID()
+        do {
+            let folder = store.root.appendingPathComponent(id.uuidString, isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try FileManager.default.moveItem(at: file, to: folder.appendingPathComponent(name))
+            let item = TrayItem(id: id, kind: .file, name: name, storedPath: "\(id.uuidString)/\(name)", addedAt: Date())
+            insert(item, announce: false)
+            return item
+        } catch {
+            reportSaveFailure(name: name, error: error)
+            return nil
+        }
+    }
+
     func fileURL(for item: TrayItem) -> URL? {
         store.fileURL(for: item)
     }

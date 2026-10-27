@@ -112,6 +112,7 @@ final class AppModel: ObservableObject {
         capture.onEdit = { [weak self] item in self?.annotate.open(item) }
         tray.onEdit = { [weak self] item in if FeatureSwitch.capture.isOn { self?.annotate.open(item) } }
         capture.isOnBreak = { [weak self] in self?.breaks.onBreak != nil }
+        breaks.screenRecording = { [weak self] in self?.capture.isRecordingScreen ?? false }
         breaks.frontmostIsFullScreen = { [weak self] in self?.frontmostIsFullScreen ?? false }
         breaks.calendarCallInProgress = { [weak self] in
             guard let self else { return false }
@@ -198,6 +199,12 @@ final class AppModel: ObservableObject {
     }
 
     func send(_ input: IslandInput) {
+        // A click on the recording's countdown cancels it; on the recording's pill, opens its controls (the controls
+        // card's own buttons take their clicks).
+        if input == .click, !machine.isExpanded, primary?.id == RecordingFlow.activityID, primary?.presentation != .card {
+            if capture.recording.isRecording { capture.recording.showControls(true) } else { capture.recording.stop() }
+            return
+        }
         // A click on the capture countdown cancels it.
         if input == .click, !machine.isExpanded, primary?.id == CaptureFeature.timerID {
             capture.cancelTimer()
@@ -372,6 +379,17 @@ final class AppModel: ObservableObject {
 
     func pointerInside(_ inside: Bool) {
         capture.cardHover(inside)
+        // While recording, the pointer over the island shows the recording's controls instead of opening the panel.
+        if capture.recording.isRecording, !machine.isExpanded {
+            hoverWork?.cancel()
+            exitWork?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                MainActor.assumeIsolated { self?.capture.recording.showControls(inside) }
+            }
+            if inside { hoverWork = work } else { exitWork = work }
+            DispatchQueue.main.asyncAfter(deadline: .now() + (inside ? Prefs.double(.hoverDelay) : 0.6), execute: work)
+            return
+        }
         hoverWork?.cancel()
         exitWork?.cancel()
         let delay = inside ? Prefs.double(.hoverDelay) : (machine.isExpanded ? 0.35 : 0)
