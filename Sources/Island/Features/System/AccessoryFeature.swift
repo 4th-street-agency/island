@@ -77,6 +77,11 @@ final class AccessoryFeature: NSObject, IslandFeature, CBCentralManagerDelegate 
         }
     }
 
+    /// Known log noise (checked 2026-10-30): every Bluetooth connect or disconnect on the Mac makes IOBluetooth's own
+    /// coordinator log "No name or address" and "handlePeerDisconnectionCompleted: <private> not found" in
+    /// Island's process (about 50 a day). Island never scans, connects or retrieves peripherals; its only
+    /// CBCentralManager is the short-lived permission prompt above. The lines come from this registration and
+    /// cannot be silenced without dropping it, so they are left as they are.
     private func registerForConnectNotifications() {
         // Registering replays every device already connected; resetting startedAt keeps that replay silent.
         startedAt = Date()
