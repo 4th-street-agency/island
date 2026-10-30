@@ -57,4 +57,11 @@ import Testing
         let items = shots([0, 10], name: "Image.png")
         #expect(TrayStacks.entries(items) == items.map { .single($0) })
     }
+
+    @Test func screenRecordingsNeverStack() {
+        // Older trays saved recordings as images; they still stay out of stacks.
+        let items = shots([0, 10], name: "Screen Recording 2026-10-05 at 14.03.22.mov")
+        #expect(!TrayStacks.isScreenshot(items[0]))
+        #expect(TrayStacks.entries(items) == items.map { .single($0) })
+    }
 }

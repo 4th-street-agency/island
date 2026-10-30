@@ -79,10 +79,12 @@ final class TrayFeature: ObservableObject, IslandFeature {
         }
     }
 
-    /// For screenshots: listed in the tray but left where macOS saved them.
+    /// For screenshots: listed in the tray but left where macOS saved them. A screen recording is kept as a file.
     func addReference(_ url: URL) {
         guard store.item(referencing: url.path) == nil else { return }
-        insert(TrayItem(kind: .image, name: url.lastPathComponent, referencePath: url.path, addedAt: Date()), announce: false)
+        let name = url.lastPathComponent
+        insert(TrayItem(kind: ScreenshotFiles.kind(of: name), name: name, referencePath: url.path, addedAt: Date()),
+               announce: false)
     }
 
     func addLink(_ url: URL) {

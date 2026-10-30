@@ -23,9 +23,9 @@ public enum TrayStacks {
     /// Neighbours this close (seconds) belong to the same stack (Isaac 2026-10-05: 2 minutes).
     public static let gap: TimeInterval = 120
 
-    /// Island's captures (and their edited copies) and macOS screenshots (and theirs).
+    /// Island's captures (and their edited copies) and macOS screenshots (and theirs). Never a recording.
     public static func isScreenshot(_ item: TrayItem) -> Bool {
-        item.kind == .image && (item.name.hasPrefix("Island Capture") || ScreenshotFiles.isScreenshot(filename: item.name))
+        item.isImageFile && (item.name.hasPrefix("Island Capture") || ScreenshotFiles.isScreenshot(filename: item.name))
     }
 
     /// `items` in tray order, newest first. A screenshot joins the run before it when that one is a screenshot added no

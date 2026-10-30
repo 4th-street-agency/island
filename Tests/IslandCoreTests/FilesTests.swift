@@ -19,6 +19,22 @@ import Testing
         #expect(!ScreenshotFiles.isScreenshot(filename: "Screenshot list.txt"))
     }
 
+    @Test func screenshotKindFollowsTheFileType() {
+        #expect(ScreenshotFiles.kind(of: "Screenshot 2026-09-28 at 10.42.13.png") == .image)
+        #expect(ScreenshotFiles.kind(of: "Screenshot 2026-09-28 at 10.42.13.HEIC") == .image)
+        #expect(ScreenshotFiles.kind(of: "Screen Recording 2026-09-28 at 10.42.13.mov") == .file)
+    }
+
+    @Test func moviesAreNeitherEditableNorImages() {
+        let movie = TrayItem(kind: .image, name: "Screen Recording 2026-09-28 at 10.42.13.mov", addedAt: Date())
+        let shot = TrayItem(kind: .image, name: "Screenshot 2026-09-28 at 10.42.13.png", addedAt: Date())
+        let file = TrayItem(kind: .file, name: "notes.png", addedAt: Date())
+        #expect(movie.isMovie)
+        #expect(!movie.isImageFile)
+        #expect(shot.isImageFile)
+        #expect(!file.isImageFile)
+    }
+
     @Test func downloadKindsAndNames() {
         #expect(DownloadClassifier.kind(of: "Figma.dmg.download") == .safari)
         #expect(DownloadClassifier.kind(of: "report.pdf.crdownload") == .chromium)

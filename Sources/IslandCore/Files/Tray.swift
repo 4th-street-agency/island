@@ -27,6 +27,14 @@ public struct TrayItem: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+public extension TrayItem {
+    /// A movie by its name. Older trays saved screen recordings as images, so the kind alone is not enough.
+    var isMovie: Bool { ScreenshotFiles.isMovie(name) }
+
+    /// An image Island can edit, paste as image data or stack: kind image and not a movie.
+    var isImageFile: Bool { kind == .image && !isMovie }
+}
+
 /// The tray's index (index.json) and its copied files (one folder per item).
 public final class TrayStore {
     public static let maxItems = 60
