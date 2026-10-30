@@ -3,13 +3,28 @@ import Foundation
 /// Holds every live activity and decides which one the island shows.
 public struct ActivityArbiter: Sendable {
     public private(set) var activities: [String: LiveActivity] = [:]
+    /// When each notice (`LiveActivity.isNotice`) first became the primary. Its time on screen counts from then.
+    private var firstShown: [String: Date] = [:]
+
+    /// Notices show over every ongoing activity (the meeting countdown, at 80, is the highest) but below the pre-break
+    /// countdown (85), an agent waiting, the HUD and capture (Isaac 2026-10-30). A notice that asks for more keeps it.
+    public static let noticePriority = 82
+    /// A notice that has not been shown this long after it started is dropped unseen.
+    public static let noticeMaxWait: TimeInterval = 60
 
     public init() {}
 
     public mutating func apply(_ update: ActivityUpdate) {
         switch update {
-        case .upsert(let activity): activities[activity.id] = activity
-        case .remove(let id): activities[id] = nil
+        case .upsert(let activity):
+            // The same notice posted again (a new track, a new alert) is a new notice: its clock starts over.
+            if let old = activities[activity.id], old.startedAt != activity.startedAt || old.expiresAt != activity.expiresAt {
+                firstShown[activity.id] = nil
+            }
+            activities[activity.id] = activity
+        case .remove(let id):
+            activities[id] = nil
+            firstShown[id] = nil
         }
     }
 
@@ -17,15 +32,17 @@ public struct ActivityArbiter: Sendable {
     @discardableResult
     public mutating func prune(now: Date) -> Bool {
         let before = activities.count
-        activities = activities.filter { !$0.value.isExpired(at: now) }
+        activities = activities.filter { isLive($0.value, at: now) }
+        firstShown = firstShown.filter { activities[$0.key] != nil }
         return activities.count != before
     }
 
-    /// Highest priority wins; ties go to the most recently started.
-    public func primary(now: Date) -> LiveActivity? {
-        activities.values
-            .filter { !$0.isExpired(at: now) }
-            .max(by: Self.ranksBelow)
+    /// Highest rank wins; ties go to the most recently started. Asking is showing: a notice that wins here for the
+    /// first time starts its time on screen now, so one that waited behind something higher still gets all of it.
+    public mutating func primary(now: Date) -> LiveActivity? {
+        let winner = winner(now: now)
+        if let winner, winner.isNotice, firstShown[winner.id] == nil { firstShown[winner.id] = now }
+        return winner
     }
 
     /// The island's child circle (spec 4.4): the ongoing activity ranked right after the top ongoing one, of a
@@ -33,13 +50,31 @@ public struct ActivityArbiter: Sendable {
     /// child stays what it was rather than swapping to the covered one. At most one; nil when there is no second.
     public func child(now: Date) -> LiveActivity? {
         let ongoing = activities.values
-            .filter { $0.isOngoing && !$0.isExpired(at: now) }
+            .filter { $0.isOngoing && isLive($0, at: now) }
             .sorted { Self.ranksBelow($1, $0) }
         guard let top = ongoing.first else { return nil }
         return ongoing.dropFirst().first { $0.kind != top.kind }
     }
 
+    private func winner(now: Date) -> LiveActivity? {
+        activities.values
+            .filter { isLive($0, at: now) }
+            .max(by: Self.ranksBelow)
+    }
+
+    /// A notice is live for its own length from when it was first shown, and waits unseen up to `noticeMaxWait`.
+    /// Everything else lives until its `expiresAt`.
+    private func isLive(_ activity: LiveActivity, at now: Date) -> Bool {
+        guard activity.isNotice, let expiresAt = activity.expiresAt else { return !activity.isExpired(at: now) }
+        guard let shown = firstShown[activity.id] else { return now < activity.startedAt + Self.noticeMaxWait }
+        return now < shown + max(0, expiresAt.timeIntervalSince(activity.startedAt))
+    }
+
+    private static func rank(_ activity: LiveActivity) -> Int {
+        activity.isNotice ? max(activity.priority, noticePriority) : activity.priority
+    }
+
     private static func ranksBelow(_ a: LiveActivity, _ b: LiveActivity) -> Bool {
-        (a.priority, a.startedAt) < (b.priority, b.startedAt)
+        (rank(a), a.startedAt) < (rank(b), b.startedAt)
     }
 }

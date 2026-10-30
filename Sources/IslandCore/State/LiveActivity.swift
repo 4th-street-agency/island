@@ -112,6 +112,13 @@ public struct LiveActivity: Identifiable, Equatable, Sendable {
         }
     }
 
+    /// A notice that shows for a moment: a peek, or a timed compact such as a headset connecting. Not the HUD, which
+    /// is live feedback, and not the capture card. The arbiter ranks notices above ongoing activities and lets them
+    /// wait their turn behind higher ones (`ActivityArbiter.noticePriority`).
+    public var isNotice: Bool {
+        expiresAt != nil && !isOngoing && presentation != .card && kind != .hud
+    }
+
     public func isExpired(at now: Date) -> Bool {
         guard let expiresAt else { return false }
         return expiresAt <= now
