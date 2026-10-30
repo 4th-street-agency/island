@@ -50,6 +50,10 @@ final class IslandWindowController {
         ) { [weak self] _ in MainActor.assumeIsolated { self?.reposition() } })
         applyPrefs()
         model.onHiddenChange = { [weak self] in self?.tracker?.update() }
+        // On the next turn of the run loop: a hover change can publish to the hub, which refreshes the model again.
+        model.onShapeChange = { [weak self] in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.tracker?.update() } }
+        }
         model.onExpandedChange = { [weak self] expanded, explicit in self?.expandedChanged(expanded, explicit: explicit) }
         model.capture.menuAnchor = { [weak self] in
             guard let self else { return nil }

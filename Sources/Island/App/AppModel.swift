@@ -29,6 +29,9 @@ final class AppModel: ObservableObject {
     var isHidden: Bool { isUserHidden || isHiddenForFullScreen }
     /// Set by the window controller so the hit area updates the moment the island hides or shows.
     var onHiddenChange: (() -> Void)?
+    /// Set by the window controller so the hit area follows the shape (and the child circle) under a pointer that
+    /// has not moved: a peek growing under it, a panel shrinking away from it.
+    var onShapeChange: (() -> Void)?
     /// Debug-only, in-memory simulation of a physical notch (`island://debug?forceNotch=on|off`), so
     /// notch style can be checked on a Mac with no notch. Never persisted; the window controller mixes
     /// this into whatever `ScreenLocator` reports for the real screen.
@@ -275,6 +278,9 @@ final class AppModel: ObservableObject {
 
     /// Recomputes the winning activity and shape; animates only when something visible changes.
     func refresh(now: Date = Date()) {
+        let oldKind = shapeKind
+        let hadChild = child != nil
+        defer { if shapeKind != oldKind || (child != nil) != hadChild { onShapeChange?() } }
         arbiter.prune(now: now)
         // In notch style the break live activity keeps to the side circle (`LiveActivity.preferSideCircle`).
         let notchStyle = metrics.isNotchStyle
