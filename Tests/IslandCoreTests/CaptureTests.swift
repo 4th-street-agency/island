@@ -289,3 +289,77 @@ private let above = CaptureDisplay(id: 3, frame: CGRect(x: 300, y: -900, width: 
         #expect(CaptureShortcut(stored: "garbage") == nil)
     }
 }
+
+/// The stress test's capture fixes.
+@Suite struct CaptureStressTests {
+    let main = CaptureDisplay(id: 1, frame: CGRect(x: 0, y: 0, width: 2560, height: 1440), scale: 2)
+
+    /// Item 2: the tour lists every shortcut as currently bound, in the order they are numbered.
+    @Test func theTourListsTheCurrentShortcuts() {
+        var stored: [CaptureAction: String] = [:]
+        for action in CaptureAction.allCases { stored[action] = CaptureShortcut.defaultFor(action).stored }
+        stored[.retake] = ""
+        stored[.area] = CaptureShortcut(keyCode: 0x15, modifiers: CaptureShortcut.control | CaptureShortcut.shift).stored
+        let rows = CaptureShortcutGuide.rows { stored[$0] ?? "" }
+        #expect(rows.map(\.keys) == ["⌥⇧3", "⌃⇧4", "⌥⇧5", "Off", "⌥⇧7"])
+        #expect(rows.map(\.action) == [.fullscreen, .area, .menu, .retake, .record])
+        #expect(rows.allSatisfy { !$0.text.isEmpty && !$0.text.contains("\u{2014}") && !$0.text.contains("\u{2013}") })
+        #expect(CaptureAction.record.tourText.lowercased().contains("record"))
+    }
+
+    /// Item 2: a shortcut that could not be registered is named once, not on every settings change.
+    @Test func aTakenShortcutIsNamedOnce() {
+        let area = CaptureShortcut.defaultFor(.area)
+        let record = CaptureShortcut.defaultFor(.record)
+        let bindings: [CaptureAction: CaptureShortcut] = [.area: area, .record: record]
+        var notice = CaptureShortcutNotice()
+        let first = notice.announce(failed: [.area], bindings: bindings)
+        #expect(first?.title == "⌥⇧4 is in use")
+        #expect(first?.subtitle == "Pick another in Settings, Capture")
+        #expect(notice.announce(failed: [.area], bindings: bindings) == nil)
+        let both = notice.announce(failed: [.area, .record], bindings: bindings)
+        #expect(both?.title == "⌥⇧7 is in use")
+        // Bound to something else that fails too: named again.
+        let other = CaptureShortcut(keyCode: 0x0F, modifiers: CaptureShortcut.option)
+        #expect(notice.announce(failed: [.area], bindings: [.area: other])?.title == "⌥R is in use")
+        var fresh = CaptureShortcutNotice()
+        #expect(fresh.announce(failed: [.area, .record], bindings: bindings)?.title == "⌥⇧4 and ⌥⇧7 are in use")
+        #expect(fresh.announce(failed: [], bindings: bindings) == nil)
+    }
+
+    /// Item 5: live mode captures only a small square round the pointer, kept on the display.
+    @Test func liveModeCapturesARegionRoundThePointer() {
+        #expect(CaptureGeometry.liveRegion(around: CGPoint(x: 1000, y: 700), on: main, side: 160)
+                == CGRect(x: 920, y: 620, width: 160, height: 160))
+        #expect(CaptureGeometry.liveRegion(around: CGPoint(x: 10, y: 1435), on: main, side: 160)
+                == CGRect(x: 0, y: 1280, width: 160, height: 160))
+        let left = CaptureDisplay(id: 2, frame: CGRect(x: -1920, y: 0, width: 1920, height: 1080), scale: 1)
+        #expect(CaptureGeometry.liveRegion(around: CGPoint(x: -5, y: 5), on: left, side: 160)
+                == CGRect(x: -160, y: 0, width: 160, height: 160))
+    }
+
+    /// Item 5: the magnifier's pixels inside a still of part of the display, or nil when the still does not cover them.
+    @Test func theMagnifierCropsFromAPartialStill() {
+        let source = CGRect(x: 993, y: 693, width: 15, height: 15)
+        let area = CGRect(x: 920, y: 620, width: 160, height: 160)
+        #expect(CaptureGeometry.magnifierCrop(source: source, stillArea: area, scale: 2)
+                == CGRect(x: 146, y: 146, width: 30, height: 30))
+        let whole = CGRect(x: 0, y: 0, width: 2560, height: 1440)
+        #expect(CaptureGeometry.magnifierCrop(source: source, stillArea: whole, scale: 2)
+                == CGRect(x: 1986, y: 1386, width: 30, height: 30))
+        #expect(CaptureGeometry.magnifierCrop(source: CGRect(x: 1075, y: 693, width: 15, height: 15), stillArea: area,
+                                              scale: 2) == nil)
+    }
+
+    /// Item 3: the card's thumbnail is decoded at the card's size, never the capture's.
+    @Test func theThumbnailFitsTheCard() {
+        let card = CGSize(width: 150, height: 96)
+        #expect(CaptureGeometry.thumbnailPixels(for: CGSize(width: 15360, height: 8640), fitting: card, scale: 2)
+                == CGSize(width: 300, height: 169))
+        #expect(CaptureGeometry.thumbnailPixels(for: CGSize(width: 400, height: 1600), fitting: card, scale: 2)
+                == CGSize(width: 48, height: 192))
+        #expect(CaptureGeometry.thumbnailPixels(for: CGSize(width: 100, height: 50), fitting: card, scale: 2)
+                == CGSize(width: 100, height: 50))
+        #expect(CaptureGeometry.thumbnailMaxPixel(fitting: card, scale: 2) == 300)
+    }
+}
