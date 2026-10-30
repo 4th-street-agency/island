@@ -4,6 +4,7 @@ import IslandCore
 
 struct IslandRootView: View {
     @ObservedObject var model: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let size = model.metrics.size(for: model.shapeKind)
@@ -32,7 +33,8 @@ struct IslandRootView: View {
                 ZStack(alignment: .top) {
                     ZStack(alignment: .top) {
                         if let hex = model.glowHex, let glow = Color(hex: hex) {
-                            GlowPulse(shape: shape, color: glow)
+                            // Reduce Motion holds it still.
+                            GlowPulse(shape: shape, color: glow, paused: reduceMotion)
                         }
                         shape
                             .fill(model.usesGlass ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(Color.black))

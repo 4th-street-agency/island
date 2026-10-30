@@ -440,8 +440,9 @@ final class AppModel: ObservableObject {
     }
 
     private func updateChildScale() {
+        // Reduce Motion skips the hover scale; the press still answers.
         let target: CGFloat = childPressed ? CGFloat(IslandMotion.pressScale)
-            : childHovering ? CGFloat(IslandMotion.hoverScale) : 1
+            : childHovering && !ReduceMotion.isOn ? CGFloat(IslandMotion.hoverScale) : 1
         guard target != childScale else { return }
         let spring = childPressed ? IslandMotion.pressRelease
             : target > childScale ? IslandMotion.hoverIn : IslandMotion.hoverOut
@@ -457,8 +458,10 @@ final class AppModel: ObservableObject {
         let target: CGFloat
         if machine.isExpanded || shapeKind == .captureCard { target = 1 }
         else if isPressed { target = CGFloat(IslandMotion.pressScale) }
-        // Beside a child the hover stops short of the circle (IslandMetrics.hoverScale).
-        else if machine.isHovering { target = CGFloat(metrics.hoverScale(for: shapeKind, besideChild: child != nil)) }
+        // Beside a child the hover stops short of the circle (IslandMetrics.hoverScale). Reduce Motion skips it.
+        else if machine.isHovering, !ReduceMotion.isOn {
+            target = CGFloat(metrics.hoverScale(for: shapeKind, besideChild: child != nil))
+        }
         else { target = 1 }
         guard target != interactionScale else { return }
         let spring: SpringSpec
