@@ -216,7 +216,18 @@ final class BreaksFeature: ObservableObject, IslandFeature {
 
     /// The muffle could not run: this break pauses the Now Playing app instead, as before.
     private func pauseInstead() {
-        if let command = mediaPause.breakStarted(isPlaying: mediaIsPlaying(), enabled: true) { sendMedia(command) }
+        if let command = mediaPause.breakStarted(isPlaying: mediaIsPlaying(), enabled: true,
+                                                 device: AudioMuffler.defaultOutputDevice()) {
+            sendMedia(command)
+        }
+    }
+
+    /// What the break paused, at its end: played now, held for the next input, or kept paused (`BreakMediaPause`).
+    private func resumeMedia(onCall: Bool, now: Date) {
+        if let command = mediaPause.breakEnded(onCall: onCall, now: now, secondsSinceInput: InputSensing.secondsSinceInput(),
+                                               device: AudioMuffler.defaultOutputDevice()) {
+            sendMedia(command)
+        }
     }
 
     /// Muffles for `seconds` without a break, going under and coming up as a break would.
@@ -235,7 +246,7 @@ final class BreaksFeature: ObservableObject, IslandFeature {
     private func reset(settings: BreakSettings, keepToday: Bool) {
         let now = Date()
         // Breaks turned off mid-break: what the break paused plays again, and a muffle comes up.
-        if let command = mediaPause.breakEnded(onCall: false) { sendMedia(command) }
+        resumeMedia(onCall: false, now: now)
         muffler.comeUp()
         var fresh = BreakScheduler(settings: settings, now: now)
         if keepToday { restoreSavedState(into: &fresh, now: now) }
@@ -285,6 +296,12 @@ final class BreaksFeature: ObservableObject, IslandFeature {
         let events = next.tick(now: now, input: input)
         if next != scheduler { scheduler = next }
         handle(events, now: now)
+        // A resume held at a break's end plays on the first input on the same output (reads CoreAudio only then).
+        if mediaPause.resumeBy != nil,
+           let command = mediaPause.tick(now: now, secondsSinceInput: InputSensing.secondsSinceInput(),
+                                         device: AudioMuffler.defaultOutputDevice()) {
+            sendMedia(command)
+        }
         if now.timeIntervalSince(lastProgressSave) >= Self.progressSaveInterval { saveProgress(now: now) }
     }
 
@@ -325,7 +342,7 @@ final class BreaksFeature: ObservableObject, IslandFeature {
                 case .comeUp: muffler.comeUp()
                 case .nothing: break
                 }
-                if let command = mediaPause.breakEnded(onCall: onCall) { sendMedia(command) }
+                resumeMedia(onCall: onCall, now: now)
                 guard taken else { break }
                 if Prefs.bool(.breaksSoundEnd) { NSSound(named: "Hero")?.play() }
                 peek("Break done", for: 2.5, now: now)

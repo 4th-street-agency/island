@@ -1313,38 +1313,44 @@ private struct Rig {
 
 /// Isaac 2026-10-02: "pause media when a break starts", and resume it after.
 @Suite struct BreakMediaPauseTests {
+    let t0 = Date(timeIntervalSince1970: 1_000_000)
+    let speakers: UInt32 = 42
+
     @Test func playingMediaPausesAtTheStartAndResumesAtTheEnd() {
         var media = BreakMediaPause()
-        #expect(media.breakStarted(isPlaying: true, enabled: true) == .pause)
+        #expect(media.breakStarted(isPlaying: true, enabled: true, device: speakers) == .pause)
         #expect(media.pausedForBreak)
-        #expect(media.breakEnded(onCall: false) == .play)
+        #expect(media.breakEnded(onCall: false, now: t0, secondsSinceInput: 1, device: speakers) == .play)
         #expect(!media.pausedForBreak)
     }
 
     @Test func nothingPlayingMeansNothingToResume() {
         var media = BreakMediaPause()
-        #expect(media.breakStarted(isPlaying: false, enabled: true) == nil)
-        #expect(media.breakEnded(onCall: false) == nil)
+        #expect(media.breakStarted(isPlaying: false, enabled: true, device: speakers) == nil)
+        #expect(media.breakEnded(onCall: false, now: t0, secondsSinceInput: 1, device: speakers) == nil)
     }
 
     @Test func turnedOffItLeavesMediaAlone() {
         var media = BreakMediaPause()
-        #expect(media.breakStarted(isPlaying: true, enabled: false) == nil)
-        #expect(media.breakEnded(onCall: false) == nil)
+        #expect(media.breakStarted(isPlaying: true, enabled: false, device: speakers) == nil)
+        #expect(media.breakEnded(onCall: false, now: t0, secondsSinceInput: 1, device: speakers) == nil)
     }
 
     @Test func aCallThatEndsTheBreakKeepsMediaPaused() {
         var media = BreakMediaPause()
-        _ = media.breakStarted(isPlaying: true, enabled: true)
-        #expect(media.breakEnded(onCall: true) == nil)
+        _ = media.breakStarted(isPlaying: true, enabled: true, device: speakers)
+        #expect(media.breakEnded(onCall: true, now: t0, secondsSinceInput: 1, device: speakers) == nil)
         #expect(!media.pausedForBreak)
+        // Nor does it come back on the next input.
+        #expect(media.tick(now: t0 + 10, secondsSinceInput: 0, device: speakers) == nil)
     }
 
     @Test func resumesOnlyOnce() {
         var media = BreakMediaPause()
-        _ = media.breakStarted(isPlaying: true, enabled: true)
-        _ = media.breakEnded(onCall: false)
-        #expect(media.breakEnded(onCall: false) == nil)
+        _ = media.breakStarted(isPlaying: true, enabled: true, device: speakers)
+        _ = media.breakEnded(onCall: false, now: t0, secondsSinceInput: 1, device: speakers)
+        #expect(media.breakEnded(onCall: false, now: t0, secondsSinceInput: 1, device: speakers) == nil)
+        #expect(media.tick(now: t0 + 1, secondsSinceInput: 0, device: speakers) == nil)
     }
 }
 

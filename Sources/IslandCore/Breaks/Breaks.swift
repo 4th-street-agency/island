@@ -612,22 +612,58 @@ public enum CallDetection {
 }
 
 /// Media during a break: what was playing when it started is paused, and played again when it ends, unless a call
-/// ended it. Only what Island paused is resumed.
+/// ended it. Only what Island paused is resumed, and only to someone who is there on the same output (stress test
+/// 2026-10-30): at the break's end it plays when the default output is the one it was paused on and there was
+/// input in the last 5 s; otherwise it plays on the first input within 5 minutes on that output, or not at all.
 public struct BreakMediaPause: Equatable, Sendable {
+    /// Input this recent at a break's end means someone is there to hear it.
+    public static let presentInput: TimeInterval = 5
+    /// How long a held resume waits for input.
+    public static let resumeWindow: TimeInterval = 300
+
     public private(set) var pausedForBreak = false
+    /// The default output device (`kAudioHardwarePropertyDefaultOutputDevice`) when the music was paused.
+    public private(set) var device: UInt32?
+    /// A resume held until the next input on the same output, until this time.
+    public private(set) var resumeBy: Date?
+    private var endedAt: Date?
 
     public init() {}
 
-    public mutating func breakStarted(isPlaying: Bool, enabled: Bool) -> MediaCommand? {
+    /// A new break drops a resume still held from the last one.
+    public mutating func breakStarted(isPlaying: Bool, enabled: Bool, device: UInt32?) -> MediaCommand? {
+        dropResume()
         guard enabled, isPlaying else { return nil }
         pausedForBreak = true
+        self.device = device
         return .pause
     }
 
-    public mutating func breakEnded(onCall: Bool) -> MediaCommand? {
+    public mutating func breakEnded(onCall: Bool, now: Date, secondsSinceInput: TimeInterval, device: UInt32?) -> MediaCommand? {
         guard pausedForBreak else { return nil }
         pausedForBreak = false
-        return onCall ? nil : .play
+        if onCall { return nil }
+        if device == self.device && secondsSinceInput < Self.presentInput { return .play }
+        resumeBy = now.addingTimeInterval(Self.resumeWindow)
+        endedAt = now
+        return nil
+    }
+
+    /// Once a second while a resume is held: play on the first input since the break ended, on the same output.
+    public mutating func tick(now: Date, secondsSinceInput: TimeInterval, device: UInt32?) -> MediaCommand? {
+        guard let resumeBy, let endedAt else { return nil }
+        guard now < resumeBy else {
+            dropResume()
+            return nil
+        }
+        guard now.addingTimeInterval(-secondsSinceInput) > endedAt, device == self.device else { return nil }
+        dropResume()
+        return .play
+    }
+
+    private mutating func dropResume() {
+        resumeBy = nil
+        endedAt = nil
     }
 }
 

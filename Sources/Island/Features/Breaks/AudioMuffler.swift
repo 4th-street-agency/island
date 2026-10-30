@@ -210,7 +210,7 @@ final class AudioMuffler {
         mSelector: kAudioHardwarePropertyDefaultOutputDevice, mScope: kAudioObjectPropertyScopeGlobal,
         mElement: kAudioObjectPropertyElementMain)
 
-    private static func defaultOutputDevice() -> AudioObjectID? {
+    static func defaultOutputDevice() -> AudioObjectID? {
         read(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultOutputDevice, as: AudioObjectID.self)
     }
 

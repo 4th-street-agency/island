@@ -82,3 +82,63 @@ import Testing
         #expect(!on(&hold, now: t0 + 180, processes: [], camera: false, excluding: island))
     }
 }
+
+/// Music a break paused comes back only to someone who is there, on the same output (stress test 2026-10-30).
+@Suite struct BreakMusicResumeTests {
+    let t0 = Date(timeIntervalSince1970: 1_000_000)
+    let airPods: UInt32 = 7
+    let speakers: UInt32 = 42
+
+    func paused() -> BreakMediaPause {
+        var media = BreakMediaPause()
+        _ = media.breakStarted(isPlaying: true, enabled: true, device: airPods)
+        return media
+    }
+
+    @Test func theOutputIsRememberedWhenPausing() {
+        #expect(paused().device == airPods)
+    }
+
+    @Test func noInputForFiveSecondsHoldsTheResumeUntilInputComes() {
+        var media = paused()
+        #expect(media.breakEnded(onCall: false, now: t0, secondsSinceInput: 5, device: airPods) == nil)
+        #expect(media.resumeBy == t0 + 300)
+        // Still away.
+        #expect(media.tick(now: t0 + 60, secondsSinceInput: 65, device: airPods) == nil)
+        // Back: the first input after the break ended plays it.
+        #expect(media.tick(now: t0 + 61, secondsSinceInput: 0.5, device: airPods) == .play)
+        #expect(media.resumeBy == nil)
+        #expect(media.tick(now: t0 + 62, secondsSinceInput: 0, device: airPods) == nil)
+    }
+
+    @Test func aDifferentOutputHoldsTheResume() {
+        var media = paused()
+        // The AirPods went back in their case: the Mac's speakers are the output now.
+        #expect(media.breakEnded(onCall: false, now: t0, secondsSinceInput: 1, device: speakers) == nil)
+        #expect(media.tick(now: t0 + 2, secondsSinceInput: 0, device: speakers) == nil)
+        // They come back within the 5 minutes, and the next input plays.
+        #expect(media.tick(now: t0 + 100, secondsSinceInput: 0, device: airPods) == .play)
+    }
+
+    @Test func theHeldResumeIsDroppedAfterFiveMinutes() {
+        var media = paused()
+        _ = media.breakEnded(onCall: false, now: t0, secondsSinceInput: 30, device: airPods)
+        #expect(media.tick(now: t0 + 300, secondsSinceInput: 0, device: airPods) == nil)
+        #expect(media.resumeBy == nil)
+        #expect(media.tick(now: t0 + 301, secondsSinceInput: 0, device: airPods) == nil)
+    }
+
+    @Test func inputFromBeforeTheBreakEndedDoesNotCount() {
+        var media = paused()
+        _ = media.breakEnded(onCall: false, now: t0, secondsSinceInput: 10, device: airPods)
+        #expect(media.tick(now: t0 + 1, secondsSinceInput: 11, device: airPods) == nil)
+    }
+
+    @Test func aNewBreakDropsAHeldResume() {
+        var media = paused()
+        _ = media.breakEnded(onCall: false, now: t0, secondsSinceInput: 30, device: airPods)
+        #expect(media.breakStarted(isPlaying: false, enabled: true, device: airPods) == nil)
+        #expect(media.resumeBy == nil)
+        #expect(media.tick(now: t0 + 2, secondsSinceInput: 0, device: airPods) == nil)
+    }
+}
