@@ -47,12 +47,16 @@ public struct ActivityArbiter: Sendable {
 
     /// The island's child circle (spec 4.4): the ongoing activity ranked right after the top ongoing one, of a
     /// different kind. The top ongoing activity is the primary unless something transient covers it, and then the
-    /// child stays what it was rather than swapping to the covered one. At most one; nil when there is no second.
+    /// child stays what it was rather than swapping to the covered one. A primary that is neither ongoing nor timed (an
+    /// agent waiting, a recording, the pre-break countdown) holds the island until something changes, so it covers no
+    /// ongoing activity: the child is then the top ongoing one, or the meeting would never be drawn (stress test
+    /// 2026-10-30). At most one; nil when there is no second.
     public func child(now: Date) -> LiveActivity? {
         let ongoing = activities.values
             .filter { $0.isOngoing && isLive($0, at: now) }
             .sorted { Self.ranksBelow($1, $0) }
         guard let top = ongoing.first else { return nil }
+        if let primary = winner(now: now), !primary.isOngoing, primary.expiresAt == nil { return top }
         return ongoing.dropFirst().first { $0.kind != top.kind }
     }
 

@@ -133,4 +133,33 @@ import Testing
         #expect(arbiter.prune(now: t0 + 2) == true)
         #expect(arbiter.activities.keys.sorted() == ["agent"])
     }
+
+    // MARK: 2. The child under a long non-ongoing primary
+
+    @Test func aMeetingIsTheChildBesideAWaitingAgent() {
+        var arbiter = ActivityArbiter()
+        arbiter.apply(.upsert(activity("agent", .agentWaiting)))
+        arbiter.apply(.upsert(activity("meeting", .meeting, .compactWide)))
+        arbiter.apply(.upsert(activity("media", .nowPlaying)))
+        #expect(arbiter.primary(now: t0)?.id == "agent")
+        #expect(arbiter.child(now: t0)?.id == "meeting")
+    }
+
+    @Test func aMeetingIsTheChildBesideARecording() {
+        var arbiter = ActivityArbiter()
+        arbiter.apply(.upsert(activity("capture.recording", .screenshot, priority: 97)))
+        arbiter.apply(.upsert(activity("meeting", .meeting, .compactWide)))
+        arbiter.apply(.upsert(activity("media", .nowPlaying)))
+        #expect(arbiter.primary(now: t0)?.id == "capture.recording")
+        #expect(arbiter.child(now: t0)?.id == "meeting")
+    }
+
+    @Test func aTimedPrimaryStillKeepsTheChildItHad() {
+        var arbiter = ActivityArbiter()
+        arbiter.apply(.upsert(activity("meeting", .meeting, .compactWide)))
+        arbiter.apply(.upsert(activity("media", .nowPlaying)))
+        arbiter.apply(.upsert(activity("hud", .hud, .compactWide, expires: 1.5)))
+        #expect(arbiter.primary(now: t0)?.id == "hud")
+        #expect(arbiter.child(now: t0)?.id == "media")
+    }
 }
