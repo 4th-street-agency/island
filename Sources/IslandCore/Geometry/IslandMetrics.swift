@@ -157,18 +157,26 @@ public struct IslandMetrics: Equatable, Sendable {
 
     /// The child circle beside a collapsed shape, in canvas coordinates: capsule height across, top aligned with the
     /// island (flush with the top edge in notch style), `childGap` right of the island. The island itself stays
-    /// centered; the child hangs off to the right. Nil for the shapes that never have a child.
+    /// centered; the child hangs off to the right. In notch style idle has one too, beside the bare notch, for an
+    /// activity that prefers the side circle (`LiveActivity.preferSideCircle`). Nil for the shapes that never have a
+    /// child.
     public func childFrameInCanvas(for kind: IslandShapeKind) -> CGRect? {
         switch kind {
         case .compact, .compactWide, .peek:
-            // 85% of the capsule height, centred on the island's capsule band, so it never touches the screen's top.
-            let island = frameInCanvas(for: kind)
-            let diameter = childDiameter
-            return CGRect(x: island.maxX + Self.childGap, y: island.minY + (capsuleHeight - diameter) / 2,
-                          width: diameter, height: diameter)
-        case .idle, .expanded, .dropZone, .captureCard:
+            return childFrame(beside: kind)
+        case .idle:
+            return isNotchStyle ? childFrame(beside: kind) : nil
+        case .expanded, .dropZone, .captureCard:
             return nil
         }
+    }
+
+    /// 85% of the capsule height, centred on the island's capsule band, so it never touches the screen's top.
+    private func childFrame(beside kind: IslandShapeKind) -> CGRect {
+        let island = frameInCanvas(for: kind)
+        let diameter = childDiameter
+        return CGRect(x: island.maxX + Self.childGap, y: island.minY + (capsuleHeight - diameter) / 2,
+                      width: diameter, height: diameter)
     }
 
     /// The split value where the circle's left edge leaves the island's right edge, the moment it reads as separate:

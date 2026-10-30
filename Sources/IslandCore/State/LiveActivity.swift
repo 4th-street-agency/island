@@ -83,11 +83,15 @@ public struct LiveActivity: Identifiable, Equatable, Sendable {
     public var videoName: String?
     /// Whether it may show as the island's child circle beside another activity. A peek never does.
     public var isOngoing: Bool
+    /// In notch style it never takes the island's pill: it shows as the child circle beside whatever the island shows,
+    /// or beside the bare notch when nothing else is live (the break live activity, Isaac 2026-10-30).
+    public var preferSideCircle: Bool
 
     public init(id: String, kind: ActivityKind, presentation: Presentation, startedAt: Date,
                 expiresAt: Date? = nil, title: String? = nil, subtitle: String? = nil,
                 symbol: String? = nil, tintHex: String? = nil, progress: Double? = nil,
-                priority: Int? = nil, videoName: String? = nil, ongoing: Bool? = nil) {
+                priority: Int? = nil, videoName: String? = nil, ongoing: Bool? = nil,
+                preferSideCircle: Bool = false) {
         self.id = id
         self.kind = kind
         self.presentation = presentation
@@ -101,6 +105,7 @@ public struct LiveActivity: Identifiable, Equatable, Sendable {
         self.progress = progress
         self.videoName = videoName
         self.isOngoing = presentation != .peek && presentation != .card && (ongoing ?? kind.isOngoingByDefault)
+        self.preferSideCircle = preferSideCircle
     }
 
     public var shapeKind: IslandShapeKind {

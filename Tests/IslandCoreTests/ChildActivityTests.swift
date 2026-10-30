@@ -206,11 +206,14 @@ import Testing
         }
     }
 
-    @Test func noChildFrameForTheTallShapesOrIdle() {
-        for kind in [IslandShapeKind.expanded, .dropZone, .idle] {
+    /// Idle has a child place only in notch style, beside the bare notch (2026-10-30, the break as a side circle).
+    @Test func noChildFrameForTheTallShapesOrFloatingIdle() {
+        for kind in [IslandShapeKind.expanded, .dropZone, .captureCard] {
             #expect(floating.childFrameInCanvas(for: kind) == nil)
             #expect(notched.childFrameInCanvas(for: kind) == nil)
         }
+        #expect(floating.childFrameInCanvas(for: .idle) == nil)
+        #expect(notched.childFrameInCanvas(for: .idle) != nil)
     }
 
     @Test func canvasHoldsIslandGapChildAndShadowInEveryStyle() throws {

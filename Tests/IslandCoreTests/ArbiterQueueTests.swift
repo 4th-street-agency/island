@@ -10,9 +10,10 @@ import Testing
 
     func activity(_ id: String, _ kind: ActivityKind, _ presentation: LiveActivity.Presentation = .compact,
                   at offset: TimeInterval = 0, priority: Int? = nil, ongoing: Bool? = nil,
-                  expires: TimeInterval? = nil) -> LiveActivity {
+                  expires: TimeInterval? = nil, sideCircle: Bool = false) -> LiveActivity {
         LiveActivity(id: id, kind: kind, presentation: presentation, startedAt: t0 + offset,
-                     expiresAt: expires.map { t0 + $0 }, priority: priority, ongoing: ongoing)
+                     expiresAt: expires.map { t0 + $0 }, priority: priority, ongoing: ongoing,
+                     preferSideCircle: sideCircle)
     }
 
     /// "Time's up": a 5 s peek at priority 70, started at `offset`.
@@ -20,7 +21,7 @@ import Testing
         activity("timer.done", .timer, .peek, at: offset, priority: 70, expires: offset + 5)
     }
 
-    var breakNext: LiveActivity { activity("break.next", .screenBreak, priority: 35, ongoing: true) }
+    var breakNext: LiveActivity { activity("break.next", .screenBreak, priority: 35, ongoing: true, sideCircle: true) }
 
     // MARK: 1. Notices over ongoing items
 
@@ -161,5 +162,49 @@ import Testing
         arbiter.apply(.upsert(activity("hud", .hud, .compactWide, expires: 1.5)))
         #expect(arbiter.primary(now: t0)?.id == "hud")
         #expect(arbiter.child(now: t0)?.id == "media")
+    }
+
+    // MARK: 3. The break live activity as a side circle in notch style
+
+    @Test func aSideCircleActivityNeverTakesThePillInNotchStyle() {
+        var arbiter = ActivityArbiter()
+        arbiter.apply(.upsert(breakNext))
+        #expect(arbiter.primary(now: t0, notchStyle: true) == nil)
+        #expect(arbiter.child(now: t0, notchStyle: true)?.id == "break.next")
+        // Floating, it is the island as before.
+        #expect(arbiter.primary(now: t0, notchStyle: false)?.id == "break.next")
+        #expect(arbiter.child(now: t0, notchStyle: false) == nil)
+    }
+
+    @Test func besideAnotherActivityTheSideCircleIsTheChild() {
+        var arbiter = ActivityArbiter()
+        arbiter.apply(.upsert(activity("keepAwake", .keepAwake)))
+        arbiter.apply(.upsert(breakNext))
+        #expect(arbiter.primary(now: t0, notchStyle: true)?.id == "keepAwake")
+        #expect(arbiter.child(now: t0, notchStyle: true)?.id == "break.next")
+        arbiter.apply(.upsert(activity("media", .nowPlaying)))
+        #expect(arbiter.primary(now: t0, notchStyle: true)?.id == "media")
+        #expect(arbiter.child(now: t0, notchStyle: true)?.id == "break.next")
+    }
+
+    @Test func aPeekOverTheSideCircleKeepsIt() {
+        var arbiter = ActivityArbiter()
+        arbiter.apply(.upsert(breakNext))
+        arbiter.apply(.upsert(timesUp()))
+        #expect(arbiter.primary(now: t0, notchStyle: true)?.id == "timer.done")
+        #expect(arbiter.child(now: t0, notchStyle: true)?.id == "break.next")
+        #expect(arbiter.primary(now: t0 + 5, notchStyle: true) == nil)
+        #expect(arbiter.child(now: t0 + 5, notchStyle: true)?.id == "break.next")
+    }
+
+    @Test func theNotchIdleShapeHasAChildPlace() throws {
+        let notched = IslandMetrics(menuBarHeight: 38, notch: CGSize(width: 185, height: 32))
+        let idle = notched.frameInCanvas(for: .idle)
+        let child = try #require(notched.childFrameInCanvas(for: .idle))
+        #expect(child.minX == idle.maxX + IslandMetrics.childGap)
+        #expect(abs(child.midY - idle.midY) < 0.001)
+        #expect(child.width == notched.childDiameter)
+        // Floating, idle never has a child: anything ongoing would be the island itself.
+        #expect(IslandMetrics(menuBarHeight: 30).childFrameInCanvas(for: .idle) == nil)
     }
 }

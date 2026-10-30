@@ -39,8 +39,10 @@ public struct ActivityArbiter: Sendable {
 
     /// Highest rank wins; ties go to the most recently started. Asking is showing: a notice that wins here for the
     /// first time starts its time on screen now, so one that waited behind something higher still gets all of it.
-    public mutating func primary(now: Date) -> LiveActivity? {
-        let winner = winner(now: now)
+    /// In notch style an activity that prefers the side circle never wins: with nothing else live the island stays
+    /// the bare notch and that activity is the child beside it.
+    public mutating func primary(now: Date, notchStyle: Bool = false) -> LiveActivity? {
+        let winner = winner(now: now, notchStyle: notchStyle)
         if let winner, winner.isNotice, firstShown[winner.id] == nil { firstShown[winner.id] = now }
         return winner
     }
@@ -50,20 +52,28 @@ public struct ActivityArbiter: Sendable {
     /// child stays what it was rather than swapping to the covered one. A primary that is neither ongoing nor timed (an
     /// agent waiting, a recording, the pre-break countdown) holds the island until something changes, so it covers no
     /// ongoing activity: the child is then the top ongoing one, or the meeting would never be drawn (stress test
-    /// 2026-10-30). At most one; nil when there is no second.
-    public func child(now: Date) -> LiveActivity? {
+    /// 2026-10-30). In notch style the top ongoing one is the first that may take the pill (`preferSideCircle`), and
+    /// with none the side circle activity is the child on its own. At most one; nil when there is no second.
+    public func child(now: Date, notchStyle: Bool = false) -> LiveActivity? {
         let ongoing = activities.values
             .filter { $0.isOngoing && isLive($0, at: now) }
             .sorted { Self.ranksBelow($1, $0) }
-        guard let top = ongoing.first else { return nil }
-        if let primary = winner(now: now), !primary.isOngoing, primary.expiresAt == nil { return top }
-        return ongoing.dropFirst().first { $0.kind != top.kind }
+        guard let first = ongoing.first else { return nil }
+        if let primary = winner(now: now, notchStyle: notchStyle), !primary.isOngoing, primary.expiresAt == nil {
+            return first
+        }
+        guard let top = ongoing.first(where: { !Self.staysBeside($0, notchStyle: notchStyle) }) else { return first }
+        return ongoing.first { $0.id != top.id && $0.kind != top.kind }
     }
 
-    private func winner(now: Date) -> LiveActivity? {
+    private func winner(now: Date, notchStyle: Bool) -> LiveActivity? {
         activities.values
-            .filter { isLive($0, at: now) }
+            .filter { isLive($0, at: now) && !Self.staysBeside($0, notchStyle: notchStyle) }
             .max(by: Self.ranksBelow)
+    }
+
+    private static func staysBeside(_ activity: LiveActivity, notchStyle: Bool) -> Bool {
+        notchStyle && activity.preferSideCircle
     }
 
     /// A notice is live for its own length from when it was first shown, and waits unseen up to `noticeMaxWait`.

@@ -190,7 +190,11 @@ final class AppModel: ObservableObject {
         // The screen's metrics never know the peek on show; keep its measured width.
         var next = newMetrics
         next.peekContentWidth = metrics.peekContentWidth
-        if next != metrics { metrics = next }
+        guard next != metrics else { return }
+        let styleChanged = next.isNotchStyle != metrics.isNotchStyle
+        metrics = next
+        // Moving between a notched and a floating display changes what may hold the pill.
+        if styleChanged { refresh() }
     }
 
     func apply(_ update: ActivityUpdate) {
@@ -260,7 +264,9 @@ final class AppModel: ObservableObject {
     /// Recomputes the winning activity and shape; animates only when something visible changes.
     func refresh(now: Date = Date()) {
         arbiter.prune(now: now)
-        let newPrimary = arbiter.primary(now: now)
+        // In notch style the break live activity keeps to the side circle (`LiveActivity.preferSideCircle`).
+        let notchStyle = metrics.isNotchStyle
+        let newPrimary = arbiter.primary(now: now, notchStyle: notchStyle)
         let newKind = machine.shapeKind(primary: newPrimary)
         let newKey = Self.contentKey(kind: newKind, primary: newPrimary)
         // The floating peek pill fits its text: measured here so the width springs with the shape change.
@@ -281,7 +287,7 @@ final class AppModel: ObservableObject {
         }
         // The child splits out of the island or merges back into it on its own spring; with the same id it only
         // updates (its ring, its artwork) in place.
-        let newChild = machine.child(arbiter.child(now: now))
+        let newChild = machine.child(arbiter.child(now: now, notchStyle: notchStyle))
         if newChild?.id != child?.id {
             let old = child
             child = newChild
