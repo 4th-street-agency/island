@@ -652,7 +652,9 @@ final class AudioProcessWatcher: @unchecked Sendable {
                 AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, queue, listListener)
             }
             listListener = nil
-            for (process, listener) in listeners { removeListener(listener, from: process) }
+            // A process that has gone has taken its listeners with it; removing them again only logs an error.
+            let alive = Set(Self.processObjects())
+            for (process, listener) in listeners where alive.contains(process) { removeListener(listener, from: process) }
             listeners = [:]
             pids = [:]
             bundleIDs = [:]
@@ -663,8 +665,9 @@ final class AudioProcessWatcher: @unchecked Sendable {
     private func refresh() {
         guard listListener != nil else { return }
         let processes = Set(Self.processObjects())
+        // A process no longer in the list has no object to remove listeners from (CoreAudio logs "no object with
+        // given ID" for each try): only forget it.
         for gone in Set(listeners.keys).subtracting(processes) {
-            if let listener = listeners[gone] { removeListener(listener, from: gone) }
             listeners[gone] = nil
             pids[gone] = nil
             bundleIDs[gone] = nil
