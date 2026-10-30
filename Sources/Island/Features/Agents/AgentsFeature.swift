@@ -29,6 +29,7 @@ final class AgentsFeature: ObservableObject, IslandFeature {
     private var previous: [String: AgentSession.State] = [:]
     /// True from start until the first publish: states restored from the replayed inbox never peek.
     private var restoring = false
+    private var branchCache: [String: (branch: String?, at: Date)] = [:]
 
     init(hub: ActivityHub) {
         self.hub = hub
@@ -237,7 +238,11 @@ final class AgentsFeature: ObservableObject, IslandFeature {
     }
 
     private func publish(now: Date) {
-        let sorted = store.sorted
+        let sorted = AgentTitle.distinguished(store.sorted.map { session in
+            var session = session
+            if let cwd = session.cwd { session.branch = branch(forDirectory: cwd, now: now) }
+            return session
+        })
         if sorted != sessions { sessions = sorted }
         onWorkingChange?(store.anyWorking)
 
@@ -272,6 +277,14 @@ final class AgentsFeature: ObservableObject, IslandFeature {
         }
         previous = Dictionary(uniqueKeysWithValues: sorted.map { ($0.id, $0.state) })
         restoring = false
+    }
+
+    /// A directory's branch, re-read at most every 10 seconds.
+    private func branch(forDirectory cwd: String, now: Date) -> String? {
+        if let cached = branchCache[cwd], now.timeIntervalSince(cached.at) < 10 { return cached.branch }
+        let branch = BranchReader.branch(inDirectory: cwd)
+        branchCache[cwd] = (branch, now)
+        return branch
     }
 
     private func sourceLabel(_ source: AgentSession.Source) -> String {

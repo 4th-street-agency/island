@@ -44,10 +44,14 @@ public struct AgentSession: Identifiable, Equatable, Sendable {
     /// Extra detail for a state that does not otherwise carry one, for example Cursor's "Stopped with
     /// an error" on a finished session.
     public var message: String?
+    /// The working directory, when the source reported one.
+    public var cwd: String?
+    /// The repository branch of `cwd`, filled in by the app; only used to tell same-titled sessions apart.
+    public var branch: String?
 
     public init(id: String, source: Source, title: String, state: State, updatedAt: Date,
                 ownerBundleID: String? = nil, ownerPID: Int32? = nil, entrypoint: String? = nil, fromFile: Bool = false,
-                pendingSince: Date? = nil, message: String? = nil) {
+                pendingSince: Date? = nil, message: String? = nil, cwd: String? = nil, branch: String? = nil) {
         self.id = id
         self.source = source
         self.title = title
@@ -59,6 +63,8 @@ public struct AgentSession: Identifiable, Equatable, Sendable {
         self.fromFile = fromFile
         self.pendingSince = pendingSince
         self.message = message
+        self.cwd = cwd
+        self.branch = branch
     }
 }
 
@@ -99,8 +105,44 @@ public enum AgentTitle {
     public static func project(fromCWD cwd: String, fallback: String = "Claude Code") -> String {
         guard !cwd.isEmpty, !cwd.contains("/scratch-workspaces/") else { return fallback }
         if cwd.range(of: #"^/Users/[^/]+/?$"#, options: .regularExpression) != nil { return "Home" }
+        if let worktree = worktree(in: cwd) { return "\(worktree.repo), \(worktree.name)" }
         let name = URL(fileURLWithPath: cwd).lastPathComponent
         return name.isEmpty ? fallback : name
+    }
+
+    /// `<repo>/.claude/worktrees/<name>` (or anything deeper inside it) names a worktree of `<repo>`.
+    private static func worktree(in cwd: String) -> (repo: String, name: String)? {
+        let parts = cwd.split(separator: "/").map(String.init)
+        guard let marker = parts.indices.first(where: {
+            $0 >= 1 && $0 + 2 < parts.count && parts[$0] == ".claude" && parts[$0 + 1] == "worktrees"
+        }) else { return nil }
+        return (parts[marker - 1], parts[marker + 2])
+    }
+
+    /// The branch named by the text of a repository HEAD file; nil for a detached HEAD.
+    public static func branch(fromHead text: String) -> String? {
+        let line = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let prefix = "ref: refs/heads/"
+        guard line.hasPrefix(prefix), line.count > prefix.count else { return nil }
+        return String(line.dropFirst(prefix.count))
+    }
+
+    /// Sessions that would show the same title get a short tag: the branch when known, else the last four
+    /// characters of the session id. If the branch does not separate them either, both are added.
+    public static func distinguished(_ sessions: [AgentSession]) -> [AgentSession] {
+        let groups = Dictionary(grouping: sessions, by: \.title)
+        return sessions.map { session in
+            guard let group = groups[session.title], group.count > 1 else { return session }
+            var tagged = session
+            let idTag = String(session.id.suffix(4))
+            if let branch = session.branch, !branch.isEmpty {
+                let sameBranch = group.filter { $0.branch == branch }.count > 1
+                tagged.title = sameBranch ? "\(session.title) (\(branch) \(idTag))" : "\(session.title) (\(branch))"
+            } else {
+                tagged.title = "\(session.title) (\(idTag))"
+            }
+            return tagged
+        }
     }
 }
 
@@ -133,6 +175,7 @@ public struct AgentSessionStore: Sendable {
             id: line.session, source: .claude, title: AgentTitle.project(fromCWD: line.cwd),
             state: state, updatedAt: line.time)
         if let app = line.app { session.ownerBundleID = app }
+        if !line.cwd.isEmpty { session.cwd = line.cwd }
         if line.time >= session.updatedAt {
             session.state = state
             session.updatedAt = line.time
@@ -164,6 +207,7 @@ public struct AgentSessionStore: Sendable {
             id: line.session, source: .cursor, title: AgentTitle.project(fromCWD: line.cwd, fallback: "Cursor"),
             state: .idle, updatedAt: line.time)
         if let app = line.app { session.ownerBundleID = app }
+        if !line.cwd.isEmpty { session.cwd = line.cwd }
         guard line.time >= session.updatedAt else {
             sessions[line.session] = session
             return
@@ -239,6 +283,7 @@ public struct AgentSessionStore: Sendable {
             if let name = file.name, !name.isEmpty { session.title = name }
             else { session.title = AgentTitle.project(fromCWD: file.cwd) }
             session.ownerPID = file.pid
+            if !file.cwd.isEmpty { session.cwd = file.cwd }
             session.entrypoint = file.entrypoint
             session.fromFile = true
             if let fileState = AgentSession.State(claudeStatus: file.status), file.updatedAt >= session.updatedAt {
@@ -255,7 +300,8 @@ public struct AgentSessionStore: Sendable {
         for summary in summaries {
             sessions[summary.sessionID] = AgentSession(
                 id: summary.sessionID, source: .codex, title: AgentTitle.project(fromCWD: summary.cwd, fallback: "Codex"),
-                state: summary.state, updatedAt: summary.updatedAt, ownerBundleID: "com.openai.codex")
+                state: summary.state, updatedAt: summary.updatedAt, ownerBundleID: "com.openai.codex",
+                cwd: summary.cwd.isEmpty ? nil : summary.cwd)
         }
     }
 

@@ -109,6 +109,44 @@ import Testing
         #expect(AgentTitle.project(fromCWD: "", fallback: "Codex") == "Codex")
     }
 
+    @Test func worktreeSessionsTitleAsRepoAndName() {
+        #expect(AgentTitle.project(fromCWD: "/Users/isaac/Projects/Island/.claude/worktrees/agent-ad74b87b5cdc11c57")
+            == "Island, agent-ad74b87b5cdc11c57")
+        #expect(AgentTitle.project(fromCWD: "/Users/isaac/Projects/Island/.claude/worktrees/fix-hud/Sources")
+            == "Island, fix-hud")
+        #expect(AgentTitle.project(fromCWD: "/Users/isaac/Projects/Island/.claude") == ".claude")
+    }
+
+    func session(_ id: String, title: String = "Island", branch: String? = nil) -> AgentSession {
+        AgentSession(id: id, source: .claude, title: title, state: .idle, updatedAt: .distantPast, branch: branch)
+    }
+
+    @Test func readsTheBranchFromHeadFileText() {
+        #expect(AgentTitle.branch(fromHead: "ref: refs/heads/fix/stress-system\n") == "fix/stress-system")
+        #expect(AgentTitle.branch(fromHead: "d16a930aa7e1f6cf3e1c0a0c1fd2a5b8b0b1d111\n") == nil)
+        #expect(AgentTitle.branch(fromHead: "") == nil)
+    }
+
+    @Test func uniqueTitlesAreLeftAlone() {
+        let tagged = AgentTitle.distinguished([session("aaaa1111", title: "Island"), session("bbbb2222", title: "Notch")])
+        #expect(tagged.map(\.title) == ["Island", "Notch"])
+    }
+
+    @Test func sharedTitlesGetTheBranchWhenKnown() {
+        let tagged = AgentTitle.distinguished([session("aaaa1111", branch: "main"), session("bbbb2222", branch: "fix/hud")])
+        #expect(tagged.map(\.title) == ["Island (main)", "Island (fix/hud)"])
+    }
+
+    @Test func sharedTitlesFallBackToTheLastFourOfTheID() {
+        let tagged = AgentTitle.distinguished([session("aaaa1111"), session("bbbb2222", branch: "main")])
+        #expect(tagged.map(\.title) == ["Island (1111)", "Island (main)"])
+    }
+
+    @Test func sameBranchAndTitleStillGetsTheIDTag() {
+        let tagged = AgentTitle.distinguished([session("aaaa1111", branch: "main"), session("bbbb2222", branch: "main")])
+        #expect(tagged.map(\.title) == ["Island (main 1111)", "Island (main 2222)"])
+    }
+
     func cursorHook(_ event: String, _ session: String = "cur1", at t: TimeInterval, message: String? = nil,
                     cwd: String = "/Users/isaac/Projects/Island") -> AgentHookLine {
         AgentHookLine(event: event, session: session, cwd: cwd, message: message, tool: nil,
