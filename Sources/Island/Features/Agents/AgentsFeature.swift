@@ -256,7 +256,7 @@ final class AgentsFeature: ObservableObject, IslandFeature {
                 hub.send(.upsert(LiveActivity(
                     id: "agent.\(session.id)", kind: .agentWaiting, presentation: .compact,
                     startedAt: session.updatedAt, subtitle: "Needs you",
-                    symbol: "hand.raised.fill", tintHex: "#FF5FA2")))
+                    symbol: "hand.raised.fill", tintHex: "#FF5FA2", clickActionable: true)))
             }
             if previous[session.id] == .working, session.state == .idle || session.state == .finished {
                 hub.send(.upsert(LiveActivity(

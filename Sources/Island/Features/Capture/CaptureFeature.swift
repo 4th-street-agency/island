@@ -414,7 +414,7 @@ final class CaptureFeature: ObservableObject, IslandFeature {
         let left = max(1, Int(end.timeIntervalSince(now).rounded(.up)))
         hub.send(.upsert(LiveActivity(id: Self.timerID, kind: .screenshot, presentation: .compact, startedAt: now,
                                       subtitle: "Capture in \(left)", symbol: "timer", tintHex: "#FF9F0A",
-                                      priority: 96)))
+                                      priority: 96, clickActionable: true)))
     }
 
     // MARK: Private

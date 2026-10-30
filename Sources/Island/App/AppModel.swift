@@ -237,7 +237,7 @@ final class AppModel: ObservableObject {
         guard !inputs.isEmpty else { return }
         let wasExpanded = machine.isExpanded
         var next = machine
-        for input in inputs { next.handle(input, primary: primary) }
+        for input in inputs { next.handle(input, primary: inputPrimary) }
         machine = next
         // The tray's selection and open stacks last only while the Tray tab is open.
         if !machine.isExpanded || machine.selectedTab != .tray {
@@ -255,6 +255,15 @@ final class AppModel: ObservableObject {
             }
             onExpandedChange?(machine.isExpanded, explicit)
         }
+    }
+
+    /// The primary as the state machine sees it. The "Allow Screen Recording" peek opens System Settings on a click
+    /// (`send(_:)` above), so it is click actionable too: it comes from Capture's shared peek helper, which has no
+    /// flag of its own.
+    private var inputPrimary: LiveActivity? {
+        guard var current = primary, current.id == CaptureFeature.permissionID else { return primary }
+        current.clickActionable = true
+        return current
     }
 
     /// Set by the window controller: the panel takes the keyboard (for Escape) only when opened on purpose,

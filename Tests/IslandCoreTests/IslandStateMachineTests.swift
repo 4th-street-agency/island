@@ -237,3 +237,36 @@ import Testing
         #expect(!machine.isExpanded)
     }
 }
+
+/// Stress test (2026-10-30): with hover opening on, hovering a pill whose click does its own thing ("Needs you",
+/// "Capture in 3", "Record in 3", "Allow Screen Recording") opened the panel first, so that click never fired.
+@Suite struct ClickActionableHoverTests {
+    let waiting = LiveActivity(id: "agent.1", kind: .agentWaiting, presentation: .compact, startedAt: Date(),
+                               clickActionable: true)
+
+    @Test func activitiesAreNotClickActionableByDefault() {
+        #expect(!LiveActivity(id: "m", kind: .nowPlaying, presentation: .compact, startedAt: Date()).clickActionable)
+        #expect(waiting.clickActionable)
+    }
+
+    @Test func hoverNeverOpensOverAClickActionableActivity() {
+        var machine = IslandStateMachine(expandOnHover: true)
+        machine.handle(.pointerEntered, primary: waiting)
+        #expect(!machine.isExpanded)
+        #expect(machine.isHovering)
+        #expect(machine.shapeKind(primary: waiting) == .compact)
+    }
+
+    @Test func aClickTheAppDoesNotTakeStillOpensIt() {
+        var machine = IslandStateMachine(expandOnHover: true)
+        machine.handle(.click, primary: waiting)
+        #expect(machine.isExpanded)
+        #expect(machine.selectedTab == .agents)
+    }
+
+    @Test func aSwipeDownStillOpensIt() {
+        var machine = IslandStateMachine(expandOnHover: true)
+        machine.handle(.swipeDown, primary: waiting)
+        #expect(machine.isExpanded)
+    }
+}
