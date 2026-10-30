@@ -81,10 +81,7 @@ final class DownloadsFeature: ObservableObject, IslandFeature {
         let currentIDs = Set(current.map(\.id))
         for finished in active where !currentIDs.contains(finished.id) {
             tracker.forget(id: finished.id)
-            hub.send(.upsert(LiveActivity(id: "download.done", kind: .download, presentation: .peek, startedAt: now,
-                                          expiresAt: now.addingTimeInterval(3), title: "Downloaded",
-                                          subtitle: finished.name, symbol: "checkmark.circle.fill",
-                                          tintHex: "#34C759", priority: 70)))
+            announceIfCompleted(tempName: finished.id)
         }
         if active.isEmpty, !current.isEmpty { startedAt = now }
         active = current
@@ -95,6 +92,26 @@ final class DownloadsFeature: ObservableObject, IslandFeature {
                                           symbol: "arrow.down", tintHex: "#64D2FF", progress: top.fraction)))
         } else {
             hub.send(.remove(id: "download"))
+        }
+    }
+
+    /// "Downloaded" only for a file that finished: 2 s after its temporary file goes, the final file must be there,
+    /// under its final name, with bytes in it. A cancelled or failed download (both files gone, or an empty one
+    /// left behind) says nothing.
+    private func announceIfCompleted(tempName: String) {
+        guard let name = DownloadClassifier.finalName(of: tempName) else { return }
+        let url = directory.appendingPathComponent(name)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.watcher != nil else { return }
+                let size = ((try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? NSNumber)?.int64Value
+                guard DownloadClassifier.isCompleted(name: name, size: size) else { return }
+                let now = Date()
+                self.hub.send(.upsert(LiveActivity(id: "download.done", kind: .download, presentation: .peek, startedAt: now,
+                                                   expiresAt: now.addingTimeInterval(3), title: "Downloaded",
+                                                   subtitle: name, symbol: "checkmark.circle.fill",
+                                                   tintHex: "#34C759", priority: 70)))
+            }
         }
     }
 }

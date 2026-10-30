@@ -35,6 +35,24 @@ import Testing
         #expect(!file.isImageFile)
     }
 
+    @Test func finishedDownloadNames() {
+        #expect(DownloadClassifier.finalName(of: "Figma.dmg.download") == "Figma.dmg")
+        #expect(DownloadClassifier.finalName(of: "report.pdf.crdownload") == "report.pdf")
+        #expect(DownloadClassifier.finalName(of: "video.mp4.part") == "video.mp4")
+        // Chrome's temporary name says nothing about the final one.
+        #expect(DownloadClassifier.finalName(of: "Unconfirmed 123456.crdownload") == nil)
+        #expect(DownloadClassifier.finalName(of: "notes.txt") == nil)
+    }
+
+    @Test func onlyACompletedFileCountsAsDownloaded() {
+        #expect(DownloadClassifier.isCompleted(name: "report.pdf", size: 2048))
+        #expect(!DownloadClassifier.isCompleted(name: "report.pdf", size: 0))
+        #expect(!DownloadClassifier.isCompleted(name: "report.pdf", size: nil))
+        #expect(!DownloadClassifier.isCompleted(name: "report.pdf.crdownload", size: 2048))
+        #expect(!DownloadClassifier.isCompleted(name: "Figma.dmg.download", size: 2048))
+        #expect(!DownloadClassifier.isCompleted(name: "video.mp4.part", size: 2048))
+    }
+
     @Test func downloadKindsAndNames() {
         #expect(DownloadClassifier.kind(of: "Figma.dmg.download") == .safari)
         #expect(DownloadClassifier.kind(of: "report.pdf.crdownload") == .chromium)
