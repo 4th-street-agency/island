@@ -62,6 +62,27 @@ extension ActivityKind {
     }
 }
 
+extension ActivityKind {
+    /// What VoiceOver calls an activity of this kind, before its own title and value.
+    public var spokenName: String {
+        switch self {
+        case .hud: return "Level"
+        case .trayDrop: return "Tray"
+        case .agentWaiting, .agentDone: return "Agent"
+        case .screenBreak: return "Breaks"
+        case .meeting: return "Meeting"
+        case .notice: return "Notice"
+        case .charging: return "Battery"
+        case .accessory: return "Accessory"
+        case .screenshot: return "Capture"
+        case .timer: return "Timer"
+        case .download: return "Download"
+        case .nowPlaying: return "Now Playing"
+        case .keepAwake: return "Keep Awake"
+        }
+    }
+}
+
 public struct LiveActivity: Identifiable, Equatable, Sendable {
     public enum Presentation: String, Sendable {
         case compact, compactWide, peek, card
@@ -126,6 +147,15 @@ public struct LiveActivity: Identifiable, Equatable, Sendable {
     /// wait their turn behind higher ones (`ActivityArbiter.noticePriority`).
     public var isNotice: Bool {
         expiresAt != nil && !isOngoing && presentation != .card && kind != .hud
+    }
+
+    /// The VoiceOver label: the kind, then the title and the value ("Timer, 12:34", "Now Playing, Song"). `title`
+    /// stands in for an activity that keeps its title elsewhere (Now Playing's track).
+    public func spokenLabel(title override: String? = nil) -> String {
+        [kind.spokenName, override ?? title, subtitle]
+            .compactMap { $0 }
+            .filter { !$0.isEmpty }
+            .joined(separator: ", ")
     }
 
     public func isExpired(at now: Date) -> Bool {

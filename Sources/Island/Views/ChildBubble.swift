@@ -88,12 +88,17 @@ struct ChildGlyph: View {
         .frame(width: diameter, height: diameter)
         .contentShape(Circle())
         .gesture(press)
+        // The press gesture is invisible to VoiceOver: it gets a button that opens the same page.
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(activity.title ?? activity.subtitle ?? "")
+        .accessibilityLabel(activity.spokenLabel(title: spokenTitle))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { model.clickChild() }
         .help([activity.title, activity.subtitle].compactMap { $0 }.joined(separator: ", "))
     }
 
     private var tint: Color { activity.tintHex.flatMap { Color(hex: $0) } ?? .white }
+    /// Now Playing's track title lives on the media feature, not the activity.
+    private var spokenTitle: String? { activity.kind == .nowPlaying ? model.media.nowPlaying?.title : nil }
 
     static let ringWidth: CGFloat = 2
 

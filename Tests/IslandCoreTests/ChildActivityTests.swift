@@ -154,6 +154,17 @@ import Testing
         #expect(machine.selectedTab == .clipboard)
     }
 
+    /// VoiceOver (stress test 2026-10-30): the circle is read as its kind and its value.
+    @Test func spokenLabelIsTheKindThenTheValue() {
+        let timer = LiveActivity(id: "timer", kind: .timer, presentation: .compact, startedAt: t0, subtitle: "12:34")
+        #expect(timer.spokenLabel() == "Timer, 12:34")
+        #expect(activity("media", .nowPlaying).spokenLabel(title: "Blue in Green") == "Now Playing, Blue in Green")
+        #expect(activity("media", .nowPlaying).spokenLabel(title: "") == "Now Playing")
+        let next = LiveActivity(id: "break.next", kind: .screenBreak, presentation: .compact, startedAt: t0,
+                                title: "Next break", subtitle: "12m")
+        #expect(next.spokenLabel() == "Breaks, Next break, 12m")
+    }
+
     // MARK: Child frame
 
     let floating = IslandMetrics(menuBarHeight: 30)

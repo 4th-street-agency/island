@@ -61,6 +61,12 @@ struct IslandRootView: View {
                 .contentShape(cutout)
                 .gesture(pressGesture, including: model.shapeKind == .expanded || model.shapeKind == .captureCard
                     ? .subviews : .all)
+                // The press gesture is invisible to VoiceOver. Collapsed, the island is one button that does what a
+                // click does; open, it is a group of the panel's own controls.
+                .accessibilityElement(children: collapsed ? .combine : .contain)
+                .accessibilityLabel(accessibilityLabel)
+                .accessibilityAddTraits(collapsed ? .isButton : [])
+                .accessibilityAction { model.send(.click) }
                 .scaleEffect(model.interactionScale, anchor: .top)
             }
             .frame(width: IslandMetrics.canvas.width, height: layerHeight, alignment: .topLeading)
@@ -71,6 +77,15 @@ struct IslandRootView: View {
         .opacity(model.isHidden ? 0 : 1)
         .environment(\.colorScheme, .dark)
         .environment(\.islandNotch, model.metrics.notch)
+    }
+
+    /// The capture card and the panel have buttons of their own.
+    private var collapsed: Bool { model.shapeKind != .expanded && model.shapeKind != .captureCard }
+
+    private var accessibilityLabel: String {
+        guard collapsed, let primary = model.primary else { return "Island" }
+        let title = primary.kind == .nowPlaying ? model.media.nowPlaying?.title : nil
+        return "Island, " + primary.spokenLabel(title: title)
     }
 
     private var pressGesture: some Gesture {

@@ -72,6 +72,7 @@ struct PanelHeader: View {
                 }
                 .buttonStyle(.plain)
                 .help(tab.title)
+                .accessibilityLabel(tab.title)
             }
             Spacer()
             HeaderAccessories(model: model)
