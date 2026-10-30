@@ -70,6 +70,8 @@ struct TrayPage: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        // A click on empty space anywhere on the page clears the selection, not only within the card strip.
+        .background(Color.clear.contentShape(Rectangle()).onTapGesture { tray.clearSelection() })
     }
 }
 
@@ -235,16 +237,13 @@ struct TrayCard: View {
     /// The card's right-click menu; with a multi-selection that includes it, Copy and Remove act on all of it.
     private func cardMenu() -> NSMenu {
         let menu = NSMenu()
-        let many = tray.selection.contains(item.id) && tray.selection.count > 1
         if tray.isMissing(item) {
             // Nothing to open, copy or send: where it was, and a way out of the tray.
             if tray.originalLocation(of: item) != nil {
                 menu.addItem(CaptureMenuItem(title: "Show Original Location") { tray.showOriginalLocation(of: item) })
                 menu.addItem(.separator())
             }
-            menu.addItem(CaptureMenuItem(title: many ? "Remove \(tray.selection.count) Items from Tray" : "Remove from Tray") {
-                many ? tray.removeSelection() : tray.remove(item)
-            })
+            addCopyAndRemove(to: menu, ids: [item.id], tray: tray, copy: false)
             return menu
         }
         menu.addItem(CaptureMenuItem(title: "Open") { tray.open(item) })
@@ -253,15 +252,24 @@ struct TrayCard: View {
             menu.addItem(CaptureMenuItem(title: "Reveal in Finder") { tray.reveal(item) })
         }
         menu.addItem(CaptureMenuItem(title: "AirDrop") { tray.airDrop(item) })
-        menu.addItem(CaptureMenuItem(title: many ? "Copy \(tray.selection.count) Items" : "Copy") {
-            many ? tray.copySelection() : tray.copy(item)
-        })
-        menu.addItem(.separator())
-        menu.addItem(CaptureMenuItem(title: many ? "Remove \(tray.selection.count) Items from Tray" : "Remove from Tray") {
-            many ? tray.removeSelection() : tray.remove(item)
-        })
+        addCopyAndRemove(to: menu, ids: [item.id], tray: tray)
         return menu
     }
+}
+
+/// Copy, a separator and Remove for a card's menu, the same on single and stack cards: they act on the whole
+/// selection when the card is fully selected, else on the card's own items (as a drag does).
+@MainActor
+private func addCopyAndRemove(to menu: NSMenu, ids: [UUID], tray: TrayFeature, copy: Bool = true) {
+    let targets = tray.dragItems(for: ids)
+    let many = targets.count > 1
+    if copy {
+        menu.addItem(CaptureMenuItem(title: many ? "Copy \(targets.count) Items" : "Copy") { tray.copy(items: targets) })
+        menu.addItem(.separator())
+    }
+    menu.addItem(CaptureMenuItem(title: many ? "Remove \(targets.count) Items from Tray" : "Remove from Tray") {
+        withAnimation(IslandMotion.contentOut.animation) { tray.remove(items: targets) }
+    })
 }
 
 /// A stack of screenshots (spec "Stacks"): the newest on top, two fanned behind, a count, "N captures".
@@ -308,10 +316,8 @@ struct StackCard: View {
             dragItems: { tray.dragItems(for: entry.ids) },
             menu: {
                 let menu = NSMenu()
-                menu.addItem(CaptureMenuItem(title: "Copy \(items.count) Captures") { tray.copy(items: items) })
                 menu.addItem(CaptureMenuItem(title: "Open Stack") { tray.openStack(entry) })
-                menu.addItem(.separator())
-                menu.addItem(CaptureMenuItem(title: "Remove \(items.count) from Tray") { tray.remove(items: items) })
+                addCopyAndRemove(to: menu, ids: entry.ids, tray: tray)
                 return menu
             }))
         .scaleEffect(hovering ? 1.03 : 1)
