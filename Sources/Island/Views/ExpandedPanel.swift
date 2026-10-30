@@ -80,13 +80,28 @@ struct PanelHeader: View {
     }
 }
 
-/// Keep awake, timer and settings controls on the right of the panel header.
+/// Keep awake, timer, capture and settings controls on the right of the panel header.
 struct HeaderAccessories: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
         HStack(spacing: 2) {
             UtilityControls(model: model)
+            // Capture had no way in from the panel (stress test 2026-10-30). The panel closes first, so the menu drops
+            // from the island and the panel is never in the shot.
+            if model.enabledFeatures.contains(.capture) {
+                Button {
+                    model.send(.escape)
+                    DispatchQueue.main.async { model.capture.showMenu() }
+                } label: {
+                    HeaderIcon(symbol: "camera.viewfinder")
+                }
+                .buttonStyle(PressScaleStyle())
+                // The menu's own shortcut, ⌥⇧5 unless changed in Settings; none when it is off.
+                .help(CaptureShortcut(stored: Prefs.string(.captureShortcutMenu))
+                    .map { "Capture and record (\($0.display))" } ?? "Capture and record")
+                .accessibilityLabel("Capture and record")
+            }
             HeaderBattery()
             Button {
                 NotificationCenter.default.post(name: .islandOpenSettings, object: nil)
