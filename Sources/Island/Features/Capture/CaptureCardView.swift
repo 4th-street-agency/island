@@ -49,6 +49,9 @@ struct CaptureCardActions {
 
 /// The card's layout, also drawn by the Capture settings preview with a sample image.
 struct CaptureCardBody: View {
+    /// The thumbnail's box, in points; thumbnails are decoded at this size (stress test item 3).
+    static let thumbnailSize = CGSize(width: 150, height: 96)
+
     let title: String
     let detail: String
     let thumbnail: NSImage?
@@ -92,7 +95,7 @@ struct CaptureCardBody: View {
                 Color.white.opacity(0.08)
             }
         }
-        .frame(width: 150, height: 96)
+        .frame(width: Self.thumbnailSize.width, height: Self.thumbnailSize.height)
         .clipShape(shape)
         if let drag {
             image.onDrag(drag)

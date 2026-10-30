@@ -260,45 +260,89 @@ final class CaptureFeature: ObservableObject, IslandFeature {
     /// Counting down to or making a screen recording: breaks hold while it is true.
     var isRecordingScreen: Bool { recording.isActive }
 
-    /// ⌥⇧7: starts a full screen recording of the display under the pointer, or stops the one running.
+    /// ⌥⇧7: starts a full screen recording of the display under the pointer, or stops the one running. While the last
+    /// take is still being written it says so (stress test item 10).
     func toggleRecording() {
-        if recording.isActive {
+        switch recording.shortcut {
+        case .busy:
+            peekFinishing()
+        case .stop:
             recording.stop()
-            return
+        case .start:
+            guard ready(), let display = CaptureGeometry.display(containing: Self.pointer(), in: CaptureEngine.displays())
+            else { return }
+            recording.start(display: display, rect: nil)
         }
-        guard ready(), let display = CaptureGeometry.display(containing: Self.pointer(), in: CaptureEngine.displays())
-        else { return }
-        recording.start(display: display, rect: nil)
     }
 
-    /// "Record Area": the area overlay picks the rectangle, then the recording starts on it.
+    /// "Record Area": the area overlay picks the rectangle, then the recording starts on it. The free space is checked
+    /// before the overlay, so an area is never picked for nothing.
     func startRecordingArea() {
-        guard !recording.isActive else { return }
-        startArea(recording: true)
+        switch recording.shortcut {
+        case .busy: peekFinishing()
+        case .stop: return
+        case .start: if recording.hasRoom() { startArea(recording: true) }
+        }
+    }
+
+    private func peekFinishing() {
+        peek(id: "capture.record.peek", title: "Finishing the last recording", symbol: "hourglass", seconds: 3, priority: 98)
+    }
+
+    /// Recordings a quit or a crash left in the temporary folder (stress test item 1): any that play go into the tray,
+    /// with a peek. Called once from launch, a few seconds in, so a copy of Island that is quitting has finished its own.
+    func recoverRecordings(after delay: TimeInterval = 5) {
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(delay))
+            let folder = FileManager.default.temporaryDirectory
+            let found = await Task.detached(priority: .utility) { () -> [URL] in
+                let keys: [URLResourceKey] = [.contentModificationDateKey]
+                let urls = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys)) ?? []
+                let now = Date()
+                return urls.filter { url in
+                    guard let modified = try? url.resourceValues(forKeys: Set(keys)).contentModificationDate else { return false }
+                    return RecordingRecovery.isCandidate(name: url.lastPathComponent, modified: modified, now: now)
+                }
+            }.value
+            var recovered = 0
+            for url in found where url != recording.currentFile {
+                guard await RecordingFlow.inspect(url).plays, url != recording.currentFile,
+                      tray.addRecording(url, name: url.lastPathComponent) != nil else { continue }
+                recovered += 1
+            }
+            guard recovered > 0 else { return }
+            peek(id: "capture.record.peek", title: recovered == 1 ? "Recovered a recording" : "Recovered \(recovered) recordings",
+                 subtitle: "In the tray", symbol: "tray.and.arrow.down.fill", seconds: 4, priority: 98)
+        }
     }
 
     private enum OverlayPurpose { case capture, record }
     private var overlayPurpose = OverlayPurpose.capture
 
-    /// The tray item and file are in: the card shows the recording's first frame, length and size.
+    /// The tray item and file are in: the card shows the recording's first frame, length (the file's own, stress test
+    /// item 11) and size.
     private func recordingFinished(item: TrayItem, url: URL, duration: TimeInterval, copied: Bool) {
-        let bytes = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int64) ?? 0
-        card = Card(item: item, title: "Recording", pointSize: .zero, copied: copied, savedURL: nil,
-                    thumbnail: Self.firstFrame(of: url), duration: duration, bytes: bytes)
-        policy = CaptureCardPolicy(autoClose: options.cardSeconds)
-        policy.opened(at: Date(), hovered: pointerOverIsland)
-        publishCard()
+        Task { @MainActor in
+            let bytes = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int64) ?? 0
+            let frame = await Self.firstFrame(of: url)
+            card = Card(item: item, title: "Recording", pointSize: .zero, copied: copied, savedURL: nil,
+                        thumbnail: frame, duration: duration, bytes: bytes)
+            policy = CaptureCardPolicy(autoClose: options.cardSeconds)
+            policy.opened(at: Date(), hovered: pointerOverIsland)
+            publishCard()
+        }
     }
 
     func fileURL(for card: Card) -> URL? { tray.fileURL(for: card.item) }
 
-    /// A recording's first frame, for the card.
-    private static func firstFrame(of url: URL) -> NSImage? {
+    /// A recording's first frame at the card's size, decoded off the main thread.
+    private static func firstFrame(of url: URL) async -> NSImage? {
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
         generator.appliesPreferredTrackTransform = true
-        generator.maximumSize = CGSize(width: 600, height: 600)
-        guard let image = try? generator.copyCGImage(at: CMTime(value: 1, timescale: 10), actualTime: nil) else { return nil }
-        return NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
+        let side = CGFloat(CaptureGeometry.thumbnailMaxPixel(fitting: CaptureCardBody.thumbnailSize, scale: 2))
+        generator.maximumSize = CGSize(width: side, height: side)
+        guard let image = try? await generator.image(at: CMTime(value: 1, timescale: 10)).image else { return nil }
+        return NSImage(cgImage: image, size: NSSize(width: CGFloat(image.width) / 2, height: CGFloat(image.height) / 2))
     }
 
     let recorder = ScreenRecorder()
@@ -344,7 +388,9 @@ final class CaptureFeature: ObservableObject, IslandFeature {
         _ = item("Window") { [weak self] in self?.startWindow() }
         _ = item("Fullscreen") { [weak self] in self?.captureFullscreen() }
         menu.addItem(.separator())
-        if recording.isActive {
+        if recording.shortcut == .busy {
+            item("Finishing the last recording") {}.isEnabled = false
+        } else if recording.isActive {
             _ = item("Stop Recording") { [weak self] in self?.recording.stop() }
         } else {
             _ = item("Record Screen") { [weak self] in self?.toggleRecording() }

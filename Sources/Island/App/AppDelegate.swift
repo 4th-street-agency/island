@@ -82,6 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             forName: UserDefaults.didChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.statusItem?.sync() } }
         model.start()
+        model.capture.recoverRecordings()
         // `pkill` (every reinstall) sends SIGTERM, which would otherwise end the process without a goodbye: route it
         // through a normal quit so the break clock's progress is saved first.
         signal(SIGTERM, SIG_IGN)
@@ -112,6 +113,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let string = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue,
               let url = URL(string: string) else { return }
         model.handleDebugURL(url)
+    }
+
+    /// A recording is stopped and kept before Island quits (stress test item 1: quitting left an unfinished MP4 in the
+    /// temporary folder). Quit, ⌘Q from Settings and SIGTERM all come through here; a take that never finishes does not
+    /// keep Island from quitting for more than 15 s.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let recording = model.capture.recording
+        guard recording.isActive else { return .terminateNow }
+        final class Reply { var deferred = false, doneEarly = false, sent = false }
+        let reply = Reply()
+        let answer = {
+            guard reply.deferred else { reply.doneEarly = true; return }
+            guard !reply.sent else { return }
+            reply.sent = true
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        recording.finishForQuit(answer)
+        if reply.doneEarly { return .terminateNow }
+        reply.deferred = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { answer() }
+        return .terminateLater
     }
 
     func applicationWillTerminate(_ notification: Notification) {
