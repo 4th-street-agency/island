@@ -19,6 +19,8 @@ public enum PrefKey: String, CaseIterable, Sendable {
     case claudeEnabled = "agents.claude"
     case codexEnabled = "agents.codex"
     case cursorEnabled = "agents.cursor"
+    /// Peek "done" when a session that worked at least a minute finishes.
+    case agentsDoneNotice = "agents.doneNotice"
     case screenshotsToTray = "tray.screenshots"
     case downloadsEnabled = "tray.downloads"
     case dropWhileDragging = "tray.dropWhileDragging"

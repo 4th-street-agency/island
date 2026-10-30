@@ -57,7 +57,7 @@ import Testing
             .island: [.expandOnHover, .hoverDelay, .contrastOutline, .glassPanel, .longTitles],
             .nowPlaying: [.mediaEnabled, .mediaPeekOnChange],
             .calendar: [.calendarEnabled, .calendarLeadMinutes, .calendarHidden],
-            .agents: [.claudeEnabled, .codexEnabled, .cursorEnabled],
+            .agents: [.claudeEnabled, .codexEnabled, .cursorEnabled, .agentsDoneNotice],
             .breaks: [.breaksEnabled, .breaksInterval, .breaksShortDuration, .breaksLongEnabled, .breaksLongEvery,
                       .breaksLongDuration, .breaksEnforcement, .breaksSnoozesPerDay, .breaksDoubleEscapeSkips,
                       .breaksWaitForTyping, .breaksSmartPauseMeetings, .breaksSmartPauseFullScreen,

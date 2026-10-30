@@ -8,7 +8,7 @@ enum Prefs {
             .hideFromScreenCapture: false, .contrastOutline: false, .glassPanel: false, .longTitles: LongTitleMode.prefDefault.rawValue, .welcome: true,
             .mediaEnabled: true, .mediaPeekOnChange: true,
             .calendarEnabled: true, .calendarLeadMinutes: 5,
-            .claudeEnabled: true, .codexEnabled: true, .cursorEnabled: true,
+            .claudeEnabled: true, .codexEnabled: true, .cursorEnabled: true, .agentsDoneNotice: true,
             .screenshotsToTray: true, .downloadsEnabled: true, .dropWhileDragging: true,
             .clipboardEnabled: true, .clipboardRetentionDays: 30, .clipboardIgnoredApps: "",
             .hudEnabled: false, .hudHideSystem: false,

@@ -264,7 +264,9 @@ final class AgentsFeature: ObservableObject, IslandFeature {
                     startedAt: session.updatedAt, subtitle: pillText,
                     symbol: "hand.raised.fill", tintHex: "#FF5FA2")))
             }
-            if previous[session.id] == .working, session.state == .idle || session.state == .finished {
+            if previous[session.id] == .working, session.state == .idle || session.state == .finished,
+               AgentDoneNotice.shouldNotify(enabled: Prefs.bool(.agentsDoneNotice),
+                                            workStartedAt: session.workStartedAt, finishedAt: session.updatedAt) {
                 hub.send(.upsert(LiveActivity(
                     id: "agentDone.\(session.id)", kind: .agentDone, presentation: .peek, startedAt: now,
                     expiresAt: now.addingTimeInterval(4), title: "\(session.title) is done",

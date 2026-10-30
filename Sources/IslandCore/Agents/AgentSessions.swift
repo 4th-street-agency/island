@@ -48,6 +48,8 @@ public struct AgentSession: Identifiable, Equatable, Sendable {
     public var cwd: String?
     /// The repository branch of `cwd`, filled in by the app; only used to tell same-titled sessions apart.
     public var branch: String?
+    /// When the current (or last) turn began working. A wait in the middle does not restart it.
+    public var workStartedAt: Date?
 
     public init(id: String, source: Source, title: String, state: State, updatedAt: Date,
                 ownerBundleID: String? = nil, ownerPID: Int32? = nil, entrypoint: String? = nil, fromFile: Bool = false,
@@ -148,11 +150,34 @@ public enum AgentTitle {
 
 /// Merges hook events, live Claude session files and Codex rollouts into one list.
 public struct AgentSessionStore: Sendable {
-    public private(set) var sessions: [String: AgentSession] = [:]
+    public private(set) var sessions: [String: AgentSession] = [:] {
+        didSet { trackOrder() }
+    }
+    /// The order sessions first appeared in, so list rows stay put while their state changes.
+    private var firstSeen: [String: Int] = [:]
+    private var nextSeen = 0
 
     public init() {}
 
+    private mutating func trackOrder() {
+        firstSeen = firstSeen.filter { sessions[$0.key] != nil }
+        let fresh = sessions.values.filter { firstSeen[$0.id] == nil }
+            .sorted { ($0.updatedAt, $0.id) < ($1.updatedAt, $1.id) }
+        for session in fresh {
+            firstSeen[session.id] = nextSeen
+            nextSeen += 1
+        }
+    }
+
+    /// Notes the moment a session starts working: from idle, finished or nothing, but not from a wait.
+    private mutating func stampWork(_ id: String, was: AgentSession.State?, at time: Date) {
+        guard sessions[id]?.state == .working, was != .working, was?.isWaiting != true else { return }
+        sessions[id]?.workStartedAt = time
+    }
+
     public mutating func apply(_ line: AgentHookLine) {
+        let was = sessions[line.session]?.state
+        defer { stampWork(line.session, was: was, at: line.time) }
         if line.event.hasPrefix("cursor.") {
             applyCursor(line)
             return
@@ -286,11 +311,15 @@ public struct AgentSessionStore: Sendable {
             if !file.cwd.isEmpty { session.cwd = file.cwd }
             session.entrypoint = file.entrypoint
             session.fromFile = true
+            let was = sessions[file.sessionID]?.state
+            var changedAt: Date?
             if let fileState = AgentSession.State(claudeStatus: file.status), file.updatedAt >= session.updatedAt {
                 session.state = fileState
                 session.updatedAt = file.updatedAt
+                changedAt = file.updatedAt
             }
             sessions[file.sessionID] = session
+            if let changedAt { stampWork(file.sessionID, was: was, at: changedAt) }
         }
     }
 
@@ -298,10 +327,14 @@ public struct AgentSessionStore: Sendable {
         let ids = Set(summaries.map(\.sessionID))
         sessions = sessions.filter { $0.value.source != .codex || ids.contains($0.key) }
         for summary in summaries {
-            sessions[summary.sessionID] = AgentSession(
+            let old = sessions[summary.sessionID]
+            defer { stampWork(summary.sessionID, was: old?.state, at: summary.updatedAt) }
+            var session = AgentSession(
                 id: summary.sessionID, source: .codex, title: AgentTitle.project(fromCWD: summary.cwd, fallback: "Codex"),
                 state: summary.state, updatedAt: summary.updatedAt, ownerBundleID: "com.openai.codex",
                 cwd: summary.cwd.isEmpty ? nil : summary.cwd)
+            session.workStartedAt = old?.workStartedAt
+            sessions[summary.sessionID] = session
         }
     }
 
@@ -318,7 +351,8 @@ public struct AgentSessionStore: Sendable {
     public var sorted: [AgentSession] {
         sessions.values.sorted { lhs, rhs in
             if lhs.state.isWaiting != rhs.state.isWaiting { return lhs.state.isWaiting }
-            return lhs.updatedAt > rhs.updatedAt
+            let (left, right) = (firstSeen[lhs.id] ?? .max, firstSeen[rhs.id] ?? .max)
+            return left == right ? lhs.id < rhs.id : left < right
         }
     }
 
