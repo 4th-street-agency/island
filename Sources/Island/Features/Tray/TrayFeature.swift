@@ -229,7 +229,8 @@ final class TrayFeature: ObservableObject, IslandFeature {
     // MARK: Stacks and selection (2026-10-06)
 
     @Published private(set) var selection = TraySelection()
-    /// Stacks opened in place, by entry id (the newest screenshot's); closed again when the panel closes.
+    /// Stacks opened in place: every id of each open stack (a stack is open when any of its ids is here); closed
+    /// again when the panel closes.
     @Published var openStacks: Set<UUID> = []
     /// Set by `AppModel`: the selection changed (the panel's hold follows it).
     var onSelectionChange: (() -> Void)?
@@ -268,6 +269,18 @@ final class TrayFeature: ObservableObject, IslandFeature {
         guard !selection.isEmpty else { return }
         selection.clear()
         onSelectionChange?()
+    }
+
+    func isOpen(_ entry: TrayEntry) -> Bool {
+        TrayStacks.isOpen(entry, in: openStacks)
+    }
+
+    func openStack(_ entry: TrayEntry) {
+        openStacks = TrayStacks.opening(entry, in: openStacks)
+    }
+
+    func closeStack(_ entry: TrayEntry) {
+        openStacks = TrayStacks.closing(entry, in: openStacks)
     }
 
     func dragItems(for ids: [UUID]) -> [TrayItem] {
@@ -342,7 +355,7 @@ final class TrayFeature: ObservableObject, IslandFeature {
             selection = next
             onSelectionChange?()
         }
-        let open = openStacks.filter(ids.contains)
+        let open = TrayStacks.pruned(openStacks, entries: entries)
         if open != openStacks { openStacks = open }
     }
 }

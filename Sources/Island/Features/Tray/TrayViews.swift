@@ -104,8 +104,8 @@ struct TrayCardStrip: View {
                     case .single(let item):
                         TrayCard(item: item, tray: tray, thumbnails: tray.thumbnails)
                     case .stack(let items):
-                        if tray.openStacks.contains(entry.id) {
-                            StackPill(count: items.count) { tray.openStacks.remove(entry.id) }
+                        if tray.isOpen(entry) {
+                            StackPill(count: items.count) { tray.closeStack(entry) }
                             ForEach(items) { TrayCard(item: $0, tray: tray, thumbnails: tray.thumbnails) }
                         } else {
                             StackCard(entry: entry, tray: tray, thumbnails: tray.thumbnails)
@@ -275,14 +275,14 @@ struct StackCard: View {
                 if modifiers.contains(.command) || modifiers.contains(.shift) {
                     tray.click(entry.ids, modifiers: modifiers)
                 } else {
-                    tray.openStacks.insert(entry.id)
+                    tray.openStack(entry)
                 }
             },
             dragItems: { tray.dragItems(for: entry.ids) },
             menu: {
                 let menu = NSMenu()
                 menu.addItem(CaptureMenuItem(title: "Copy \(items.count) Captures") { tray.copy(items: items) })
-                menu.addItem(CaptureMenuItem(title: "Open Stack") { tray.openStacks.insert(entry.id) })
+                menu.addItem(CaptureMenuItem(title: "Open Stack") { tray.openStack(entry) })
                 menu.addItem(.separator())
                 menu.addItem(CaptureMenuItem(title: "Remove \(items.count) from Tray") { tray.remove(items: items) })
                 return menu
