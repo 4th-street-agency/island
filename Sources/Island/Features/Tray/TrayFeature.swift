@@ -199,15 +199,45 @@ final class TrayFeature: ObservableObject, IslandFeature {
     }
 
     func open(_ item: TrayItem) {
+        guard !isMissing(item) else { return reportMissing([item]) }
         if let url = store.fileURL(for: item) { NSWorkspace.shared.open(url) }
         else if let link = item.link, let url = URL(string: link) { NSWorkspace.shared.open(url) }
     }
 
     func reveal(_ item: TrayItem) {
+        guard !isMissing(item) else { return reportMissing([item]) }
         if let url = store.fileURL(for: item) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
     }
 
+    // MARK: Missing files (2026-10-30)
+
+    /// A file or image whose file was moved or deleted outside Island (checked each time a card draws).
+    func isMissing(_ item: TrayItem) -> Bool {
+        guard item.kind == .file || item.kind == .image else { return false }
+        guard let url = store.fileURL(for: item) else { return true }
+        return !FileManager.default.fileExists(atPath: url.path)
+    }
+
+    /// The folder a missing file was in, when that folder is still there (for "Show Original Location").
+    func originalLocation(of item: TrayItem) -> URL? {
+        guard let folder = store.fileURL(for: item)?.deletingLastPathComponent() else { return nil }
+        var isFolder: ObjCBool = false
+        return FileManager.default.fileExists(atPath: folder.path, isDirectory: &isFolder) && isFolder.boolValue ? folder : nil
+    }
+
+    func showOriginalLocation(of item: TrayItem) {
+        guard let folder = originalLocation(of: item) else { return }
+        NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: folder.path)
+    }
+
+    /// "File is missing" (or "N files are missing") with the first one's name.
+    func reportMissing(_ missing: [TrayItem]) {
+        guard let first = missing.first else { return }
+        showFailure(title: missing.count == 1 ? "File is missing" : "\(missing.count) files are missing", subtitle: first.name)
+    }
+
     func airDrop(_ item: TrayItem) {
+        guard !isMissing(item) else { return reportMissing([item]) }
         sendViaAirDrop([shareable(item)])
     }
 
@@ -340,6 +370,9 @@ final class TrayFeature: ObservableObject, IslandFeature {
     func copy(items: [TrayItem]) {
         let single = items.count == 1
         let writers = items.compactMap { pasteboardWriter(for: $0, imageData: true, tiff: single) }
+        // A missing file is skipped (spec "Errors and edge cases") and said so; the pasteboard is only cleared once
+        // there is something to write.
+        reportMissing(items.filter(isMissing))
         guard !writers.isEmpty else { return }
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()

@@ -31,21 +31,28 @@ final class TrayCardInteractionView: NSView, NSDraggingSource {
     var makeMenu: () -> NSMenu = { NSMenu() }
     private var downEvent: NSEvent?
     private var dragging = false
+    /// This press already found nothing to drag (and said so once).
+    private var refused = false
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func mouseDown(with event: NSEvent) {
         downEvent = event
         dragging = false
+        refused = false
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard !dragging, let down = downEvent, let tray else { return }
+        guard !dragging, !refused, let down = downEvent, let tray else { return }
         let a = down.locationInWindow, b = event.locationInWindow
         guard hypot(b.x - a.x, b.y - a.y) > 3 else { return }
         let items = dragItems()
         let writers = items.compactMap { tray.pasteboardWriter(for: $0) }
-        guard !writers.isEmpty else { return }
+        guard !writers.isEmpty else {
+            refused = true
+            tray.reportMissing(items.filter(tray.isMissing))
+            return
+        }
         dragging = true
         let image = TrayDragImage.make(items: items, tray: tray)
         let start = convert(a, from: nil)

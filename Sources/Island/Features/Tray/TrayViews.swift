@@ -6,10 +6,12 @@ import IslandCore
 final class ThumbnailCache: ObservableObject {
     @Published private(set) var images: [UUID: NSImage] = [:]
     private var pending = Set<UUID>()
+    /// Items Quick Look could not draw: asked once, not on every render.
+    private var failed = Set<UUID>()
 
     func thumbnail(for item: TrayItem, url: URL?) -> NSImage? {
         if let image = images[item.id] { return image }
-        guard let url, !pending.contains(item.id) else { return nil }
+        guard let url, !pending.contains(item.id), !failed.contains(item.id) else { return nil }
         pending.insert(item.id)
         let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: 128, height: 128), scale: 2,
                                                    representationTypes: .thumbnail)
@@ -18,17 +20,18 @@ final class ThumbnailCache: ObservableObject {
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     self.pending.remove(item.id)
-                    if let image { self.images[item.id] = image }
+                    if let image { self.images[item.id] = image } else { self.failed.insert(item.id) }
                 }
             }
         }
         return nil
     }
 
-    /// The file changed (an edit was saved): the next request makes a new thumbnail.
+    /// The file changed (an edit was saved) or the item is gone: the next request makes a new thumbnail.
     func invalidate(_ id: UUID) {
         images[id] = nil
         pending.remove(id)
+        failed.remove(id)
     }
 }
 
@@ -131,7 +134,17 @@ struct TrayThumbnail: View {
         Group {
             switch item.kind {
             case .file, .image:
-                if let image = thumbnails.thumbnail(for: item, url: tray.store.fileURL(for: item)) {
+                if tray.isMissing(item) {
+                    // Moved or deleted outside Island: a distinct look, not the loading placeholder.
+                    placeholder("questionmark.folder")
+                        .overlay(alignment: .bottom) {
+                            Text("Missing")
+                                .font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
+                                .padding(.horizontal, 6).padding(.vertical, 2)
+                                .background(Capsule().fill(Color.black.opacity(0.7)))
+                                .padding(.bottom, 6)
+                        }
+                } else if let image = thumbnails.thumbnail(for: item, url: tray.store.fileURL(for: item)) {
                     Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
                 } else {
                     placeholder(item.kind == .image ? "photo" : "doc.fill")
@@ -194,6 +207,7 @@ struct TrayCard: View {
                 .lineLimit(1).truncationMode(.middle)
                 .frame(width: 84)
         }
+        .opacity(tray.isMissing(item) ? 0.5 : 1)
         .padding(6)
         .modifier(SelectionLook(state: tray.selection.state(of: [item.id]), hovering: hovering))
         .overlay(TrayCardInteraction(
@@ -222,6 +236,17 @@ struct TrayCard: View {
     private func cardMenu() -> NSMenu {
         let menu = NSMenu()
         let many = tray.selection.contains(item.id) && tray.selection.count > 1
+        if tray.isMissing(item) {
+            // Nothing to open, copy or send: where it was, and a way out of the tray.
+            if tray.originalLocation(of: item) != nil {
+                menu.addItem(CaptureMenuItem(title: "Show Original Location") { tray.showOriginalLocation(of: item) })
+                menu.addItem(.separator())
+            }
+            menu.addItem(CaptureMenuItem(title: many ? "Remove \(tray.selection.count) Items from Tray" : "Remove from Tray") {
+                many ? tray.removeSelection() : tray.remove(item)
+            })
+            return menu
+        }
         menu.addItem(CaptureMenuItem(title: "Open") { tray.open(item) })
         if item.isImageFile, FeatureSwitch.capture.isOn, let edit = tray.onEdit { menu.addItem(CaptureMenuItem(title: "Edit") { edit(item) }) }
         if item.kind == .file || item.kind == .image {
