@@ -44,7 +44,7 @@ final class TrayCardInteractionView: NSView, NSDraggingSource {
         let a = down.locationInWindow, b = event.locationInWindow
         guard hypot(b.x - a.x, b.y - a.y) > 3 else { return }
         let items = dragItems()
-        let writers = items.compactMap(tray.pasteboardWriter(for:))
+        let writers = items.compactMap { tray.pasteboardWriter(for: $0) }
         guard !writers.isEmpty else { return }
         dragging = true
         let image = TrayDragImage.make(items: items, tray: tray)

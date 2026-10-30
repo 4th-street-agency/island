@@ -222,16 +222,7 @@ final class TrayFeature: ObservableObject, IslandFeature {
     }
 
     func copy(_ item: TrayItem) {
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        switch item.kind {
-        case .file, .image:
-            if let url = store.fileURL(for: item) { pasteboard.writeObjects([url as NSURL]) }
-        case .link:
-            pasteboard.setString(item.link ?? "", forType: .string)
-        case .text:
-            pasteboard.setString(item.text ?? "", forType: .string)
-        }
+        copy(items: [item])
     }
 
     func dragProvider(for item: TrayItem) -> NSItemProvider {
@@ -343,25 +334,47 @@ final class TrayFeature: ObservableObject, IslandFeature {
         copy(items: selectedItems)
     }
 
-    /// Every item as its own pasteboard item, in order: files and images as file URLs, links as URLs, text as strings.
+    /// Every item as its own pasteboard item, in order: files as file URLs, images as their file URL plus PNG data
+    /// (and TIFF when it is the only item, as the capture card copies), links as URLs, text as strings. Web apps
+    /// (Slack, Google Docs, claude.ai) paste the picture from the image data; Finder pastes the file.
     func copy(items: [TrayItem]) {
-        let writers = items.compactMap(pasteboardWriter(for:))
+        let single = items.count == 1
+        let writers = items.compactMap { pasteboardWriter(for: $0, imageData: true, tiff: single) }
         guard !writers.isEmpty else { return }
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.writeObjects(writers)
     }
 
-    func pasteboardWriter(for item: TrayItem) -> NSPasteboardWriting? {
+    /// One item's pasteboard writer; nil when its file is gone. `imageData` adds an image's PNG (and `tiff` its TIFF)
+    /// beside the file URL. Drags leave it out: the file URL is enough there and reading every file would delay the
+    /// drag's start.
+    func pasteboardWriter(for item: TrayItem, imageData: Bool = false, tiff: Bool = false) -> NSPasteboardWriting? {
         switch item.kind {
         case .file, .image:
             guard let url = store.fileURL(for: item), FileManager.default.fileExists(atPath: url.path) else { return nil }
-            return url as NSURL
+            guard imageData, item.isImageFile else { return url as NSURL }
+            return Self.imagePasteboardItem(url: url, tiff: tiff)
         case .link:
             return item.link.flatMap(URL.init(string:)).map { $0 as NSURL }
         case .text:
             return (item.text ?? "") as NSString
         }
+    }
+
+    /// One pasteboard item carrying the image's file URL and its PNG (a PNG file as is, anything else converted),
+    /// plus TIFF when asked. An unreadable file still gets its file URL.
+    private static func imagePasteboardItem(url: URL, tiff: Bool) -> NSPasteboardItem {
+        let item = NSPasteboardItem()
+        item.setString(url.absoluteString, forType: .fileURL)
+        guard let data = try? Data(contentsOf: url) else { return item }
+        let isPNG = data.starts(with: [0x89, 0x50, 0x4E, 0x47])
+        let rep = isPNG && !tiff ? nil : NSBitmapImageRep(data: data)
+        if let png = isPNG ? data : rep?.representation(using: .png, properties: [:]) {
+            item.setData(png, forType: .png)
+        }
+        if tiff, let tiffData = rep?.tiffRepresentation { item.setData(tiffData, forType: .tiff) }
+        return item
     }
 
     func removeSelection() {
