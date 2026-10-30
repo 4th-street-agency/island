@@ -35,9 +35,13 @@ final class FullScreenWatcher {
 
     func check() {
         let sizes = Self.frontmostWindowSizes()
+        // On the notched display a full screen window sits below the notch (`FullScreenMatch`).
+        func filled(_ screen: NSScreen) -> Bool {
+            sizes.contains { FullScreenMatch.fills(window: $0, screen: screen.frame.size, topInset: screen.safeAreaInsets.top) }
+        }
         // Screen breaks pause for a full screen app on any display, whatever the hide setting.
-        model.frontmostIsFullScreen = NSScreen.screens.contains { sizes.contains($0.frame.size) }
-        let hide = Prefs.bool(.hideInFullScreen) && screen().map { sizes.contains($0.frame.size) } == true
+        model.frontmostIsFullScreen = NSScreen.screens.contains(where: filled)
+        let hide = Prefs.bool(.hideInFullScreen) && screen().map(filled) == true
         guard model.isHiddenForFullScreen != hide else { return }
         withAnimation(IslandMotion.contentOut.animation) { model.isHiddenForFullScreen = hide }
     }
