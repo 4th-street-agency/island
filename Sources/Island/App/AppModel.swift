@@ -248,7 +248,8 @@ final class AppModel: ObservableObject {
         refresh()
         if machine.isExpanded != wasExpanded {
             // A click (on the island or its child) or a swipe down (also what the menu bar item and debug URLs send)
-            // is explicit intent; opening on hover is not, so a hover-opened panel never takes the keyboard.
+            // is explicit intent; opening on hover is not, so a hover-opened panel takes the keyboard only once it is
+            // clicked or the tray has a selection (`IslandWindowController`).
             let explicit = inputs.contains { input in
                 if case .clickChild = input { return true }
                 return input == .click || input == .swipeDown
@@ -269,6 +270,8 @@ final class AppModel: ObservableObject {
     /// Set by the window controller: the panel takes the keyboard (for Escape) only when opened on purpose,
     /// and gives it back as soon as it closes. Arguments: expanded, opened by explicit intent.
     var onExpandedChange: ((Bool, Bool) -> Void)?
+    /// Set by the window controller: makes the open panel key, for a tray selection made in a panel opened on hover.
+    var onWantsKeyboard: (() -> Void)?
 
     /// Recomputes the winning activity and shape; animates only when something visible changes.
     func refresh(now: Date = Date()) {
@@ -374,6 +377,8 @@ final class AppModel: ObservableObject {
     /// (Done, or the last selected item removed), the panel closes as if the pointer had just left.
     func syncTrayHold() {
         let hold = machine.isExpanded && machine.selectedTab == .tray && !tray.selection.isEmpty
+        // A selection is for the keyboard too (Escape, Command-A, Command-C), even in a panel opened on hover.
+        if hold { onWantsKeyboard?() }
         guard hold != machine.holdsOpen else { return }
         var next = machine
         next.holdsOpen = hold
