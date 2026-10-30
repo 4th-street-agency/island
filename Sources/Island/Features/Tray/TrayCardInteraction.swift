@@ -47,14 +47,16 @@ final class TrayCardInteractionView: NSView, NSDraggingSource {
         let a = down.locationInWindow, b = event.locationInWindow
         guard hypot(b.x - a.x, b.y - a.y) > 3 else { return }
         let items = dragItems()
-        let writers = items.compactMap { tray.pasteboardWriter(for: $0) }
+        // What actually moves: missing files drop out here, so the drag image and its count match the drop.
+        let moving = items.compactMap { item in tray.pasteboardWriter(for: item).map { (item, $0) } }
+        let writers = moving.map(\.1)
         guard !writers.isEmpty else {
             refused = true
             tray.reportMissing(items.filter(tray.isMissing))
             return
         }
         dragging = true
-        let image = TrayDragImage.make(items: items, tray: tray)
+        let image = TrayDragImage.make(items: moving.map(\.0), tray: tray)
         let start = convert(a, from: nil)
         let frame = CGRect(x: start.x - 40, y: start.y - 40, width: 80, height: 80)
         let draggingItems = writers.enumerated().map { index, writer -> NSDraggingItem in
@@ -86,15 +88,14 @@ final class TrayCardInteractionView: NSView, NSDraggingSource {
     }
 }
 
-/// Up to three thumbnails stacked, with a count when more than one item moves.
+/// Up to three thumbnails stacked, with a count when more than one item moves. `items` are exactly what is dragged.
 @MainActor
 enum TrayDragImage {
     static func make(items: [TrayItem], tray: TrayFeature) -> NSImage {
         let image = NSImage(size: NSSize(width: 80, height: 80))
         image.lockFocus()
         for (index, item) in items.prefix(3).enumerated().reversed() {
-            let thumbnail = tray.thumbnails.images[item.id]
-                ?? NSWorkspace.shared.icon(forFile: tray.fileURL(for: item)?.path ?? "/")
+            let thumbnail = picture(for: item, tray: tray)
             let rect = NSRect(x: 6 + CGFloat(index) * 5, y: 14 - CGFloat(index) * 5, width: 60, height: 60)
             NSGraphicsContext.saveGraphicsState()
             NSBezierPath(roundedRect: rect, xRadius: 9, yRadius: 9).addClip()
@@ -113,5 +114,20 @@ enum TrayDragImage {
         }
         image.unlockFocus()
         return image
+    }
+
+    /// The card's thumbnail when there is one, else the file's icon; links and text get their own type icons
+    /// rather than the disk icon.
+    private static func picture(for item: TrayItem, tray: TrayFeature) -> NSImage {
+        if let thumbnail = tray.thumbnails.images[item.id] { return thumbnail }
+        switch item.kind {
+        case .file, .image:
+            if let path = tray.fileURL(for: item)?.path { return NSWorkspace.shared.icon(forFile: path) }
+            return NSWorkspace.shared.icon(for: item.kind == .image ? .image : .data)
+        case .link:
+            return NSWorkspace.shared.icon(for: .internetShortcut)
+        case .text:
+            return NSWorkspace.shared.icon(for: .plainText)
+        }
     }
 }
