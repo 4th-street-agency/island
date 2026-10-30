@@ -81,7 +81,8 @@ struct BreaksSettings: View {
                               caption: "Catches a muted call with the camera off. Declined meetings never count.",
                               isOn: $calendarCalls)
                         .disabled(!meetings)
-                    ToggleRow(title: "Pause while a full screen app is in front", isOn: $fullScreen)
+                    ToggleRow(title: "Pause while a full screen app is in front",
+                              caption: "For up to 60 minutes at a time. After that, breaks count again.", isOn: $fullScreen)
                 }
                 SettingsGroup(title: "Time away") {
                     PickerRow(title: "Pause when idle for",

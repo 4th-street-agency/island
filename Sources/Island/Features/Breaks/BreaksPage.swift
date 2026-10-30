@@ -147,7 +147,7 @@ private struct BreakCountdownCard: View {
     // MARK: Text
 
     private var title: String {
-        enabled ? BreakText.title(for: scheduler.phase, now: now) : "Breaks are off"
+        enabled ? BreakText.title(for: scheduler.phase, now: now, callApp: breaks.callApp) : "Breaks are off"
     }
 
     private var readout: String {

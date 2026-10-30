@@ -74,13 +74,27 @@ public enum BreakText {
         return date.formatted(style)
     }
 
-    /// The line above the big countdown: "Break starts in", or why the count is stopped.
-    public static func title(for phase: BreakPhase, now: Date, calendar: Calendar = .autoupdatingCurrent) -> String {
+    /// The break live activity while a call, a full screen app or a screen recording holds the count (stress test
+    /// 2026-10-30): "Paused · Zoom" (the app on the call, when known), "Paused · call", "Paused · full screen",
+    /// "Paused · recording". nil in any other phase.
+    public static func livePaused(_ phase: BreakPhase, app: String?) -> String? {
+        switch phase {
+        case .paused(.meeting): return "Paused · \(app ?? "call")"
+        case .paused(.fullScreen): return "Paused · full screen"
+        case .paused(.recording): return "Paused · recording"
+        default: return nil
+        }
+    }
+
+    /// The line above the big countdown: "Break starts in", or why the count is stopped. `callApp` names the app on
+    /// a call, when known ("Paused: Zoom call").
+    public static func title(for phase: BreakPhase, now: Date, calendar: Calendar = .autoupdatingCurrent,
+                             callApp: String? = nil) -> String {
         switch phase {
         case .focusing, .countdown: return "Break starts in"
         case .waitingForTyping: return "Break is due"
         case .onBreak: return "On a break"
-        case .paused(.meeting): return "Paused: in a meeting"
+        case .paused(.meeting): return callApp.map { "Paused: \($0) call" } ?? "Paused: in a meeting"
         case .paused(.fullScreen): return "Paused: full screen app"
         case .paused(.recording): return "Paused: recording the screen"
         case .paused(.idle): return "Paused: idle"

@@ -1204,8 +1204,11 @@ private struct Rig {
         let away = rig.now
         rig.run(180, idleSince: away)
         #expect(rig.scheduler.showsLiveCountdown)
-        // Other pauses still hide it.
+        // A call keeps it too, dimmed (stress test 2026-10-30); a manual pause hides it.
         rig.run(1, paused: .meeting)
+        #expect(rig.scheduler.showsLiveCountdown)
+        rig.scheduler.pause(until: rig.now + 600, now: rig.now)
+        rig.run(1)
         #expect(!rig.scheduler.showsLiveCountdown)
     }
 

@@ -157,6 +157,11 @@ public struct BreakScheduler: Equatable, Sendable {
     public static let missesClearAway: TimeInterval = 30 * 60
     /// Shortening the interval never leaves the next break closer than this.
     public static let minimumLeadAfterSettings: TimeInterval = 60
+    /// A full screen app holds the count this long at most, then breaks count again (stress test 2026-10-30, so
+    /// full screen work still gets breaks).
+    public static let fullScreenCap: TimeInterval = 3600
+    /// Out of full screen longer than this (a break aside) ends the stretch, and the next one gets the full hour.
+    public static let fullScreenGap: TimeInterval = 60
 
     public private(set) var settings: BreakSettings
     public private(set) var focusSeconds: TimeInterval = 0
@@ -176,6 +181,9 @@ public struct BreakScheduler: Equatable, Sendable {
     /// The last tick a meeting or full screen app held the count. Idle time from before it never counts as away:
     /// a call with nobody touching the Mac is not a break.
     private var smartPausedAt: Date
+    /// The stretch of full screen that `fullScreenCap` measures: when it began and when it was last seen.
+    private var fullScreenSince: Date?
+    private var fullScreenSeenAt: Date?
     private var lastTickAt: Date
     /// Set between `sleep(now:)` and `wake(now:)`.
     private var asleepSince: Date?
@@ -225,12 +233,18 @@ public struct BreakScheduler: Equatable, Sendable {
     /// Focus time left before the break is due.
     public var focusUntilBreak: TimeInterval { max(0, dueFocus - focusSeconds) }
 
-    /// Whether the island shows the break live activity: while focus counts toward the next break, and while idle
-    /// paused (with a pause symbol, so it is there on coming back). Other pauses hide it (the Breaks page says why);
-    /// the pre-break countdown and the break itself take over from it.
-    public var showsLiveCountdown: Bool { phase == .focusing || isIdlePaused }
+    /// Whether the island shows the break live activity: while focus counts toward the next break, while idle
+    /// paused (with a pause symbol, so it is there on coming back), and while a smart pause holds it (dimmed, saying
+    /// why: stress test 2026-10-30). A manual pause hides it (the Breaks page says so); the pre-break countdown and
+    /// the break itself take over from it.
+    public var showsLiveCountdown: Bool { phase == .focusing || isIdlePaused || isSmartPaused }
 
     public var isIdlePaused: Bool { phase == .paused(.idle) }
+
+    /// A call, a full screen app or a screen recording holds the count.
+    public var isSmartPaused: Bool {
+        phase == .paused(.meeting) || phase == .paused(.fullScreen) || phase == .paused(.recording)
+    }
 
     /// How far focus has come toward the next break, 0...1, for the child circle's ring.
     public var progressToBreak: Double {
@@ -258,8 +272,10 @@ public struct BreakScheduler: Equatable, Sendable {
 
     // MARK: Tick
 
-    public mutating func tick(now: Date, input: BreakInput) -> [BreakEvent] {
+    public mutating func tick(now: Date, input sensed: BreakInput) -> [BreakEvent] {
         rollDay(now)
+        var input = sensed
+        if fullScreenCapped(now: now, reason: input.pausedReason) { input.pausedReason = .none }
         let gap = now.timeIntervalSince(lastTickAt)
         lastTickAt = now
         let smartPaused = input.pausedReason == .meeting || input.pausedReason == .fullScreen
@@ -495,6 +511,17 @@ public struct BreakScheduler: Equatable, Sendable {
         // Measured from the latest of the last input, the end of a break or reset, and the end of a smart pause.
         let quietSince = max(now.addingTimeInterval(-input.secondsSinceInput), focusResetAt, smartPausedAt)
         return now.timeIntervalSince(quietSince) >= settings.idlePause ? .idle : .none
+    }
+
+    /// Follows the stretch of full screen; true once it has held the count for `fullScreenCap`. A break inside the
+    /// stretch (Island in front) does not end it.
+    private mutating func fullScreenCapped(now: Date, reason: BreakPauseReason) -> Bool {
+        guard reason == .fullScreen || (isOnBreak && fullScreenSince != nil) else { return false }
+        if let seen = fullScreenSeenAt, now.timeIntervalSince(seen) > Self.fullScreenGap { fullScreenSince = nil }
+        let since = fullScreenSince ?? now
+        fullScreenSince = since
+        fullScreenSeenAt = now
+        return reason == .fullScreen && now.timeIntervalSince(since) >= Self.fullScreenCap
     }
 
     private mutating func due(_ now: Date, input: BreakInput) -> [BreakEvent] {

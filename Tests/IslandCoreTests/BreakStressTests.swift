@@ -83,6 +83,151 @@ import Testing
     }
 }
 
+/// A smart pause keeps the island countdown, dimmed, saying why; a full screen pause stops after an hour.
+@Suite struct BreakPauseReasonTests {
+    static let t0 = Date(timeIntervalSince1970: 1_000_000)
+
+    func scheduler() -> BreakScheduler {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        return BreakScheduler(now: Self.t0, calendar: calendar)
+    }
+
+    func tick(_ scheduler: inout BreakScheduler, at now: Date, paused: BreakPauseReason) {
+        _ = scheduler.tick(now: now, input: BreakInput(secondsSinceInput: 0, secondsSinceTyping: 1_000, pausedReason: paused))
+    }
+
+    @Test(arguments: [BreakPauseReason.meeting, .fullScreen, .recording])
+    func aSmartPauseKeepsTheIslandCountdown(reason: BreakPauseReason) {
+        var breaks = scheduler()
+        tick(&breaks, at: Self.t0 + 1, paused: reason)
+        #expect(breaks.phase == .paused(reason))
+        #expect(breaks.showsLiveCountdown)
+    }
+
+    @Test func aManualPauseStillHidesIt() {
+        var breaks = scheduler()
+        breaks.pause(until: Self.t0 + 600, now: Self.t0)
+        tick(&breaks, at: Self.t0 + 1, paused: .none)
+        #expect(!breaks.showsLiveCountdown)
+    }
+
+    @Test func theIslandSaysWhy() {
+        #expect(BreakText.livePaused(.paused(.meeting), app: "Zoom") == "Paused · Zoom")
+        #expect(BreakText.livePaused(.paused(.meeting), app: nil) == "Paused · call")
+        #expect(BreakText.livePaused(.paused(.fullScreen), app: "Zoom") == "Paused · full screen")
+        #expect(BreakText.livePaused(.paused(.recording), app: nil) == "Paused · recording")
+        #expect(BreakText.livePaused(.paused(.idle), app: nil) == nil)
+        #expect(BreakText.livePaused(.paused(.manual(until: Self.t0)), app: nil) == nil)
+        #expect(BreakText.livePaused(.focusing, app: "Zoom") == nil)
+    }
+
+    @Test func theBreaksPageNamesTheAppOnTheCall() {
+        #expect(BreakText.title(for: .paused(.meeting), now: Self.t0, callApp: "Zoom") == "Paused: Zoom call")
+        #expect(BreakText.title(for: .paused(.meeting), now: Self.t0, callApp: nil) == "Paused: in a meeting")
+        #expect(BreakText.title(for: .paused(.fullScreen), now: Self.t0, callApp: "Zoom") == "Paused: full screen app")
+    }
+
+    @Test func aFullScreenPauseEndsAfterAnHour() {
+        var breaks = scheduler()
+        var now = Self.t0
+        // The hour runs from the first full screen tick.
+        for _ in 0..<3600 {
+            now += 1
+            tick(&breaks, at: now, paused: .fullScreen)
+        }
+        #expect(breaks.phase == .paused(.fullScreen))
+        #expect(breaks.focusSeconds == 0)
+        now += 1
+        tick(&breaks, at: now, paused: .fullScreen)
+        #expect(breaks.phase == .focusing)
+        // Breaks count again while the full screen app stays in front.
+        for _ in 0..<120 {
+            now += 1
+            tick(&breaks, at: now, paused: .fullScreen)
+        }
+        #expect(breaks.focusSeconds >= 119)
+    }
+
+    @Test func leavingFullScreenForMoreThanAMinuteStartsTheHourOver() {
+        var breaks = scheduler()
+        var now = Self.t0
+        for _ in 0..<3000 {
+            now += 1
+            tick(&breaks, at: now, paused: .fullScreen)
+        }
+        for _ in 0..<61 {
+            now += 1
+            tick(&breaks, at: now, paused: .none)
+        }
+        for _ in 0..<3000 {
+            now += 1
+            tick(&breaks, at: now, paused: .fullScreen)
+        }
+        #expect(breaks.phase == .paused(.fullScreen))
+    }
+
+    @Test func aMomentOutOfFullScreenDoesNotStartTheHourOver() {
+        var breaks = scheduler()
+        var now = Self.t0
+        for _ in 0..<3000 {
+            now += 1
+            tick(&breaks, at: now, paused: .fullScreen)
+        }
+        for _ in 0..<5 {
+            now += 1
+            tick(&breaks, at: now, paused: .none)
+        }
+        for _ in 0..<601 {
+            now += 1
+            tick(&breaks, at: now, paused: .fullScreen)
+        }
+        #expect(breaks.phase == .focusing)
+    }
+
+    @Test func callsAndRecordingsAreNeverCapped() {
+        var breaks = scheduler()
+        var now = Self.t0
+        for _ in 0..<4000 {
+            now += 1
+            tick(&breaks, at: now, paused: .meeting)
+        }
+        #expect(breaks.phase == .paused(.meeting))
+    }
+}
+
+/// The apps a call can ring in, and the names the island gives them.
+@Suite struct CallAppsTests {
+    @Test func knownCallAppsAndTheirHelpersAreNamed() {
+        #expect(CallApps.knownName(bundleID: "us.zoom.xos") == "Zoom")
+        #expect(CallApps.knownName(bundleID: "com.tinyspeck.slackmacgap.helper") == "Slack")
+        #expect(CallApps.knownName(bundleID: "com.apple.FaceTime") == "FaceTime")
+        #expect(CallApps.knownName(bundleID: "com.apple.mobilephone") == "Phone")
+        #expect(CallApps.knownName(bundleID: "com.microsoft.teams2") == "Microsoft Teams")
+        #expect(CallApps.knownName(bundleID: "com.hnc.Discord") == "Discord")
+        #expect(CallApps.knownName(bundleID: "Cisco-Systems.Spark") == "Webex")
+    }
+
+    @Test func browsersAreNotCallApps() {
+        #expect(CallApps.knownName(bundleID: "com.google.Chrome") == nil)
+        #expect(CallApps.knownName(bundleID: "com.google.Chrome.helper") == nil)
+        #expect(CallApps.knownName(bundleID: "com.apple.Safari") == nil)
+        #expect(CallApps.knownName(bundleID: nil) == nil)
+        // A prefix that is not a dot boundary is another app.
+        #expect(CallApps.knownName(bundleID: "us.zoom.xosother") == nil)
+    }
+
+    @Test func theNameOnTheIslandPrefersTheKnownNameThenTheAppsOwnWithoutHelper() {
+        #expect(CallApps.displayName(bundleID: "us.zoom.xos", localizedName: "zoom.us") == "Zoom")
+        #expect(CallApps.displayName(bundleID: "com.google.Chrome.helper",
+                                     localizedName: "Google Chrome Helper (Renderer)") == "Google Chrome")
+        #expect(CallApps.displayName(bundleID: nil, localizedName: "Arc Helper") == "Arc")
+        #expect(CallApps.displayName(bundleID: nil, localizedName: "Around") == "Around")
+        #expect(CallApps.displayName(bundleID: nil, localizedName: nil) == nil)
+        #expect(CallApps.displayName(bundleID: nil, localizedName: " ") == nil)
+    }
+}
+
 /// Music a break paused comes back only to someone who is there, on the same output (stress test 2026-10-30).
 @Suite struct BreakMusicResumeTests {
     let t0 = Date(timeIntervalSince1970: 1_000_000)

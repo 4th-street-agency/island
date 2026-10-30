@@ -42,6 +42,10 @@ final class BreaksFeature: ObservableObject, IslandFeature {
     private var callHold = CallHold()
     /// What `callHold` said on the last tick.
     private var callHeld = false
+    /// The app on the call that holds the count, for "Paused · Zoom" in the island and on the Breaks page. nil when
+    /// not known (the camera alone, a calendar meeting).
+    @Published private(set) var callApp: String?
+    private var callAppCache: (pid: Int32, name: String?)?
     private var mediaPause = BreakMediaPause()
     /// The break muffle (2026-10-09). Wired to breaks in Task 4; the debug route drives it directly.
     let muffler = AudioMuffler()
@@ -289,6 +293,8 @@ final class BreaksFeature: ObservableObject, IslandFeature {
             callHeld = callHold.update(now: now, processes: microphone.processes, camera: camera.isInUse,
                                        excluding: ProcessInfo.processInfo.processIdentifier)
         }
+        let app = callHeld ? recorderName() : nil
+        if app != callApp { callApp = app }
         let input = BreakInput(secondsSinceInput: sinceInput,
                                secondsSinceTyping: InputSensing.secondsSinceTyping(),
                                pausedReason: smartPause())
@@ -303,6 +309,16 @@ final class BreaksFeature: ObservableObject, IslandFeature {
             sendMedia(command)
         }
         if now.timeIntervalSince(lastProgressSave) >= Self.progressSaveInterval { saveProgress(now: now) }
+    }
+
+    /// The name of the app that last recorded (`CallHold.recorder`), looked up once per process.
+    private func recorderName() -> String? {
+        guard let pid = callHold.recorder else { return nil }
+        if let cache = callAppCache, cache.pid == pid { return cache.name }
+        let name = CallApps.displayName(bundleID: microphone.processes.first { $0.pid == pid }?.bundleID,
+                                        localizedName: NSRunningApplication(processIdentifier: pid)?.localizedName)
+        callAppCache = (pid, name)
+        return name
     }
 
     private func smartPause() -> BreakPauseReason {
@@ -404,12 +420,18 @@ final class BreaksFeature: ObservableObject, IslandFeature {
         var urgent: Bool
         var progress: Double
         var paused: Bool
+        /// A smart pause: grey, with the reason as the text.
+        var dimmed: Bool
     }
+
+    /// Grey for the live activity while a smart pause holds the count.
+    static let dimmedHex = "#8E8E93"
 
     /// The break live activity (spec 5.1): steaming cup symbol and "12m" ("45s" in the last minute, amber), with a ring of
     /// focus toward the next break for the child circle. Only while breaks are on, the setting is on and focus is
-    /// counting, or idle paused (then a pause symbol, never amber); other pauses hide it, and the pre-break countdown
-    /// and the break take over from it.
+    /// counting, or idle paused (then a pause symbol, never amber), or smart paused (a pause symbol, grey, and why:
+    /// "Paused · Zoom", stress test 2026-10-30); a manual pause hides it, and the pre-break countdown and the break
+    /// take over from it.
     private func publishLive(_ now: Date) {
         guard isEnabled, showLive, scheduler.showsLiveCountdown, liveHiddenUntil.map({ now >= $0 }) ?? true else {
             if shownLive != nil { hub.send(.remove(id: Self.liveID)) }
@@ -417,17 +439,20 @@ final class BreaksFeature: ObservableObject, IslandFeature {
             return
         }
         let left = scheduler.focusUntilBreak
-        let paused = scheduler.isIdlePaused
-        let snapshot = LiveSnapshot(text: BreakText.liveCountdown(left),
+        let reason = BreakText.livePaused(scheduler.phase, app: callApp)
+        let paused = scheduler.isIdlePaused || reason != nil
+        let snapshot = LiveSnapshot(text: reason ?? BreakText.liveCountdown(left),
                                     urgent: !paused && BreakText.liveCountdownIsUrgent(left),
-                                    progress: (scheduler.progressToBreak * 200).rounded() / 200, paused: paused)
+                                    progress: (scheduler.progressToBreak * 200).rounded() / 200, paused: paused,
+                                    dimmed: reason != nil)
         guard snapshot != shownLive else { return }
         if shownLive == nil { liveSince = now }
         shownLive = snapshot
         hub.send(.upsert(LiveActivity(id: Self.liveID, kind: .screenBreak, presentation: .compact, startedAt: liveSince,
                                       title: paused ? "Breaks paused" : "Next break", subtitle: snapshot.text,
                                       symbol: paused ? IslandSymbols.breaksPaused : IslandSymbols.screenBreak,
-                                      tintHex: snapshot.urgent ? Self.tintHex : nil, progress: snapshot.progress,
+                                      tintHex: snapshot.dimmed ? Self.dimmedHex : (snapshot.urgent ? Self.tintHex : nil),
+                                      progress: snapshot.progress,
                                       priority: Self.livePriority, ongoing: true)))
     }
 
