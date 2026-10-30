@@ -637,10 +637,51 @@ public struct AudioProcessInput: Equatable, Sendable {
     /// `kAudioProcessPropertyIsRunningInput`: recording from any input device. Playing audio (music on AirPods)
     /// does not set it.
     public var isRunningInput: Bool
+    /// `kAudioProcessPropertyIsRunningOutput`: playing to any output device.
+    public var isRunningOutput: Bool
+    /// `kAudioProcessPropertyBundleID`, when it has one (a helper's own, such as "com.tinyspeck.slackmacgap.helper").
+    public var bundleID: String?
 
-    public init(pid: Int32, isRunningInput: Bool) {
+    public init(pid: Int32, isRunningInput: Bool, isRunningOutput: Bool = false, bundleID: String? = nil) {
         self.pid = pid
         self.isRunningInput = isRunningInput
+        self.isRunningOutput = isRunningOutput
+        self.bundleID = bundleID
+    }
+}
+
+/// Whether the Mac is still on a call by the microphone and camera (stress test 2026-10-30). Muting can make the
+/// call app let go of the microphone, so a call is held while the app that last recorded still plays audio, and for
+/// three minutes after the last microphone or camera signal.
+public struct CallHold: Equatable, Sendable {
+    public static let hold: TimeInterval = 180
+    /// The last time another app recorded, the camera was on, or a call was answered from a break.
+    public private(set) var lastSignalAt: Date?
+    /// The process that last recorded, kept while it plays audio, then forgotten.
+    public private(set) var recorder: Int32?
+
+    public init() {}
+
+    /// Called once a second with every audio process and whether a camera is on. True while on a call.
+    public mutating func update(now: Date, processes: [AudioProcessInput], camera: Bool, excluding ownPID: Int32) -> Bool {
+        let others = processes.filter { $0.pid != ownPID }
+        let recorders = others.filter(\.isRunningInput).map(\.pid).sorted()
+        if let first = recorders.first {
+            if !(recorder.map(recorders.contains) ?? false) { recorder = first }
+            lastSignalAt = now
+        }
+        if camera { lastSignalAt = now }
+        if !recorders.isEmpty || camera { return true }
+        if let recorder {
+            if others.contains(where: { $0.pid == recorder && $0.isRunningOutput }) { return true }
+            self.recorder = nil
+        }
+        return lastSignalAt.map { now.timeIntervalSince($0) < Self.hold } ?? false
+    }
+
+    /// "Answer call" on a break screen: a call is about to start, so it holds as if the microphone had been used.
+    public mutating func answered(now: Date) {
+        lastSignalAt = now
     }
 }
 

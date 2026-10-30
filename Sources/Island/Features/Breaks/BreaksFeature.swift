@@ -38,6 +38,10 @@ final class BreaksFeature: ObservableObject, IslandFeature {
     private let hub: ActivityHub
     private let microphone = MicrophoneMonitor()
     private let camera = CameraMonitor()
+    /// The microphone and camera side of the call pause, held through a muted call (stress test 2026-10-30).
+    private var callHold = CallHold()
+    /// What `callHold` said on the last tick.
+    private var callHeld = false
     private var mediaPause = BreakMediaPause()
     /// The break muffle (2026-10-09). Wired to breaks in Task 4; the debug route drives it directly.
     let muffler = AudioMuffler()
@@ -107,6 +111,8 @@ final class BreaksFeature: ObservableObject, IslandFeature {
         } else {
             microphone.stop()
             camera.stop()
+            callHold = CallHold()
+            callHeld = false
         }
         publishLive(Date())
     }
@@ -268,6 +274,10 @@ final class BreaksFeature: ObservableObject, IslandFeature {
                 sinceInput = max(sinceInput, now.timeIntervalSince(since))
             }
         }
+        if pauseForMeetings {
+            callHeld = callHold.update(now: now, processes: microphone.processes, camera: camera.isInUse,
+                                       excluding: ProcessInfo.processInfo.processIdentifier)
+        }
         let input = BreakInput(secondsSinceInput: sinceInput,
                                secondsSinceTyping: InputSensing.secondsSinceTyping(),
                                pausedReason: smartPause())
@@ -281,7 +291,8 @@ final class BreaksFeature: ObservableObject, IslandFeature {
     private func smartPause() -> BreakPauseReason {
         if screenRecording() { return .recording }
         if let until = debugCallUntil, Date() < until { return .meeting }
-        if pauseForMeetings && CallDetection.isOnCall(microphone: microphone.isInUse, camera: camera.isInUse,
+        // The microphone and camera come through the hold (`callHeld` already counts the camera).
+        if pauseForMeetings && CallDetection.isOnCall(microphone: callHeld, camera: camera.isInUse,
                                                       calendarCall: calendarCallInProgress(),
                                                       useCalendar: pauseForCalendar) {
             return .meeting
@@ -526,19 +537,20 @@ enum InputSensing {
     }
 }
 
-/// Whether another app is recording from any input (a call or meeting), kept current by CoreAudio listeners on
-/// the process list and on each process's `kAudioProcessPropertyIsRunningInput` (macOS 14+). The listeners run on
-/// a private queue; the tick only reads `isInUse`, so it makes no CoreAudio calls. Playing audio, even through a
-/// headset whose mic is the default input, does not count.
+/// The audio processes (each recording, playing, its bundle ID), for the call pause and its hold, kept current by
+/// CoreAudio listeners on the process list and on each process's `kAudioProcessPropertyIsRunningInput` and
+/// `kAudioProcessPropertyIsRunningOutput` (macOS 14+). The listeners run on a private queue; the tick only reads
+/// `processes`, so it makes no CoreAudio calls. Playing audio, even through a headset whose mic is the default
+/// input, does not count as recording.
 @MainActor
 final class MicrophoneMonitor {
-    private(set) var isInUse = false
+    private(set) var processes: [AudioProcessInput] = []
     private var watcher: AudioProcessWatcher?
 
     func start() {
         guard watcher == nil else { return }
-        let watcher = AudioProcessWatcher { [weak self] recording in
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.isInUse = recording } }
+        let watcher = AudioProcessWatcher { [weak self] processes in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.processes = processes } }
         }
         self.watcher = watcher
         watcher.start()
@@ -547,7 +559,7 @@ final class MicrophoneMonitor {
     func stop() {
         watcher?.stop()
         watcher = nil
-        isInUse = false
+        processes = []
     }
 }
 
@@ -606,21 +618,20 @@ final class CameraMonitor {
 /// The CoreAudio side of `MicrophoneMonitor`. Every call and listener runs on `queue`.
 final class AudioProcessWatcher: @unchecked Sendable {
     private let queue = DispatchQueue(label: "island.breaks.microphone")
-    private let onChange: @Sendable (Bool) -> Void
-    private let ownPID = ProcessInfo.processInfo.processIdentifier
+    private let onChange: @Sendable ([AudioProcessInput]) -> Void
     private var listListener: AudioObjectPropertyListenerBlock?
-    private var inputListeners: [AudioObjectID: AudioObjectPropertyListenerBlock] = [:]
+    /// One listener per process, on both its input and its output state.
+    private var listeners: [AudioObjectID: AudioObjectPropertyListenerBlock] = [:]
     private var pids: [AudioObjectID: pid_t] = [:]
-    private var last: Bool?
+    private var bundleIDs: [AudioObjectID: String] = [:]
+    private var last: [AudioProcessInput]?
 
     private static var listAddress = AudioObjectPropertyAddress(
         mSelector: kAudioHardwarePropertyProcessObjectList, mScope: kAudioObjectPropertyScopeGlobal,
         mElement: kAudioObjectPropertyElementMain)
-    private static var inputAddress = AudioObjectPropertyAddress(
-        mSelector: kAudioProcessPropertyIsRunningInput, mScope: kAudioObjectPropertyScopeGlobal,
-        mElement: kAudioObjectPropertyElementMain)
+    private static let watchedSelectors = [kAudioProcessPropertyIsRunningInput, kAudioProcessPropertyIsRunningOutput]
 
-    init(onChange: @escaping @Sendable (Bool) -> Void) {
+    init(onChange: @escaping @Sendable ([AudioProcessInput]) -> Void) {
         self.onChange = onChange
     }
 
@@ -641,47 +652,76 @@ final class AudioProcessWatcher: @unchecked Sendable {
                 AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, queue, listListener)
             }
             listListener = nil
-            for (process, listener) in inputListeners {
-                var address = Self.inputAddress
-                AudioObjectRemovePropertyListenerBlock(process, &address, queue, listener)
-            }
-            inputListeners = [:]
+            for (process, listener) in listeners { removeListener(listener, from: process) }
+            listeners = [:]
             pids = [:]
+            bundleIDs = [:]
         }
     }
 
-    /// Re-reads the process list, listens to newcomers, drops the gone, and reports when the answer changes.
+    /// Re-reads the process list, listens to newcomers, drops the gone, and reports when anything changed.
     private func refresh() {
         guard listListener != nil else { return }
         let processes = Set(Self.processObjects())
-        for gone in Set(inputListeners.keys).subtracting(processes) {
-            var address = Self.inputAddress
-            if let listener = inputListeners[gone] {
-                AudioObjectRemovePropertyListenerBlock(gone, &address, queue, listener)
-            }
-            inputListeners[gone] = nil
+        for gone in Set(listeners.keys).subtracting(processes) {
+            if let listener = listeners[gone] { removeListener(listener, from: gone) }
+            listeners[gone] = nil
             pids[gone] = nil
+            bundleIDs[gone] = nil
         }
-        for process in processes where inputListeners[process] == nil {
+        for process in processes where listeners[process] == nil {
             let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.report() }
-            var address = Self.inputAddress
-            if AudioObjectAddPropertyListenerBlock(process, &address, queue, listener) == noErr {
-                inputListeners[process] = listener
+            var added = false
+            for selector in Self.watchedSelectors {
+                var address = Self.address(selector)
+                if AudioObjectAddPropertyListenerBlock(process, &address, queue, listener) == noErr { added = true }
             }
+            if added { listeners[process] = listener }
             pids[process] = Self.read(process, kAudioProcessPropertyPID, as: pid_t.self) ?? 0
+            bundleIDs[process] = Self.bundleID(of: process)
         }
         report()
     }
 
-    private func report() {
-        let states = pids.map { process, pid in
-            AudioProcessInput(pid: pid, isRunningInput: (Self.read(process, kAudioProcessPropertyIsRunningInput,
-                                                                   as: UInt32.self) ?? 0) != 0)
+    private func removeListener(_ listener: @escaping AudioObjectPropertyListenerBlock, from process: AudioObjectID) {
+        for selector in Self.watchedSelectors {
+            var address = Self.address(selector)
+            AudioObjectRemovePropertyListenerBlock(process, &address, queue, listener)
         }
-        let recording = MicrophoneUse.isRecording(states, excluding: ownPID)
-        guard recording != last else { return }
-        last = recording
-        onChange(recording)
+    }
+
+    private func report() {
+        let states = pids.keys.sorted().map { Self.state(of: $0, pid: pids[$0] ?? 0, bundleID: bundleIDs[$0]) }
+        guard states != last else { return }
+        last = states
+        onChange(states)
+    }
+
+    /// Every process with audio now, read directly (the break screen's check for a call app, once a second).
+    static func snapshot() -> [AudioProcessInput] {
+        processObjects().map { state(of: $0, pid: read($0, kAudioProcessPropertyPID, as: pid_t.self) ?? 0,
+                                     bundleID: bundleID(of: $0)) }
+    }
+
+    private static func state(of process: AudioObjectID, pid: pid_t, bundleID: String?) -> AudioProcessInput {
+        AudioProcessInput(pid: pid,
+                          isRunningInput: (read(process, kAudioProcessPropertyIsRunningInput, as: UInt32.self) ?? 0) != 0,
+                          isRunningOutput: (read(process, kAudioProcessPropertyIsRunningOutput, as: UInt32.self) ?? 0) != 0,
+                          bundleID: bundleID)
+    }
+
+    private static func address(_ selector: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
+        AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal,
+                                   mElement: kAudioObjectPropertyElementMain)
+    }
+
+    static func bundleID(of process: AudioObjectID) -> String? {
+        var address = address(kAudioProcessPropertyBundleID)
+        var id: Unmanaged<CFString>?
+        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        guard AudioObjectGetPropertyData(process, &address, 0, nil, &size, &id) == noErr, let id else { return nil }
+        let text = id.takeRetainedValue() as String
+        return text.isEmpty ? nil : text
     }
 
     static func processObjects() -> [AudioObjectID] {
