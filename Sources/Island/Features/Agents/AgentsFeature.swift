@@ -246,6 +246,7 @@ final class AgentsFeature: ObservableObject, IslandFeature {
         if sorted != sessions { sessions = sorted }
         onWorkingChange?(store.anyWorking)
 
+        let pillText = AgentWaitingText.pill(for: sorted.filter { $0.state.isWaiting })
         var waitingIDs = Set<String>()
         for session in sorted {
             if case .waiting(let message) = session.state {
@@ -260,7 +261,7 @@ final class AgentsFeature: ObservableObject, IslandFeature {
                 }
                 hub.send(.upsert(LiveActivity(
                     id: "agent.\(session.id)", kind: .agentWaiting, presentation: .compact,
-                    startedAt: session.updatedAt, subtitle: "Needs you",
+                    startedAt: session.updatedAt, subtitle: pillText,
                     symbol: "hand.raised.fill", tintHex: "#FF5FA2")))
             }
             if previous[session.id] == .working, session.state == .idle || session.state == .finished {
