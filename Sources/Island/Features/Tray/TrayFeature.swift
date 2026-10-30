@@ -199,6 +199,8 @@ final class TrayFeature: ObservableObject, IslandFeature {
     }
 
     func open(_ item: TrayItem) {
+        // Opening hands the item to another app: the selection (and the panel's hold on it) ends here.
+        clearSelection()
         guard !isMissing(item) else { return reportMissing([item]) }
         if let url = store.fileURL(for: item) { NSWorkspace.shared.open(url) }
         else if let link = item.link, let url = URL(string: link) { NSWorkspace.shared.open(url) }
