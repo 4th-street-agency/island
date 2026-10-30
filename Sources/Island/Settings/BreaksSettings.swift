@@ -78,7 +78,7 @@ struct BreaksSettings: View {
                     ToggleRow(title: "Pause during meetings and calls",
                               caption: "While an app uses the microphone or the camera.", isOn: $meetings)
                     ToggleRow(title: "Also pause during calendar meetings with a join link",
-                              caption: "Catches a muted call with the camera off. Declined meetings never count.",
+                              caption: "Catches a muted call with the camera off. Only meetings with other people that you accepted or organized, up to 4 hours long.",
                               isOn: $calendarCalls)
                         .disabled(!meetings)
                     ToggleRow(title: "Pause while a full screen app is in front",

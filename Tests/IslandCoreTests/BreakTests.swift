@@ -1281,11 +1281,23 @@ private struct Rig {
     let now = Date(timeIntervalSince1970: 1_790_000_000)
 
     func event(_ id: String, start: TimeInterval, length: TimeInterval = 1800, link: Bool = true,
-               allDay: Bool = false, declined: Bool = false) -> CalendarItem {
+               allDay: Bool = false, declined: Bool = false, others: Bool = true, accepted: Bool = true) -> CalendarItem {
         CalendarItem(id: id, title: id, start: now + start, end: now + start + length, isAllDay: allDay,
                      colorHex: nil,
                      meetingLink: link ? MeetingLink(url: URL(string: "https://meet.google.com/abc-defg-hij")!, provider: .meet) : nil,
-                     location: nil, declined: declined)
+                     location: nil, declined: declined, hasOtherAttendees: others, accepted: accepted)
+    }
+
+    /// Stress test 2026-10-30: a focus block or a reminder with a link is not a call.
+    @Test func onlyAnAcceptedMeetingWithSomeoneElseIsACall() {
+        #expect(EventPicker.callInProgress([event("solo", start: -300, others: false)], now: now) == nil)
+        #expect(EventPicker.callInProgress([event("maybe", start: -300, accepted: false)], now: now) == nil)
+        #expect(EventPicker.callInProgress([event("standup", start: -300)], now: now)?.id == "standup")
+    }
+
+    @Test func meetingsLongerThanFourHoursAreNotCalls() {
+        #expect(EventPicker.callInProgress([event("workshop", start: -300, length: 4 * 3600)], now: now)?.id == "workshop")
+        #expect(EventPicker.callInProgress([event("day", start: -300, length: 4 * 3600 + 60)], now: now) == nil)
     }
 
     @Test func aMeetingWithALinkInProgressIsACall() {
