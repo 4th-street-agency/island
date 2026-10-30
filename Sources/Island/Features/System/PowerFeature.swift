@@ -43,16 +43,34 @@ final class PowerFeature: IslandFeature {
     private func check() {
         let current = Self.snapshot()
         for event in PowerEventDetector.events(from: last, to: current, lowThreshold: Prefs.int(.lowBatteryThreshold)) {
-            announce(event)
+            if case .pluggedInNotCharging(let percent) = event {
+                confirmNotCharging(percent)
+            } else {
+                announce(event)
+            }
         }
         last = current
+    }
+
+    /// The charging flag can lag the moment the cable goes in, so wait a moment before saying it is not charging.
+    private func confirmNotCharging(_ percent: Int?) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.source != nil else { return }
+                let now = Self.snapshot()
+                guard now.onAC else { return }
+                self.announce(now.charging ? .pluggedIn(now.percent ?? percent) : .pluggedInNotCharging(now.percent ?? percent))
+            }
+        }
     }
 
     private func announce(_ event: PowerEvent) {
         let content: (title: String, subtitle: String?, symbol: String, tint: String) = switch event {
         case .pluggedIn(let percent): ("Charging", percent.map { "\($0)%" }, "bolt.fill", "#34C759")
         case .unplugged(let percent): ("On battery", percent.map { "\($0)%" }, "battery.75percent", "#FFFFFF")
+        case .pluggedInNotCharging(let percent): ("Plugged in, not charging", percent.map { "\($0)%" }, "powerplug.fill", "#FFFFFF")
         case .lowBattery(let percent): ("Low battery", "\(percent)%", "battery.25percent", "#FF453A")
+        case .criticalBattery(let percent): ("Battery almost empty", "\(percent)%", "battery.0percent", "#FF453A")
         case .fullyCharged: ("Fully charged", "100%", "battery.100percent.bolt", "#34C759")
         case .lowPowerModeOn: ("Low Power Mode", "On", "leaf.fill", "#FFD60A")
         }
