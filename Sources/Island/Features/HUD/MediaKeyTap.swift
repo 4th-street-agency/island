@@ -24,6 +24,7 @@ final class MediaKeyTap: @unchecked Sendable {
     private var tap: CFMachPort?
     private var runLoop: CFRunLoop?
     private var lastChange: (change: Change, at: Date)?
+    private var lastBrightnessKey: Date?
 
     /// One tap run. Created on that run's own thread, used only there and only while its run loop runs, so a
     /// stop then start never shares press state with a callback still finishing on the old thread.
@@ -49,6 +50,11 @@ final class MediaKeyTap: @unchecked Sendable {
             guard let lastChange, Date().timeIntervalSince(lastChange.at) <= interval else { return nil }
             return lastChange.change
         }
+    }
+
+    /// Seconds since a brightness key went down, whether Island took the press or let it through; nil if none yet.
+    func secondsSinceBrightnessKey() -> TimeInterval? {
+        lock.withLock { lastBrightnessKey.map { Date().timeIntervalSince($0) } }
     }
 
     var isRunning: Bool { lock.withLock { tap != nil } }
@@ -127,6 +133,10 @@ final class MediaKeyTap: @unchecked Sendable {
               let nsEvent = NSEvent(cgEvent: event),
               let key = MediaKeyEvent(subtype: Int(nsEvent.subtype.rawValue), data1: nsEvent.data1)
         else { return Unmanaged.passUnretained(event) }
+
+        if key.isDown, key.key == .brightnessUp || key.key == .brightnessDown {
+            lock.withLock { lastBrightnessKey = Date() }
+        }
 
         let flags = event.flags
         let fine = flags.contains(.maskAlternate) && flags.contains(.maskShift)
