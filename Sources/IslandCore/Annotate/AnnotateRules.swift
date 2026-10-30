@@ -10,6 +10,14 @@ extension MarkGeometry {
     }
 }
 
+/// A text mark's lines, for sizing the field it is typed in.
+public enum MarkText {
+    /// Lines as typed: a new line at the end starts an empty line, which the field must show.
+    public static func lineCount(_ string: String) -> Int {
+        string.replacingOccurrences(of: "\r\n", with: "\n").reduce(1) { $1 == "\n" || $1 == "\r" ? $0 + 1 : $0 }
+    }
+}
+
 /// Where Done writes (final review I-3). Only Island's own PNG copies are overwritten; a macOS screenshot the tray only
 /// points at, or an image that is not a PNG, gets a new tray copy, so the original is never changed.
 public enum AnnotateSave: Equatable, Sendable {
