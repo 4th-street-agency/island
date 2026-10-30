@@ -45,18 +45,20 @@ struct TrayPage: View {
                               radii: IslandCorners(top: IslandMetrics.panelCardRadius, bottom: IslandMetrics.panelCardRadius))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             Group {
-                if tray.items.isEmpty && downloads.active.isEmpty {
+                if tray.items.isEmpty && downloads.active.isEmpty && tray.removals.isEmpty {
                     EmptyPanelState(symbol: "tray", title: "The tray is empty",
                                     detail: "Drag files, images or links here to keep them.")
                 } else {
                     VStack(alignment: .leading, spacing: 8) {
-                        // While selecting, the bar takes the download rows' place.
-                        if tray.selection.isEmpty {
+                        // While selecting, the bar takes the download rows' place; just after a Remove, Undo does.
+                        if !tray.selection.isEmpty {
+                            SelectionBar(tray: tray)
+                        } else if !tray.removals.isEmpty {
+                            RemovalBar(tray: tray)
+                        } else {
                             ForEach(downloads.active.prefix(2)) { progress in
                                 DownloadRow(progress: progress)
                             }
-                        } else {
-                            SelectionBar(tray: tray)
                         }
                         if !tray.items.isEmpty { TrayCardStrip(tray: tray) }
                         Spacer(minLength: 0)
@@ -310,6 +312,24 @@ struct StackPill: View {
         }
         .buttonStyle(.plain)
         .frame(maxHeight: .infinity)
+    }
+}
+
+/// Shown above the cards for a few seconds after a Remove: "Removed 6 items" and Undo.
+struct RemovalBar: View {
+    @ObservedObject var tray: TrayFeature
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "trash").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.6))
+            Text(tray.removals.title)
+                .font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                .lineLimit(1).fixedSize()
+            Spacer(minLength: 4)
+            Button("Undo") { withAnimation(IslandMotion.contentIn.animation) { tray.undoRemove() } }
+                .buttonStyle(TimerPillStyle(fill: .accentColor, foreground: .white, height: 22, font: 11))
+                .fixedSize()
+        }
     }
 }
 

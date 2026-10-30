@@ -18,7 +18,15 @@ final class TrayFeature: ObservableObject, IslandFeature {
         self.hub = hub
         store = TrayStore(root: IslandPaths.tray())
         items = store.items
+        hub.everySecond { [weak self] now in self?.finishRemovals(at: now) }
+        // Quitting inside the Undo window still deletes what was removed.
+        terminationObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.finishRemovals(at: nil) }
+        }
     }
+
+    private var terminationObserver: NSObjectProtocol?
 
     /// The tray is always available; dropping while dragging is gated by `DragWatcher`.
     func syncWithPrefs() {}
@@ -141,9 +149,53 @@ final class TrayFeature: ObservableObject, IslandFeature {
         store.fileURL(for: item)
     }
 
+    /// Takes it out of the tray; its copy is deleted after the Undo window (`TrayRemovals.delay`).
     func remove(_ item: TrayItem) {
-        store.remove(item.id)
+        remove(items: [item])
+    }
+
+    // MARK: Remove and Undo (2026-10-30)
+
+    /// Removed items whose copies are not deleted yet; the tray shows "Removed N items" with Undo while any wait.
+    @Published private(set) var removals = TrayRemovals()
+
+    /// Posted with the folders of Island's own copies once they are deleted for good (`foldersKey`: `[URL]`), so
+    /// clipboard history can drop rows that point into them.
+    static let copiesDeleted = Notification.Name("IslandTrayCopiesDeleted")
+    static let foldersKey = "folders"
+
+    /// Takes every item out of the tray with one index write; their copies wait out the Undo window.
+    func remove(items removed: [TrayItem]) {
+        let taken = store.take(removed.map(\.id))
+        guard !taken.isEmpty else { return }
         items = store.items
+        removals.add(taken, at: Date())
+    }
+
+    /// Puts back everything removed in the Undo window.
+    func undoRemove() {
+        let restored = removals.undo()
+        guard !restored.isEmpty else { return }
+        announceDeleted(store.restore(restored))
+        items = store.items
+    }
+
+    /// Deletes the copies of removed items once their wait is over; with nil (quitting), at once.
+    private func finishRemovals(at now: Date?) {
+        let due = now.map { removals.takeDue(at: $0) } ?? removals.takeAll()
+        guard !due.isEmpty else { return }
+        store.deleteCopies(of: due)
+        announceDeleted(due)
+    }
+
+    /// Items gone for good (removed, or pushed out by the item limit): drop their thumbnails and tell clipboard
+    /// history which of Island's copies no longer exist.
+    private func announceDeleted(_ gone: [TrayItem]) {
+        guard !gone.isEmpty else { return }
+        for item in gone { thumbnails.invalidate(item.id) }
+        let folders = gone.compactMap(store.copyFolder(of:))
+        guard !folders.isEmpty else { return }
+        NotificationCenter.default.post(name: Self.copiesDeleted, object: self, userInfo: [Self.foldersKey: folders])
     }
 
     func open(_ item: TrayItem) {
@@ -201,7 +253,7 @@ final class TrayFeature: ObservableObject, IslandFeature {
     }
 
     private func insert(_ item: TrayItem, announce: Bool = true) {
-        store.insert(item)
+        announceDeleted(store.insert(item))
         items = store.items
         guard announce else { return }
         let now = Date()
@@ -315,10 +367,6 @@ final class TrayFeature: ObservableObject, IslandFeature {
     func removeSelection() {
         remove(items: selectedItems)
         clearSelection()
-    }
-
-    func remove(items: [TrayItem]) {
-        for item in items { remove(item) }
     }
 
     func beginDragOut() {
