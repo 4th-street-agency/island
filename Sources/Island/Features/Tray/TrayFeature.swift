@@ -18,7 +18,15 @@ final class TrayFeature: ObservableObject, IslandFeature {
         self.hub = hub
         store = TrayStore(root: IslandPaths.tray())
         items = store.items
+        hub.everySecond { [weak self] now in self?.finishRemovals(at: now) }
+        // Quitting inside the Undo window still deletes what was removed.
+        terminationObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.finishRemovals(at: nil) }
+        }
     }
+
+    private var terminationObserver: NSObjectProtocol?
 
     /// The tray is always available; dropping while dragging is gated by `DragWatcher`.
     func syncWithPrefs() {}
@@ -79,10 +87,12 @@ final class TrayFeature: ObservableObject, IslandFeature {
         }
     }
 
-    /// For screenshots: listed in the tray but left where macOS saved them.
+    /// For screenshots: listed in the tray but left where macOS saved them. A screen recording is kept as a file.
     func addReference(_ url: URL) {
         guard store.item(referencing: url.path) == nil else { return }
-        insert(TrayItem(kind: .image, name: url.lastPathComponent, referencePath: url.path, addedAt: Date()), announce: false)
+        let name = url.lastPathComponent
+        insert(TrayItem(kind: ScreenshotFiles.kind(of: name), name: name, referencePath: url.path, addedAt: Date()),
+               announce: false)
     }
 
     func addLink(_ url: URL) {
@@ -139,21 +149,97 @@ final class TrayFeature: ObservableObject, IslandFeature {
         store.fileURL(for: item)
     }
 
+    /// Takes it out of the tray; its copy is deleted after the Undo window (`TrayRemovals.delay`).
     func remove(_ item: TrayItem) {
-        store.remove(item.id)
+        remove(items: [item])
+    }
+
+    // MARK: Remove and Undo (2026-10-30)
+
+    /// Removed items whose copies are not deleted yet; the tray shows "Removed N items" with Undo while any wait.
+    @Published private(set) var removals = TrayRemovals()
+
+    /// Posted with the folders of Island's own copies once they are deleted for good (`foldersKey`: `[URL]`), so
+    /// clipboard history can drop rows that point into them.
+    static let copiesDeleted = Notification.Name("IslandTrayCopiesDeleted")
+    static let foldersKey = "folders"
+
+    /// Takes every item out of the tray with one index write; their copies wait out the Undo window.
+    func remove(items removed: [TrayItem]) {
+        let taken = store.take(removed.map(\.id))
+        guard !taken.isEmpty else { return }
+        items = store.items
+        removals.add(taken, at: Date())
+    }
+
+    /// Puts back everything removed in the Undo window.
+    func undoRemove() {
+        let restored = removals.undo()
+        guard !restored.isEmpty else { return }
+        announceDeleted(store.restore(restored))
         items = store.items
     }
 
+    /// Deletes the copies of removed items once their wait is over; with nil (quitting), at once.
+    private func finishRemovals(at now: Date?) {
+        let due = now.map { removals.takeDue(at: $0) } ?? removals.takeAll()
+        guard !due.isEmpty else { return }
+        store.deleteCopies(of: due)
+        announceDeleted(due)
+    }
+
+    /// Items gone for good (removed, or pushed out by the item limit): drop their thumbnails and tell clipboard
+    /// history which of Island's copies no longer exist.
+    private func announceDeleted(_ gone: [TrayItem]) {
+        guard !gone.isEmpty else { return }
+        for item in gone { thumbnails.invalidate(item.id) }
+        let folders = gone.compactMap(store.copyFolder(of:))
+        guard !folders.isEmpty else { return }
+        NotificationCenter.default.post(name: Self.copiesDeleted, object: self, userInfo: [Self.foldersKey: folders])
+    }
+
     func open(_ item: TrayItem) {
+        // Opening hands the item to another app: the selection (and the panel's hold on it) ends here.
+        clearSelection()
+        guard !isMissing(item) else { return reportMissing([item]) }
         if let url = store.fileURL(for: item) { NSWorkspace.shared.open(url) }
         else if let link = item.link, let url = URL(string: link) { NSWorkspace.shared.open(url) }
     }
 
     func reveal(_ item: TrayItem) {
+        guard !isMissing(item) else { return reportMissing([item]) }
         if let url = store.fileURL(for: item) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
     }
 
+    // MARK: Missing files (2026-10-30)
+
+    /// A file or image whose file was moved or deleted outside Island (checked each time a card draws).
+    func isMissing(_ item: TrayItem) -> Bool {
+        guard item.kind == .file || item.kind == .image else { return false }
+        guard let url = store.fileURL(for: item) else { return true }
+        return !FileManager.default.fileExists(atPath: url.path)
+    }
+
+    /// The folder a missing file was in, when that folder is still there (for "Show Original Location").
+    func originalLocation(of item: TrayItem) -> URL? {
+        guard let folder = store.fileURL(for: item)?.deletingLastPathComponent() else { return nil }
+        var isFolder: ObjCBool = false
+        return FileManager.default.fileExists(atPath: folder.path, isDirectory: &isFolder) && isFolder.boolValue ? folder : nil
+    }
+
+    func showOriginalLocation(of item: TrayItem) {
+        guard let folder = originalLocation(of: item) else { return }
+        NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: folder.path)
+    }
+
+    /// "File is missing" (or "N files are missing") with the first one's name.
+    func reportMissing(_ missing: [TrayItem]) {
+        guard let first = missing.first else { return }
+        showFailure(title: missing.count == 1 ? "File is missing" : "\(missing.count) files are missing", subtitle: first.name)
+    }
+
     func airDrop(_ item: TrayItem) {
+        guard !isMissing(item) else { return reportMissing([item]) }
         sendViaAirDrop([shareable(item)])
     }
 
@@ -168,16 +254,7 @@ final class TrayFeature: ObservableObject, IslandFeature {
     }
 
     func copy(_ item: TrayItem) {
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        switch item.kind {
-        case .file, .image:
-            if let url = store.fileURL(for: item) { pasteboard.writeObjects([url as NSURL]) }
-        case .link:
-            pasteboard.setString(item.link ?? "", forType: .string)
-        case .text:
-            pasteboard.setString(item.text ?? "", forType: .string)
-        }
+        copy(items: [item])
     }
 
     func dragProvider(for item: TrayItem) -> NSItemProvider {
@@ -199,7 +276,7 @@ final class TrayFeature: ObservableObject, IslandFeature {
     }
 
     private func insert(_ item: TrayItem, announce: Bool = true) {
-        store.insert(item)
+        announceDeleted(store.insert(item))
         items = store.items
         guard announce else { return }
         let now = Date()
@@ -227,7 +304,8 @@ final class TrayFeature: ObservableObject, IslandFeature {
     // MARK: Stacks and selection (2026-10-06)
 
     @Published private(set) var selection = TraySelection()
-    /// Stacks opened in place, by entry id (the newest screenshot's); closed again when the panel closes.
+    /// Stacks opened in place: every id of each open stack (a stack is open when any of its ids is here); closed
+    /// again when the panel closes.
     @Published var openStacks: Set<UUID> = []
     /// Set by `AppModel`: the selection changed (the panel's hold follows it).
     var onSelectionChange: (() -> Void)?
@@ -268,6 +346,18 @@ final class TrayFeature: ObservableObject, IslandFeature {
         onSelectionChange?()
     }
 
+    func isOpen(_ entry: TrayEntry) -> Bool {
+        TrayStacks.isOpen(entry, in: openStacks)
+    }
+
+    func openStack(_ entry: TrayEntry) {
+        openStacks = TrayStacks.opening(entry, in: openStacks)
+    }
+
+    func closeStack(_ entry: TrayEntry) {
+        openStacks = TrayStacks.closing(entry, in: openStacks)
+    }
+
     func dragItems(for ids: [UUID]) -> [TrayItem] {
         items(for: selection.dragSet(for: ids, order: order))
     }
@@ -276,20 +366,30 @@ final class TrayFeature: ObservableObject, IslandFeature {
         copy(items: selectedItems)
     }
 
-    /// Every item as its own pasteboard item, in order: files and images as file URLs, links as URLs, text as strings.
+    /// Every item as its own pasteboard item, in order: files as file URLs, images as their file URL plus PNG data
+    /// (and TIFF when it is the only item, as the capture card copies), links as URLs, text as strings. Web apps
+    /// (Slack, Google Docs, claude.ai) paste the picture from the image data; Finder pastes the file.
     func copy(items: [TrayItem]) {
-        let writers = items.compactMap(pasteboardWriter(for:))
+        let single = items.count == 1
+        let writers = items.compactMap { pasteboardWriter(for: $0, imageData: true, tiff: single) }
+        // A missing file is skipped (spec "Errors and edge cases") and said so; the pasteboard is only cleared once
+        // there is something to write.
+        reportMissing(items.filter(isMissing))
         guard !writers.isEmpty else { return }
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.writeObjects(writers)
     }
 
-    func pasteboardWriter(for item: TrayItem) -> NSPasteboardWriting? {
+    /// One item's pasteboard writer; nil when its file is gone. `imageData` adds an image's PNG (and `tiff` its TIFF)
+    /// beside the file URL. Drags leave it out: the file URL is enough there and reading every file would delay the
+    /// drag's start.
+    func pasteboardWriter(for item: TrayItem, imageData: Bool = false, tiff: Bool = false) -> NSPasteboardWriting? {
         switch item.kind {
         case .file, .image:
             guard let url = store.fileURL(for: item), FileManager.default.fileExists(atPath: url.path) else { return nil }
-            return url as NSURL
+            guard imageData, item.isImageFile else { return url as NSURL }
+            return Self.imagePasteboardItem(url: url, tiff: tiff)
         case .link:
             return item.link.flatMap(URL.init(string:)).map { $0 as NSURL }
         case .text:
@@ -297,13 +397,24 @@ final class TrayFeature: ObservableObject, IslandFeature {
         }
     }
 
+    /// One pasteboard item carrying the image's file URL and its PNG (a PNG file as is, anything else converted),
+    /// plus TIFF when asked. An unreadable file still gets its file URL.
+    private static func imagePasteboardItem(url: URL, tiff: Bool) -> NSPasteboardItem {
+        let item = NSPasteboardItem()
+        item.setString(url.absoluteString, forType: .fileURL)
+        guard let data = try? Data(contentsOf: url) else { return item }
+        let isPNG = data.starts(with: [0x89, 0x50, 0x4E, 0x47])
+        let rep = isPNG && !tiff ? nil : NSBitmapImageRep(data: data)
+        if let png = isPNG ? data : rep?.representation(using: .png, properties: [:]) {
+            item.setData(png, forType: .png)
+        }
+        if tiff, let tiffData = rep?.tiffRepresentation { item.setData(tiffData, forType: .tiff) }
+        return item
+    }
+
     func removeSelection() {
         remove(items: selectedItems)
         clearSelection()
-    }
-
-    func remove(items: [TrayItem]) {
-        for item in items { remove(item) }
     }
 
     func beginDragOut() {
@@ -340,7 +451,7 @@ final class TrayFeature: ObservableObject, IslandFeature {
             selection = next
             onSelectionChange?()
         }
-        let open = openStacks.filter(ids.contains)
+        let open = TrayStacks.pruned(openStacks, entries: entries)
         if open != openStacks { openStacks = open }
     }
 }

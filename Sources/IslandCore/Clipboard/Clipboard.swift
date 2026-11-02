@@ -47,6 +47,16 @@ public struct ClipEntry: Codable, Equatable, Identifiable, Sendable {
         }
     }
 
+    /// A files entry none of whose files are still there (the row greys out; copying it back writes nothing).
+    public func filesAreGone(exists: (String) -> Bool) -> Bool {
+        kind == .files && !(files ?? []).contains(where: exists)
+    }
+
+    /// The entry's files that are still there.
+    public func existingFiles(exists: (String) -> Bool) -> [String] {
+        (files ?? []).filter(exists)
+    }
+
     /// Images are never treated as duplicates; comparing them is not worth the cost.
     public func isSameContent(as other: ClipEntry) -> Bool {
         kind != .image && kind == other.kind && text == other.text && files == other.files
@@ -85,8 +95,11 @@ public enum ClipboardFilter {
 /// A key file rather than the Keychain: ad-hoc signed builds would prompt for Keychain access on every rebuild.
 public final class ClipboardStore {
     public static let maxUnpinned = 400
+    /// The history and its images stay under this many bytes on disk: past it, the oldest unpinned images go first.
+    public static let defaultMaxBytes = 100_000_000
 
     public let root: URL
+    public var maxBytes = ClipboardStore.defaultMaxBytes
     public private(set) var entries: [ClipEntry] = []
     private let key: SymmetricKey
 
@@ -123,6 +136,7 @@ public final class ClipboardStore {
         if let imageData { try seal(imageData).write(to: imageURL(entry.id), options: .atomic) }
         entries.insert(entry, at: 0)
         trimUnpinned()
+        trimToSize()
         try save()
         return true
     }
@@ -146,6 +160,53 @@ public final class ClipboardStore {
     public func prune(retentionDays: Int, now: Date) throws {
         let cutoff = now.addingTimeInterval(-Double(retentionDays) * 86_400)
         try delete(Set(entries.filter { !$0.pinned && $0.copiedAt < cutoff }.map(\.id)))
+        // Also brings a store that grew past its cap before there was one under it, at open and hourly.
+        if trimToSize() { try save() }
+    }
+
+    /// After the tray deleted its copies in `folders`: drops unpinned files rows whose every file was inside the tray
+    /// (`trayRoot`) and is now gone, whether in one of `folders` or deleted earlier. Rows with a file outside the
+    /// tray, or one still there, stay. Returns whether anything was dropped.
+    @discardableResult
+    public func dropEntries(pointingInto folders: [URL], trayRoot: URL, exists: (String) -> Bool) throws -> Bool {
+        let root = trayRoot.standardizedFileURL.path + "/"
+        let deleted = folders.map { $0.standardizedFileURL.path + "/" }
+        let dead = entries.filter { entry in
+            guard entry.kind == .files, !entry.pinned, let files = entry.files, !files.isEmpty else { return false }
+            return files.allSatisfy { file in
+                let path = URL(fileURLWithPath: file).standardizedFileURL.path
+                guard path.hasPrefix(root) else { return false }
+                return deleted.contains(where: path.hasPrefix) || !exists(file)
+            }
+        }
+        guard !dead.isEmpty else { return false }
+        try delete(Set(dead.map(\.id)))
+        return true
+    }
+
+    /// Bytes on disk: the history file and every entry's image.
+    public func byteCount() -> Int {
+        fileSize(historyURL) + entries.filter { $0.kind == .image }.reduce(0) { $0 + fileSize(imageURL($1.id)) }
+    }
+
+    /// Drops the oldest unpinned images until the store fits `maxBytes`. Returns whether anything went.
+    @discardableResult
+    private func trimToSize() -> Bool {
+        var total = byteCount()
+        guard total > maxBytes else { return false }
+        var dropped = Set<UUID>()
+        for entry in entries.reversed() where entry.kind == .image && !entry.pinned {
+            guard total > maxBytes else { break }
+            total -= fileSize(imageURL(entry.id))
+            removeImage(of: entry)
+            dropped.insert(entry.id)
+        }
+        entries.removeAll { dropped.contains($0.id) }
+        return !dropped.isEmpty
+    }
+
+    private func fileSize(_ url: URL) -> Int {
+        ((try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? NSNumber)?.intValue ?? 0
     }
 
     public func imageData(for entry: ClipEntry) -> Data? {

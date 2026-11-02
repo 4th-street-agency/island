@@ -326,7 +326,9 @@ struct TraySettings: View {
                     .onChange(of: downloads) { _, on in if on { PermissionGate.release(.files) } }
             }
             SettingsGroup(title: "Clipboard history") {
-                ToggleRow(title: "Keep what I copy", caption: "Stored encrypted on this Mac.", isOn: $clipboard)
+                ToggleRow(title: "Keep what I copy",
+                          caption: "Stored encrypted on this Mac, up to \(ByteText.size(Int64(ClipboardStore.defaultMaxBytes))). When it fills up, the oldest images go first. Very large images are kept at 2560 pixels on the long side.",
+                          isOn: $clipboard)
                 PickerRow(title: "Keep history for", selection: $retention) {
                     Text("1 day").tag(1)
                     Text("1 week").tag(7)

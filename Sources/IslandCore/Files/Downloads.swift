@@ -19,6 +19,21 @@ public enum DownloadClassifier {
         }
         return filename
     }
+
+    /// The finished file's name for an in-progress one; nil when it is not a download or the name gives no clue
+    /// (Chrome's "Unconfirmed 123.crdownload").
+    public static func finalName(of filename: String) -> String? {
+        guard kind(of: filename) != nil else { return nil }
+        let name = displayName(of: filename)
+        return filename.hasPrefix("Unconfirmed ") || name.isEmpty ? nil : name
+    }
+
+    /// A download that finished rather than one that was cancelled or failed: the file is there under its final
+    /// name and has bytes in it.
+    public static func isCompleted(name: String, size: Int64?) -> Bool {
+        guard let size, size > 0 else { return false }
+        return !suffixes.contains { name.hasSuffix($0.0) }
+    }
 }
 
 public enum SafariDownloadInfo {

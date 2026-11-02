@@ -23,9 +23,9 @@ public enum TrayStacks {
     /// Neighbours this close (seconds) belong to the same stack (Isaac 2026-10-05: 2 minutes).
     public static let gap: TimeInterval = 120
 
-    /// Island's captures (and their edited copies) and macOS screenshots (and theirs).
+    /// Island's captures (and their edited copies) and macOS screenshots (and theirs). Never a recording.
     public static func isScreenshot(_ item: TrayItem) -> Bool {
-        item.kind == .image && (item.name.hasPrefix("Island Capture") || ScreenshotFiles.isScreenshot(filename: item.name))
+        item.isImageFile && (item.name.hasPrefix("Island Capture") || ScreenshotFiles.isScreenshot(filename: item.name))
     }
 
     /// `items` in tray order, newest first. A screenshot joins the run before it when that one is a screenshot added no
@@ -52,5 +52,33 @@ public enum TrayStacks {
         }
         flush()
         return result
+    }
+
+    // MARK: Open stacks
+
+    /// A stack is open when any of its ids is in `open`, so a capture joining it, or its newest one leaving, keeps it
+    /// open.
+    public static func isOpen(_ entry: TrayEntry, in open: Set<UUID>) -> Bool {
+        entry.ids.contains(where: open.contains)
+    }
+
+    /// `open` with every id of `entry` added.
+    public static func opening(_ entry: TrayEntry, in open: Set<UUID>) -> Set<UUID> {
+        open.union(entry.ids)
+    }
+
+    /// `open` with every id of `entry` taken out.
+    public static func closing(_ entry: TrayEntry, in open: Set<UUID>) -> Set<UUID> {
+        open.subtracting(entry.ids)
+    }
+
+    /// After the tray changes: every id of each stack that is still open (newcomers included), and nothing else, so
+    /// an id left behind can never reopen a stack later.
+    public static func pruned(_ open: Set<UUID>, entries: [TrayEntry]) -> Set<UUID> {
+        var kept = Set<UUID>()
+        for entry in entries {
+            if case .stack = entry, isOpen(entry, in: open) { kept.formUnion(entry.ids) }
+        }
+        return kept
     }
 }
