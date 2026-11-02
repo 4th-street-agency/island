@@ -497,10 +497,14 @@ private struct Rig {
         settings.snoozesPerDay = 2
         var rig = Rig(settings)
         #expect(rig.scheduler.snoozesLeft == 2)
+        // Each snooze of a due break (in its countdown) uses one.
+        rig.run(1195)
         #expect(rig.scheduler.postpone(60, now: rig.now) != nil)
+        rig.run(50)
         #expect(rig.scheduler.postpone(60, now: rig.now) != nil)
         #expect(rig.scheduler.snoozesLeft == 0)
         #expect(!rig.scheduler.canPostpone)
+        rig.run(50)
         let before = rig.scheduler.focusUntilBreak
         #expect(rig.scheduler.postpone(60, now: rig.now) == nil)
         #expect(rig.scheduler.snoozesToday == 2)
@@ -612,8 +616,8 @@ private struct Rig {
         #expect(rig.scheduler.postpone(300, now: rig.now) == [])
         #expect(rig.scheduler.postpone(300, now: rig.now) == [])
         #expect(rig.scheduler.consecutiveMisses == 0)
-        // Still a snooze, and the break still moves.
-        #expect(rig.scheduler.snoozesToday == 2)
+        // Planning ahead uses no snooze (stress test 2026-10-30); the break still moves.
+        #expect(rig.scheduler.snoozesToday == 0)
         #expect(rig.scheduler.focusUntilBreak == 1500)
     }
 
@@ -648,8 +652,9 @@ private struct Rig {
         let evening = Rig.utc.date(from: DateComponents(year: 2026, month: 9, day: 30, hour: 23, minute: 30))!
         var rig = Rig(settings, now: evening)
         rig.runToBreak()
-        rig.scheduler.skip(now: rig.now)
         rig.scheduler.postpone(60, now: rig.now)
+        rig.run(60)
+        rig.scheduler.skip(now: rig.now)
         #expect(rig.scheduler.skippedToday == 1)
         #expect(!rig.scheduler.canPostpone)
         // Past midnight (00:05).
@@ -945,7 +950,8 @@ private struct Rig {
         #expect(rig.scheduler.skippedToday == 1)
         #expect(rig.scheduler.snoozesLeft == 1)
         #expect(rig.scheduler.phase == .paused(.manual(until: until)))
-        #expect(rig.scheduler.day == Rig.utc.startOfDay(for: rig.now))
+        // Kept as the day's local noon, which a time zone change does not move to another date.
+        #expect(rig.scheduler.day == Rig.utc.startOfDay(for: rig.now) + 12 * 3600)
     }
 
     @Test func restoredCountsAreClamped() {
@@ -1004,7 +1010,8 @@ private struct Rig {
     }
 
     @Test func fiveMinutesIdleNeverResetsFocus() {
-        // Isaac 2026-10-02: idle with the screen on pauses the count; it never starts over or counts as a break.
+        // Isaac 2026-10-02: idle with the screen on pauses the count; it does not start over or count as a break
+        // until ten minutes (Isaac 2026-10-30, `BreakIdleAwayTests`).
         var rig = Rig()
         rig.run(300)
         let away = rig.now
@@ -1014,9 +1021,13 @@ private struct Rig {
         var lots = Rig()
         lots.run(700)
         let leftAt = lots.now
-        lots.run(30 * 60, idleSince: leftAt)
+        lots.run(9 * 60, idleSince: leftAt)
         #expect(lots.scheduler.focusSeconds == 819)
         #expect(lots.scheduler.breakNumber == 1)
+        // Half an hour is time away: a natural break.
+        lots.run(21 * 60, idleSince: leftAt)
+        #expect(lots.scheduler.focusSeconds == 0)
+        #expect(lots.scheduler.breakNumber == 2)
     }
 
     @Test func aLongBreakStillNeedsFiveMinutesAway() {
@@ -1179,8 +1190,8 @@ private struct Rig {
         #expect(rig.scheduler.isIdlePaused)
         // The idle stop already held focus after 2 minutes: 300 + 119.
         #expect(rig.scheduler.focusSeconds == 419)
-        // The notification is once per absence.
-        #expect(rig.run(20 * 60, idleSince: away).isEmpty)
+        // The notification is once per absence (and at ten minutes the absence is time away).
+        #expect(rig.run(6 * 60, idleSince: away).isEmpty)
         #expect(rig.scheduler.focusSeconds == 419)
         #expect(rig.scheduler.breakNumber == 1)
     }
@@ -1189,7 +1200,7 @@ private struct Rig {
         var rig = Rig()
         rig.run(300)
         let away = rig.now
-        rig.run(600, idleSince: away)
+        rig.run(599, idleSince: away)
         #expect(rig.scheduler.isIdlePaused)
         rig.run(1)
         #expect(rig.scheduler.phase == .focusing)
@@ -1204,8 +1215,11 @@ private struct Rig {
         let away = rig.now
         rig.run(180, idleSince: away)
         #expect(rig.scheduler.showsLiveCountdown)
-        // Other pauses still hide it.
+        // A call keeps it too, dimmed (stress test 2026-10-30); a manual pause hides it.
         rig.run(1, paused: .meeting)
+        #expect(rig.scheduler.showsLiveCountdown)
+        rig.scheduler.pause(until: rig.now + 600, now: rig.now)
+        rig.run(1)
         #expect(!rig.scheduler.showsLiveCountdown)
     }
 
@@ -1278,11 +1292,23 @@ private struct Rig {
     let now = Date(timeIntervalSince1970: 1_790_000_000)
 
     func event(_ id: String, start: TimeInterval, length: TimeInterval = 1800, link: Bool = true,
-               allDay: Bool = false, declined: Bool = false) -> CalendarItem {
+               allDay: Bool = false, declined: Bool = false, others: Bool = true, accepted: Bool = true) -> CalendarItem {
         CalendarItem(id: id, title: id, start: now + start, end: now + start + length, isAllDay: allDay,
                      colorHex: nil,
                      meetingLink: link ? MeetingLink(url: URL(string: "https://meet.google.com/abc-defg-hij")!, provider: .meet) : nil,
-                     location: nil, declined: declined)
+                     location: nil, declined: declined, hasOtherAttendees: others, accepted: accepted)
+    }
+
+    /// Stress test 2026-10-30: a focus block or a reminder with a link is not a call.
+    @Test func onlyAnAcceptedMeetingWithSomeoneElseIsACall() {
+        #expect(EventPicker.callInProgress([event("solo", start: -300, others: false)], now: now) == nil)
+        #expect(EventPicker.callInProgress([event("maybe", start: -300, accepted: false)], now: now) == nil)
+        #expect(EventPicker.callInProgress([event("standup", start: -300)], now: now)?.id == "standup")
+    }
+
+    @Test func meetingsLongerThanFourHoursAreNotCalls() {
+        #expect(EventPicker.callInProgress([event("workshop", start: -300, length: 4 * 3600)], now: now)?.id == "workshop")
+        #expect(EventPicker.callInProgress([event("day", start: -300, length: 4 * 3600 + 60)], now: now) == nil)
     }
 
     @Test func aMeetingWithALinkInProgressIsACall() {
@@ -1313,38 +1339,44 @@ private struct Rig {
 
 /// Isaac 2026-10-02: "pause media when a break starts", and resume it after.
 @Suite struct BreakMediaPauseTests {
+    let t0 = Date(timeIntervalSince1970: 1_000_000)
+    let speakers: UInt32 = 42
+
     @Test func playingMediaPausesAtTheStartAndResumesAtTheEnd() {
         var media = BreakMediaPause()
-        #expect(media.breakStarted(isPlaying: true, enabled: true) == .pause)
+        #expect(media.breakStarted(isPlaying: true, enabled: true, device: speakers) == .pause)
         #expect(media.pausedForBreak)
-        #expect(media.breakEnded(onCall: false) == .play)
+        #expect(media.breakEnded(onCall: false, now: t0, secondsSinceInput: 1, device: speakers) == .play)
         #expect(!media.pausedForBreak)
     }
 
     @Test func nothingPlayingMeansNothingToResume() {
         var media = BreakMediaPause()
-        #expect(media.breakStarted(isPlaying: false, enabled: true) == nil)
-        #expect(media.breakEnded(onCall: false) == nil)
+        #expect(media.breakStarted(isPlaying: false, enabled: true, device: speakers) == nil)
+        #expect(media.breakEnded(onCall: false, now: t0, secondsSinceInput: 1, device: speakers) == nil)
     }
 
     @Test func turnedOffItLeavesMediaAlone() {
         var media = BreakMediaPause()
-        #expect(media.breakStarted(isPlaying: true, enabled: false) == nil)
-        #expect(media.breakEnded(onCall: false) == nil)
+        #expect(media.breakStarted(isPlaying: true, enabled: false, device: speakers) == nil)
+        #expect(media.breakEnded(onCall: false, now: t0, secondsSinceInput: 1, device: speakers) == nil)
     }
 
     @Test func aCallThatEndsTheBreakKeepsMediaPaused() {
         var media = BreakMediaPause()
-        _ = media.breakStarted(isPlaying: true, enabled: true)
-        #expect(media.breakEnded(onCall: true) == nil)
+        _ = media.breakStarted(isPlaying: true, enabled: true, device: speakers)
+        #expect(media.breakEnded(onCall: true, now: t0, secondsSinceInput: 1, device: speakers) == nil)
         #expect(!media.pausedForBreak)
+        // Nor does it come back on the next input.
+        #expect(media.tick(now: t0 + 10, secondsSinceInput: 0, device: speakers) == nil)
     }
 
     @Test func resumesOnlyOnce() {
         var media = BreakMediaPause()
-        _ = media.breakStarted(isPlaying: true, enabled: true)
-        _ = media.breakEnded(onCall: false)
-        #expect(media.breakEnded(onCall: false) == nil)
+        _ = media.breakStarted(isPlaying: true, enabled: true, device: speakers)
+        _ = media.breakEnded(onCall: false, now: t0, secondsSinceInput: 1, device: speakers)
+        #expect(media.breakEnded(onCall: false, now: t0, secondsSinceInput: 1, device: speakers) == nil)
+        #expect(media.tick(now: t0 + 1, secondsSinceInput: 0, device: speakers) == nil)
     }
 }
 
@@ -1420,9 +1452,9 @@ private struct Rig {
         #expect(title(3600 + 5 * 60) == "Paused for 1 h 5 min")
     }
 
-    @Test func pausingUntilTomorrowSaysSo() {
-        let midnight = utc.startOfDay(for: now) + 86_400
-        #expect(BreakText.title(for: .paused(.manual(until: midnight)), now: now, calendar: utc) == "Paused until tomorrow")
+    @Test func pausingUntilTomorrowSaysUntilFive() {
+        let morning = BreakScheduler.morningAfter(now, calendar: utc)
+        #expect(BreakText.title(for: .paused(.manual(until: morning)), now: now, calendar: utc) == "Paused until 5:00")
     }
 }
 

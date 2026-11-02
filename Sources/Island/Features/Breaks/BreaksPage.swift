@@ -115,7 +115,8 @@ private struct BreakCountdownCard: View {
             .disabled(!enabled || onBreak)
         } else {
             let idle = !enabled || onBreak
-            let snooze = idle || !scheduler.canPostpone
+            // Only a due break uses a snooze; moving the next one while focusing is always allowed.
+            let snooze = idle || !scheduler.canPostponeNow
             HStack(spacing: 6) {
                 Button("Start break") { breaks.startNow() }
                     .buttonStyle(TimerPillStyle(fill: amber.opacity(0.28), foreground: amber, height: 28, font: 12, padding: 10))
@@ -147,7 +148,7 @@ private struct BreakCountdownCard: View {
     // MARK: Text
 
     private var title: String {
-        enabled ? BreakText.title(for: scheduler.phase, now: now) : "Breaks are off"
+        enabled ? BreakText.title(for: scheduler.phase, now: now, callApp: breaks.callApp) : "Breaks are off"
     }
 
     private var readout: String {

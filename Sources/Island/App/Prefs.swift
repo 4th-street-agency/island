@@ -30,7 +30,7 @@ enum Prefs {
             .captureBubbleOrigin: "",
             .captureFreeze: false, .captureWindowShadow: true, .captureHideDesktopIcons: false, .captureCopy: true,
             .captureCardSeconds: 6.0, .captureSaveFolder: "", .captureLastArea: "",
-            .breaksDoubleEscapeSkips: true, .breaksOvertimeNudge: true, .breaksLiveActivity: true,
+            .breaksDoubleEscapeSkips: true, .breaksOvertimeNudge: true, .breaksLiveActivity: true, .breaksPointerCountdown: true,
             .featureNowPlaying: true, .featureCalendar: true, .featureAgents: true, .featureBreaks: true,
             .featureTimer: true, .featureTray: true, .featureClipboard: true, .featureCapture: true, .featureHUD: true,
             .featurePower: true,

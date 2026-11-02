@@ -90,6 +90,14 @@ import Testing
         #expect(EventPicker.countdownTarget(items, now: now + 240 + 301, lead: 300) == nil)
     }
 
+    /// Stress test 2026-10-30: the next meeting is what to get ready for, not the one already under way.
+    @Test func theCountdownShowsTheMeetingNotYetStartedAheadOfOneUnderWay() {
+        let items = [item("running", start: -120), item("next", start: 180)]
+        #expect(EventPicker.countdownTarget(items, now: now, lead: 300)?.id == "next")
+        // With nothing else coming, the one under way still shows for its first five minutes.
+        #expect(EventPicker.countdownTarget([item("running", start: -120)], now: now, lead: 300)?.id == "running")
+    }
+
     @Test func countdownText() {
         #expect(CountdownText.until(now + 240, now: now) == "in 4 min")
         #expect(CountdownText.until(now + 30, now: now) == "in 30s")

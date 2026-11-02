@@ -40,16 +40,20 @@ public struct BreakSettings: Equatable, Sendable {
     public var smartPauseCooldown: TimeInterval
     /// Away (a gap between ticks, sleep, a locked screen, or the app being closed) this long counts as time away:
     /// focus starts over, or counts as a taken break after half the interval. Never less than the upcoming break's
-    /// own length. No input with the screen on is never time away: it pauses (`idlePause`).
+    /// own length. No input with the screen on pauses first (`idlePause`), and is time away after `idleAway`.
     public var awayThreshold: TimeInterval
     /// No input this long, with the screen on, pauses the count until input comes back (Isaac 2026-10-02).
     public var idlePause: TimeInterval
+    /// No input this long, with the screen on (Keep awake, display sleep Never), is time away too, through the same
+    /// rule; never less than `awayThreshold` (Isaac 2026-10-30).
+    public var idleAway: TimeInterval
 
     public init(interval: TimeInterval = 1200, shortDuration: TimeInterval = 45, longBreaksEnabled: Bool = true,
                 longEvery: Int = 4, longDuration: TimeInterval = 180, enforcement: BreakEnforcement = .balanced,
                 snoozesPerDay: Int? = nil, countdownLead: TimeInterval = 10, idleStop: TimeInterval = 120,
                 waitForTyping: Bool = true, typingQuiet: TimeInterval = 2, typingMaxWait: TimeInterval = 60,
-                smartPauseCooldown: TimeInterval = 60, awayThreshold: TimeInterval = 300, idlePause: TimeInterval = 180) {
+                smartPauseCooldown: TimeInterval = 60, awayThreshold: TimeInterval = 300, idlePause: TimeInterval = 180,
+                idleAway: TimeInterval = 600) {
         self.interval = interval
         self.shortDuration = shortDuration
         self.longBreaksEnabled = longBreaksEnabled
@@ -65,6 +69,7 @@ public struct BreakSettings: Equatable, Sendable {
         self.smartPauseCooldown = smartPauseCooldown
         self.awayThreshold = awayThreshold
         self.idlePause = idlePause
+        self.idleAway = idleAway
     }
 
     /// Breaks count from 1; break n is long when long breaks are on and n is a multiple of `longEvery`.
@@ -136,8 +141,8 @@ public enum BreakPhase: Equatable, Sendable {
 /// Focus counts one second per tick while the user is using the Mac. The break is due at `interval` of focus (later
 /// when postponed); a countdown runs for `countdownLead` before it. Being away (a gap between ticks, or sleep) for
 /// `awayLength` (the away threshold, at least the upcoming break's length) resets focus; it counts as taking the
-/// break only after at least half the interval of focus. No input with the screen on never resets: it stops the count
-/// after `idleStop` and pauses it after `idlePause`, until input comes back. Break numbers count from 1 and pick
+/// break only after at least half the interval of focus. No input with the screen on stops the count after `idleStop`
+/// and pauses it after `idlePause`, until input comes back; after `idleAwayLength` it is time away as well. Break numbers count from 1 and pick
 /// short or long (`BreakSettings.kind(ofBreak:)`); a taken, skipped or naturally taken break advances the number, a
 /// postponed one does not.
 public struct BreakScheduler: Equatable, Sendable {
@@ -157,6 +162,22 @@ public struct BreakScheduler: Equatable, Sendable {
     public static let missesClearAway: TimeInterval = 30 * 60
     /// Shortening the interval never leaves the next break closer than this.
     public static let minimumLeadAfterSettings: TimeInterval = 60
+    /// A full screen app holds the count this long at most, then breaks count again (stress test 2026-10-30, so
+    /// full screen work still gets breaks).
+    public static let fullScreenCap: TimeInterval = 3600
+    /// Out of full screen longer than this (a break aside) ends the stretch, and the next one gets the full hour.
+    public static let fullScreenGap: TimeInterval = 60
+    /// "Pause until tomorrow" runs to this hour, local time.
+    public static let morningHour = 5
+
+    /// When "Pause until tomorrow" ends: 5:00 tomorrow, or 5:00 today before then (stress test 2026-10-30: it ran
+    /// to midnight, so just after midnight it paused a whole day).
+    public static func morningAfter(_ now: Date, calendar: Calendar) -> Date {
+        let today = calendar.date(bySettingHour: morningHour, minute: 0, second: 0, of: now)
+            ?? calendar.startOfDay(for: now).addingTimeInterval(TimeInterval(morningHour) * 3600)
+        if now < today { return today }
+        return calendar.date(byAdding: .day, value: 1, to: today) ?? today.addingTimeInterval(86_400)
+    }
 
     public private(set) var settings: BreakSettings
     public private(set) var focusSeconds: TimeInterval = 0
@@ -176,6 +197,11 @@ public struct BreakScheduler: Equatable, Sendable {
     /// The last tick a meeting or full screen app held the count. Idle time from before it never counts as away:
     /// a call with nobody touching the Mac is not a break.
     private var smartPausedAt: Date
+    /// When this absence was counted as time away (`idleAwayLength` with no input); cleared by input.
+    private var idleAwayAt: Date?
+    /// The stretch of full screen that `fullScreenCap` measures: when it began and when it was last seen.
+    private var fullScreenSince: Date?
+    private var fullScreenSeenAt: Date?
     private var lastTickAt: Date
     /// Set between `sleep(now:)` and `wake(now:)`.
     private var asleepSince: Date?
@@ -200,8 +226,11 @@ public struct BreakScheduler: Equatable, Sendable {
         var postponedDue: TimeInterval?
         var overtimeFired: Bool
     }
+    /// Today, as its local noon: a time zone change (a flight, a few hours either way) leaves that on the same date,
+    /// where midnight would move to the day before or after (stress test 2026-10-30).
     public private(set) var day: Date
-    private let calendar: Calendar
+    /// Internal so tests can move it to another time zone, as `.autoupdatingCurrent` does when the Mac travels.
+    var calendar: Calendar
 
     public init(settings: BreakSettings = BreakSettings(), now: Date, calendar: Calendar = .autoupdatingCurrent) {
         self.settings = settings
@@ -210,7 +239,7 @@ public struct BreakScheduler: Equatable, Sendable {
         focusResetAt = now
         smartPausedAt = now
         lastTickAt = now
-        day = calendar.startOfDay(for: now)
+        day = Self.noon(of: now, calendar: calendar)
     }
 
     public var upcomingKind: BreakKind { settings.kind(ofBreak: breakNumber) }
@@ -220,17 +249,26 @@ public struct BreakScheduler: Equatable, Sendable {
     /// upcoming break, which would otherwise be "taken" by simply reading.
     public var awayLength: TimeInterval { max(settings.awayThreshold, upcomingDuration) }
 
+    /// No input with the screen on this long is time away (Isaac 2026-10-30): `idleAway`, never less than `awayLength`.
+    public var idleAwayLength: TimeInterval { max(settings.idleAway, awayLength) }
+
     private var dueFocus: TimeInterval { postponedDue ?? settings.interval }
 
     /// Focus time left before the break is due.
     public var focusUntilBreak: TimeInterval { max(0, dueFocus - focusSeconds) }
 
-    /// Whether the island shows the break live activity: while focus counts toward the next break, and while idle
-    /// paused (with a pause symbol, so it is there on coming back). Other pauses hide it (the Breaks page says why);
-    /// the pre-break countdown and the break itself take over from it.
-    public var showsLiveCountdown: Bool { phase == .focusing || isIdlePaused }
+    /// Whether the island shows the break live activity: while focus counts toward the next break, while idle
+    /// paused (with a pause symbol, so it is there on coming back), and while a smart pause holds it (dimmed, saying
+    /// why: stress test 2026-10-30). A manual pause hides it (the Breaks page says so); the pre-break countdown and
+    /// the break itself take over from it.
+    public var showsLiveCountdown: Bool { phase == .focusing || isIdlePaused || isSmartPaused }
 
     public var isIdlePaused: Bool { phase == .paused(.idle) }
+
+    /// A call, a full screen app or a screen recording holds the count.
+    public var isSmartPaused: Bool {
+        phase == .paused(.meeting) || phase == .paused(.fullScreen) || phase == .paused(.recording)
+    }
 
     /// How far focus has come toward the next break, 0...1, for the child circle's ring.
     public var progressToBreak: Double {
@@ -241,6 +279,18 @@ public struct BreakScheduler: Equatable, Sendable {
     /// nil is unlimited.
     public var snoozesLeft: Int? { settings.snoozesPerDay.map { max(0, $0 - snoozesToday) } }
     public var canPostpone: Bool { snoozesLeft.map { $0 > 0 } ?? true }
+
+    /// A break is due or on screen (its countdown, a wait for typing, the break): snoozing it uses one of the day's
+    /// snoozes. Moving the next break while focusing or paused is planning ahead and uses none (stress test 2026-10-30).
+    public var postponeUsesSnooze: Bool {
+        switch phase {
+        case .countdown, .waitingForTyping, .onBreak: return true
+        case .focusing, .paused: return false
+        }
+    }
+
+    /// Whether `postpone` would go through now.
+    public var canPostponeNow: Bool { !postponeUsesSnooze || canPostpone }
 
     public var isOnBreak: Bool {
         if case .onBreak = phase { return true }
@@ -258,8 +308,10 @@ public struct BreakScheduler: Equatable, Sendable {
 
     // MARK: Tick
 
-    public mutating func tick(now: Date, input: BreakInput) -> [BreakEvent] {
+    public mutating func tick(now: Date, input sensed: BreakInput) -> [BreakEvent] {
         rollDay(now)
+        var input = sensed
+        if fullScreenCapped(now: now, reason: input.pausedReason) { input.pausedReason = .none }
         let gap = now.timeIntervalSince(lastTickAt)
         lastTickAt = now
         let smartPaused = input.pausedReason == .meeting || input.pausedReason == .fullScreen
@@ -287,10 +339,19 @@ public struct BreakScheduler: Equatable, Sendable {
             return []
         }
 
+        // Quiet with the screen on for `idleAwayLength` is time away too, once per absence (Isaac 2026-10-30). Measured
+        // like the idle pause, from the latest of the last input, a break or reset, and the end of a smart pause.
+        let wasIdle = isIdlePaused
+        let lastInput = now.addingTimeInterval(-input.secondsSinceInput)
+        if let counted = idleAwayAt, max(lastInput, smartPausedAt) > counted { idleAwayAt = nil }
+        if idleAwayAt == nil, now.timeIntervalSince(max(lastInput, focusResetAt, smartPausedAt)) >= idleAwayLength {
+            idleAwayAt = now
+            wasAway(now)
+        }
+
         let reason = pauseReason(now: now, input: input)
         if reason != .none {
             // Cancels a countdown or a wait for typing; focus holds where it is.
-            let wasIdle = isIdlePaused
             phase = .paused(reason)
             return reason == .idle && !wasIdle ? [.pausedForIdle] : []
         }
@@ -368,15 +429,15 @@ public struct BreakScheduler: Equatable, Sendable {
         isOnBreak ? finish(now) : []
     }
 
-    /// A snooze: ends a break in progress (not taken) and moves the break `seconds` of focus later. nil when the
-    /// day's snoozes are used up, and then nothing changes. Only a break that is due or on screen (countdown,
-    /// waiting for typing, on break) counts as a miss; postponing earlier just moves the next one.
+    /// A snooze: ends a break in progress (not taken) and moves the break `seconds` of focus later. Only a break that
+    /// is due or on screen (countdown, waiting for typing, on break) uses a snooze and counts as a miss; nil when the
+    /// day's snoozes are used up, and then nothing changes. Postponing earlier just moves the next one, free.
     @discardableResult
     public mutating func postpone(_ seconds: TimeInterval, now: Date) -> [BreakEvent]? {
         rollDay(now)
         if isOnBreak, endPractice() { return [.breakEnded(taken: false)] }
-        guard canPostpone else { return nil }
-        snoozesToday += 1
+        guard canPostponeNow else { return nil }
+        if postponeUsesSnooze { snoozesToday += 1 }
         var events: [BreakEvent] = []
         var isMiss = true
         switch phase {
@@ -394,6 +455,13 @@ public struct BreakScheduler: Equatable, Sendable {
         // earlier postpone adds to what is left.
         postponedDue = (isMiss ? focusSeconds : max(dueFocus, focusSeconds)) + seconds
         return isMiss ? events + missed(now) : events
+    }
+
+    /// "Answer call" on the break screen (stress test 2026-10-30): in any enforcement, the break ends at once and waits
+    /// in the call pause, as when a call starts mid-break. Not taken, not a skip, not a miss.
+    @discardableResult
+    public mutating func answerCall(now: Date) -> [BreakEvent] {
+        isOnBreak ? interruptForCall() : []
     }
 
     /// Ends the current break, not taken, when enforcement allows it. The break number advances.
@@ -450,10 +518,12 @@ public struct BreakScheduler: Equatable, Sendable {
                       consecutiveMisses: consecutiveMisses, savedAt: now)
     }
 
-    /// After a relaunch: the saved progress when it is from today, with the time since it was saved applied as time
-    /// away through the usual rule (a gap of `awayLength` or more resets focus or counts as a taken break).
+    /// After a relaunch: the saved progress when it is from today, or from less than `awayLength` ago across midnight
+    /// (stress test 2026-10-30), with the time since it was saved applied as time away through the usual rule (a gap
+    /// of `awayLength` or more resets focus or counts as a taken break).
     public mutating func restore(progress: BreakProgress, now: Date) {
-        guard !isOnBreak, calendar.isDate(progress.savedAt, inSameDayAs: now) else { return }
+        guard !isOnBreak, calendar.isDate(progress.savedAt, inSameDayAs: now)
+            || (0..<awayLength).contains(now.timeIntervalSince(progress.savedAt)) else { return }
         let savedAt = min(progress.savedAt, now)
         focusSeconds = min(Self.maxRestoredFocus, max(0, progress.focusSeconds))
         breakNumber = min(Self.maxRestoredCount, max(1, progress.breakNumber))
@@ -492,9 +562,22 @@ public struct BreakScheduler: Equatable, Sendable {
             manualPauseUntil = nil
         }
         if input.pausedReason != .none { return input.pausedReason }
+        // Counted as time away and still quiet: the idle pause holds until input comes back.
+        if idleAwayAt != nil { return .idle }
         // Measured from the latest of the last input, the end of a break or reset, and the end of a smart pause.
         let quietSince = max(now.addingTimeInterval(-input.secondsSinceInput), focusResetAt, smartPausedAt)
         return now.timeIntervalSince(quietSince) >= settings.idlePause ? .idle : .none
+    }
+
+    /// Follows the stretch of full screen; true once it has held the count for `fullScreenCap`. A break inside the
+    /// stretch (Island in front) does not end it.
+    private mutating func fullScreenCapped(now: Date, reason: BreakPauseReason) -> Bool {
+        guard reason == .fullScreen || (isOnBreak && fullScreenSince != nil) else { return false }
+        if let seen = fullScreenSeenAt, now.timeIntervalSince(seen) > Self.fullScreenGap { fullScreenSince = nil }
+        let since = fullScreenSince ?? now
+        fullScreenSince = since
+        fullScreenSeenAt = now
+        return reason == .fullScreen && now.timeIntervalSince(since) >= Self.fullScreenCap
     }
 
     private mutating func due(_ now: Date, input: BreakInput) -> [BreakEvent] {
@@ -594,10 +677,14 @@ public struct BreakScheduler: Equatable, Sendable {
         return [.overtime(minutes: minutes)]
     }
 
+    private static func noon(of date: Date, calendar: Calendar) -> Date {
+        calendar.date(bySettingHour: 12, minute: 0, second: 0, of: date) ?? calendar.startOfDay(for: date) + 12 * 3600
+    }
+
     private mutating func rollDay(_ now: Date) {
-        let today = calendar.startOfDay(for: now)
-        guard today != day else { return }
-        day = today
+        // A new local date, not a new time zone, starts a new day.
+        guard !calendar.isDate(day, inSameDayAs: now) else { return }
+        day = Self.noon(of: now, calendar: calendar)
         skippedToday = 0
         snoozesToday = 0
     }
@@ -612,22 +699,58 @@ public enum CallDetection {
 }
 
 /// Media during a break: what was playing when it started is paused, and played again when it ends, unless a call
-/// ended it. Only what Island paused is resumed.
+/// ended it. Only what Island paused is resumed, and only to someone who is there on the same output (stress test
+/// 2026-10-30): at the break's end it plays when the default output is the one it was paused on and there was
+/// input in the last 5 s; otherwise it plays on the first input within 5 minutes on that output, or not at all.
 public struct BreakMediaPause: Equatable, Sendable {
+    /// Input this recent at a break's end means someone is there to hear it.
+    public static let presentInput: TimeInterval = 5
+    /// How long a held resume waits for input.
+    public static let resumeWindow: TimeInterval = 300
+
     public private(set) var pausedForBreak = false
+    /// The default output device (`kAudioHardwarePropertyDefaultOutputDevice`) when the music was paused.
+    public private(set) var device: UInt32?
+    /// A resume held until the next input on the same output, until this time.
+    public private(set) var resumeBy: Date?
+    private var endedAt: Date?
 
     public init() {}
 
-    public mutating func breakStarted(isPlaying: Bool, enabled: Bool) -> MediaCommand? {
+    /// A new break drops a resume still held from the last one.
+    public mutating func breakStarted(isPlaying: Bool, enabled: Bool, device: UInt32?) -> MediaCommand? {
+        dropResume()
         guard enabled, isPlaying else { return nil }
         pausedForBreak = true
+        self.device = device
         return .pause
     }
 
-    public mutating func breakEnded(onCall: Bool) -> MediaCommand? {
+    public mutating func breakEnded(onCall: Bool, now: Date, secondsSinceInput: TimeInterval, device: UInt32?) -> MediaCommand? {
         guard pausedForBreak else { return nil }
         pausedForBreak = false
-        return onCall ? nil : .play
+        if onCall { return nil }
+        if device == self.device && secondsSinceInput < Self.presentInput { return .play }
+        resumeBy = now.addingTimeInterval(Self.resumeWindow)
+        endedAt = now
+        return nil
+    }
+
+    /// Once a second while a resume is held: play on the first input since the break ended, on the same output.
+    public mutating func tick(now: Date, secondsSinceInput: TimeInterval, device: UInt32?) -> MediaCommand? {
+        guard let resumeBy, let endedAt else { return nil }
+        guard now < resumeBy else {
+            dropResume()
+            return nil
+        }
+        guard now.addingTimeInterval(-secondsSinceInput) > endedAt, device == self.device else { return nil }
+        dropResume()
+        return .play
+    }
+
+    private mutating func dropResume() {
+        resumeBy = nil
+        endedAt = nil
     }
 }
 
@@ -637,10 +760,51 @@ public struct AudioProcessInput: Equatable, Sendable {
     /// `kAudioProcessPropertyIsRunningInput`: recording from any input device. Playing audio (music on AirPods)
     /// does not set it.
     public var isRunningInput: Bool
+    /// `kAudioProcessPropertyIsRunningOutput`: playing to any output device.
+    public var isRunningOutput: Bool
+    /// `kAudioProcessPropertyBundleID`, when it has one (a helper's own, such as "com.tinyspeck.slackmacgap.helper").
+    public var bundleID: String?
 
-    public init(pid: Int32, isRunningInput: Bool) {
+    public init(pid: Int32, isRunningInput: Bool, isRunningOutput: Bool = false, bundleID: String? = nil) {
         self.pid = pid
         self.isRunningInput = isRunningInput
+        self.isRunningOutput = isRunningOutput
+        self.bundleID = bundleID
+    }
+}
+
+/// Whether the Mac is still on a call by the microphone and camera (stress test 2026-10-30). Muting can make the
+/// call app let go of the microphone, so a call is held while the app that last recorded still plays audio, and for
+/// three minutes after the last microphone or camera signal.
+public struct CallHold: Equatable, Sendable {
+    public static let hold: TimeInterval = 180
+    /// The last time another app recorded, the camera was on, or a call was answered from a break.
+    public private(set) var lastSignalAt: Date?
+    /// The process that last recorded, kept while it plays audio, then forgotten.
+    public private(set) var recorder: Int32?
+
+    public init() {}
+
+    /// Called once a second with every audio process and whether a camera is on. True while on a call.
+    public mutating func update(now: Date, processes: [AudioProcessInput], camera: Bool, excluding ownPID: Int32) -> Bool {
+        let others = processes.filter { $0.pid != ownPID }
+        let recorders = others.filter(\.isRunningInput).map(\.pid).sorted()
+        if let first = recorders.first {
+            if !(recorder.map(recorders.contains) ?? false) { recorder = first }
+            lastSignalAt = now
+        }
+        if camera { lastSignalAt = now }
+        if !recorders.isEmpty || camera { return true }
+        if let recorder {
+            if others.contains(where: { $0.pid == recorder && $0.isRunningOutput }) { return true }
+            self.recorder = nil
+        }
+        return lastSignalAt.map { now.timeIntervalSince($0) < Self.hold } ?? false
+    }
+
+    /// "Answer call" on a break screen: a call is about to start, so it holds as if the microphone had been used.
+    public mutating func answered(now: Date) {
+        lastSignalAt = now
     }
 }
 

@@ -22,6 +22,7 @@ struct BreaksSettings: View {
     @AppStorage(PrefKey.breaksCountdownLead.rawValue) private var lead = 10.0
     @AppStorage(PrefKey.breaksOvertimeNudge.rawValue) private var overtime = true
     @AppStorage(PrefKey.breaksLiveActivity.rawValue) private var live = true
+    @AppStorage(PrefKey.breaksPointerCountdown.rawValue) private var pointerCountdown = true
     @AppStorage(PrefKey.breaksAwayMinutes.rawValue) private var awayMinutes = 5
     @AppStorage(PrefKey.breaksIdlePauseMinutes.rawValue) private var idleMinutes = 3
     @AppStorage(PrefKey.breaksSoundStart.rawValue) private var soundStart = false
@@ -29,6 +30,8 @@ struct BreaksSettings: View {
     @AppStorage(PrefKey.breaksMessage.rawValue) private var message = "Look at something far away"
     @AppStorage(PrefKey.breaksBackground.rawValue) private var background = BreakBackground.prefDefault.rawValue
     @AppStorage(PrefKey.breaksArtZoom.rawValue) private var zoom = true
+    /// What Test the muffle last said, in place of the permission caption ("Play some music first").
+    @State private var muffleNote: String?
 
     var body: some View {
         SettingsPageView(page: .breaks) {
@@ -66,7 +69,7 @@ struct BreaksSettings: View {
                         .pickerStyle(.segmented)
                         .fixedSize()
                     }
-                    PickerRow(title: "Snoozes per day", caption: "+1m and +5m on the break screen each use one.",
+                    PickerRow(title: "Snoozes per day", caption: "Snoozing a break that is due or on screen uses one. Planning ahead on the Breaks page does not.",
                               selection: $snoozes) {
                         ForEach([1, 2, 3, 5, 10], id: \.self) { Text("\($0)").tag($0) }
                         Text("Unlimited").tag(0)
@@ -78,10 +81,11 @@ struct BreaksSettings: View {
                     ToggleRow(title: "Pause during meetings and calls",
                               caption: "While an app uses the microphone or the camera.", isOn: $meetings)
                     ToggleRow(title: "Also pause during calendar meetings with a join link",
-                              caption: "Catches a muted call with the camera off. Declined meetings never count.",
+                              caption: "Catches a muted call with the camera off. Only meetings with other people that you accepted or organized, up to 4 hours long.",
                               isOn: $calendarCalls)
                         .disabled(!meetings)
-                    ToggleRow(title: "Pause while a full screen app is in front", isOn: $fullScreen)
+                    ToggleRow(title: "Pause while a full screen app is in front",
+                              caption: "For up to 60 minutes at a time. After that, breaks count again.", isOn: $fullScreen)
                 }
                 SettingsGroup(title: "Time away") {
                     PickerRow(title: "Pause when idle for",
@@ -90,7 +94,7 @@ struct BreaksSettings: View {
                         ForEach([2, 3, 5], id: \.self) { Text("\($0) minutes").tag($0) }
                     }
                     PickerRow(title: "Count time away as a break after",
-                              caption: "Time away is the display or Mac asleep, or the screen locked. Away this long starts the countdown over, or counts as a break once half the interval has passed.",
+                              caption: "Time away is the display or Mac asleep, the screen locked, or 10 minutes with no input. Away this long starts the countdown over, or counts as a break once half the interval has passed.",
                               selection: $awayMinutes) {
                         ForEach([2, 3, 5, 10], id: \.self) { Text("\($0) minutes").tag($0) }
                     }
@@ -102,15 +106,24 @@ struct BreaksSettings: View {
                         Text("Off").tag(0.0)
                         ForEach([5.0, 10.0, 15.0], id: \.self) { Text("\(Int($0)) seconds").tag($0) }
                     }
+                    ToggleRow(title: "Show the countdown next to the pointer",
+                              caption: "The seconds to a break, beside the pointer, during that countdown.", isOn: $pointerCountdown)
+                        .disabled(lead == 0)
                     ToggleRow(title: "Nudge me after breaks in a row are skipped", isOn: $overtime)
                     PickerRow(title: "During a break, music", selection: musicChoice) {
                         ForEach(BreakMusic.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
                     if musicChoice.wrappedValue == .muffle {
-                        SettingsRow(title: "System audio", caption: muffleCaption) {
-                            Button("Open Privacy & Security") {
-                                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture") {
-                                    NSWorkspace.shared.open(url)
+                        SettingsRow(title: "System audio", caption: muffleNote ?? muffleCaption) {
+                            HStack(spacing: 8) {
+                                // Brings up the macOS prompt here, rather than under the first muffled break.
+                                Button("Test the muffle") {
+                                    muffleNote = BreakMusicPolicy.muffleTestNote(started: model.breaks.testMuffle())
+                                }
+                                Button("Open Privacy & Security") {
+                                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture") {
+                                        NSWorkspace.shared.open(url)
+                                    }
                                 }
                             }
                         }
@@ -170,7 +183,7 @@ struct BreaksSettings: View {
         switch mufflePermission {
         case "allowed": return "Allowed. Music goes quiet and muffled for the break, then comes back."
         case "denied": return "Not allowed, breaks pause music instead."
-        default: return "macOS asks the first time a break muffles music."
+        default: return "macOS asks the first time music is muffled. Test the muffle to answer it now."
         }
     }
 }
