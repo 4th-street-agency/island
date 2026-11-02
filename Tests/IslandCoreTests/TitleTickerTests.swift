@@ -128,4 +128,21 @@ import Testing
         #expect(LongTitleMode.scroll.behavior(reduceMotion: true, canHide: false) == .clip)
         #expect(LongTitleMode.scroll.behavior(reduceMotion: false, canHide: false) == .scroll)
     }
+
+    /// Stress test (2026-10-30): a compact title (a meeting countdown) scrolled for the whole meeting window. It now
+    /// scrolls two cycles per appearance and rests at the start; peeks keep scrolling (no limit).
+    @Test func aLimitedTickerRestsAtTheStartAfterItsCycles() {
+        let cycle = TitleTicker.cycleLength(textWidth: text, frameWidth: slot)
+        #expect(TitleTicker.scrollingTime(cycles: 2, textWidth: text, frameWidth: slot) == 2 * cycle)
+        #expect(TitleTicker.scrollingTime(cycles: nil, textWidth: text, frameWidth: slot) == nil)
+        // Mid slide in the second cycle it still moves.
+        let moving = TitleTicker.frame(elapsed: cycle + 3, textWidth: text, frameWidth: slot, cycles: 2)
+        #expect(moving.offset > 0)
+        for t in [2 * cycle, 2 * cycle + 3, 10 * cycle] {
+            let f = TitleTicker.frame(elapsed: t, textWidth: text, frameWidth: slot, cycles: 2)
+            #expect(f.offset == 0 && f.opacity == 1, "\(t)")
+        }
+        // Without a limit the third cycle slides as before.
+        #expect(TitleTicker.frame(elapsed: 2 * cycle + 3, textWidth: text, frameWidth: slot).offset > 0)
+    }
 }
