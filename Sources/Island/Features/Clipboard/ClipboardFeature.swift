@@ -106,7 +106,7 @@ final class ClipboardFeature: ObservableObject, IslandFeature {
             .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty })
     }
 
-    /// On main only the cheap checks (has it changed, what types, which app); reading the contents, converting and
+    /// On main only the cheap work (has it changed, what types, which app, the copy's raw data); converting and
     /// scaling an image, encrypting and writing all happen on the worker's queue.
     private func poll() {
         let pasteboard = NSPasteboard.general
@@ -118,9 +118,10 @@ final class ClipboardFeature: ObservableObject, IslandFeature {
         let types = pasteboard.types?.map(\.rawValue) ?? []
         let source = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         guard ClipboardFilter.shouldRecord(types: types, sourceApp: source, ignoredApps: ignoredApps) else { return }
+        guard let raw = ClipboardCapture.read(pasteboard, changeCount: count) else { return }
         let now = Date()
         perform { store in
-            guard let copied = ClipboardCapture.read(changeCount: count, sourceApp: source, at: now) else { return }
+            guard let copied = ClipboardCapture.copied(raw, sourceApp: source, at: now) else { return }
             try store.add(copied.entry, imageData: copied.imageData)
         }
     }
@@ -308,31 +309,54 @@ final class ClipboardWorker: @unchecked Sendable {
     }
 }
 
-/// Reading one copy off the pasteboard, off main.
+/// One copy off the pasteboard: its raw data read on main (AppKit's pasteboard belongs there), then made into an entry
+/// on the worker's queue.
 enum ClipboardCapture {
+    /// What was on the pasteboard: file paths, else the image data (PNG, and TIFF only when there is no PNG) and the
+    /// text.
+    struct Raw: Sendable {
+        var files: [String] = []
+        var png: Data?
+        var tiff: Data?
+        var text: String?
+    }
+
     struct Copied {
         let entry: ClipEntry
         let imageData: Data?
     }
 
-    /// The copy as an entry: files, else an image (PNG, or TIFF converted; scaled to a 2560 longest side when its
-    /// PNG is over 12 MB, rather than skipped), else text. Nil when there is nothing to keep or the pasteboard
-    /// changed again while it was read.
-    static func read(changeCount: Int, sourceApp: String?, at now: Date) -> Copied? {
-        let pasteboard = NSPasteboard.general
-        var copied: Copied?
+    /// The copy's raw data, on main; reading it is cheap, decoding is not. Nil when the pasteboard changed again while
+    /// it was read.
+    @MainActor
+    static func read(_ pasteboard: NSPasteboard, changeCount: Int) -> Raw? {
+        var raw = Raw()
         if let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
            !urls.isEmpty {
-            copied = Copied(entry: ClipEntry(kind: .files, files: urls.map(\.path), sourceApp: sourceApp, copiedAt: now),
-                            imageData: nil)
-        } else if let png = storablePNG(png: pasteboard.data(forType: .png), tiff: { pasteboard.data(forType: .tiff) }) {
-            copied = Copied(entry: ClipEntry(kind: .image, sourceApp: sourceApp, copiedAt: now), imageData: png)
-        } else if let text = pasteboard.string(forType: .string), ClipboardFilter.keepsText(text),
-                  !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            copied = Copied(entry: ClipEntry.textEntry(text, sourceApp: sourceApp, at: now), imageData: nil)
+            raw.files = urls.map(\.path)
+        } else {
+            raw.png = pasteboard.data(forType: .png)
+            if raw.png == nil { raw.tiff = pasteboard.data(forType: .tiff) }
+            raw.text = pasteboard.string(forType: .string)
         }
         guard pasteboard.changeCount == changeCount else { return nil }
-        return copied
+        return raw
+    }
+
+    /// The copy as an entry, off main: files, else an image (PNG, or TIFF converted; scaled to a 2560 longest side
+    /// when its PNG is over 12 MB, rather than skipped), else text. Nil when there is nothing to keep.
+    static func copied(_ raw: Raw, sourceApp: String?, at now: Date) -> Copied? {
+        if !raw.files.isEmpty {
+            return Copied(entry: ClipEntry(kind: .files, files: raw.files, sourceApp: sourceApp, copiedAt: now),
+                          imageData: nil)
+        }
+        if let png = storablePNG(png: raw.png, tiff: { raw.tiff }) {
+            return Copied(entry: ClipEntry(kind: .image, sourceApp: sourceApp, copiedAt: now), imageData: png)
+        }
+        if let text = raw.text, ClipboardFilter.keepsText(text), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return Copied(entry: ClipEntry.textEntry(text, sourceApp: sourceApp, at: now), imageData: nil)
+        }
+        return nil
     }
 
     /// The PNG to keep: the copied PNG when it is small enough, else the image re-encoded, scaled down when big.
