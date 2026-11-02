@@ -18,6 +18,14 @@ final class TrayFeature: ObservableObject, IslandFeature {
         self.hub = hub
         store = TrayStore(root: IslandPaths.tray())
         items = store.items
+        // Copy folders a crash or a quit inside the Undo window left behind, found now (before anything is added)
+        // and deleted off the main thread. Only folders inside the tray folder named like an item id (`TrayStore`).
+        let leftovers = store.leftoverFolders(now: Date())
+        if !leftovers.isEmpty {
+            Task.detached(priority: .utility) {
+                for folder in leftovers { try? FileManager.default.removeItem(at: folder) }
+            }
+        }
         hub.everySecond { [weak self] now in self?.finishRemovals(at: now) }
         // Quitting inside the Undo window still deletes what was removed.
         terminationObserver = NotificationCenter.default.addObserver(

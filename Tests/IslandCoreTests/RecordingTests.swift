@@ -201,6 +201,25 @@ import Testing
         #expect(!RecordingRecovery.isCandidate(name: "Island Recording notes.txt", modified: old, now: now))
     }
 
+    /// A leftover that never plays is deleted once it is a day old; a newer one waits, in case it plays next time.
+    @Test func anUnplayableLeftoverGoesAfterADay() {
+        #expect(RecordingRecovery.isStale(modified: t0.addingTimeInterval(-86_400), now: t0))
+        #expect(RecordingRecovery.isStale(modified: t0.addingTimeInterval(-90_000), now: t0))
+        #expect(!RecordingRecovery.isStale(modified: t0.addingTimeInterval(-86_000), now: t0))
+        #expect(!RecordingRecovery.isStale(modified: t0, now: t0))
+    }
+
+    /// A debug recording is named apart, so recovery never moves it into the tray.
+    @Test func debugRecordingsAreNeverRecovered() {
+        let date = Date(timeIntervalSince1970: 1_792_000_000)
+        let name = RecordingNaming.debugName(at: date)
+        #expect(name.hasPrefix("Island Debug Recording "))
+        #expect(name.hasSuffix(".mp4"))
+        #expect(!RecordingRecovery.isCandidate(name: name, modified: t0.addingTimeInterval(-60), now: t0))
+        #expect(RecordingRecovery.isCandidate(name: RecordingNaming.trayName(at: date), modified: t0.addingTimeInterval(-60),
+                                              now: t0))
+    }
+
     /// Item 4 (spec: "kept in the tray if it plays"): a file that merely exists is not enough.
     @Test func aTakeIsKeptOnlyIfItPlays() {
         #expect(RecordingFile.plays(isPlayable: true, seconds: 4.2))

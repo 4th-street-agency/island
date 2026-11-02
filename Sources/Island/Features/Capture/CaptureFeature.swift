@@ -359,24 +359,32 @@ final class CaptureFeature: ObservableObject, IslandFeature {
     }
 
     /// Recordings a quit or a crash left in the temporary folder (stress test item 1): any that play go into the tray,
-    /// with a peek. Called once from launch, a few seconds in, so a copy of Island that is quitting has finished its own.
+    /// with a peek; one that does not play is deleted once it is a day old. Called once from launch, a few seconds in,
+    /// so a copy of Island that is quitting has finished its own.
     func recoverRecordings(after delay: TimeInterval = 5) {
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(delay))
             let folder = FileManager.default.temporaryDirectory
-            let found = await Task.detached(priority: .utility) { () -> [URL] in
+            let found = await Task.detached(priority: .utility) { () -> [(url: URL, modified: Date)] in
                 let keys: [URLResourceKey] = [.contentModificationDateKey]
                 let urls = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys)) ?? []
                 let now = Date()
-                return urls.filter { url in
-                    guard let modified = try? url.resourceValues(forKeys: Set(keys)).contentModificationDate else { return false }
-                    return RecordingRecovery.isCandidate(name: url.lastPathComponent, modified: modified, now: now)
+                return urls.compactMap { url in
+                    guard let modified = try? url.resourceValues(forKeys: Set(keys)).contentModificationDate,
+                          RecordingRecovery.isCandidate(name: url.lastPathComponent, modified: modified, now: now)
+                    else { return nil }
+                    return (url, modified)
                 }
             }.value
             var recovered = 0
-            for url in found where url != recording.currentFile {
-                guard await RecordingFlow.inspect(url).plays, url != recording.currentFile,
-                      tray.addRecording(url, name: url.lastPathComponent) != nil else { continue }
+            for (url, modified) in found where url != recording.currentFile {
+                guard await RecordingFlow.inspect(url).plays else {
+                    if url != recording.currentFile, RecordingRecovery.isStale(modified: modified, now: Date()) {
+                        try? FileManager.default.removeItem(at: url)
+                    }
+                    continue
+                }
+                guard url != recording.currentFile, tray.addRecording(url, name: url.lastPathComponent) != nil else { continue }
                 recovered += 1
             }
             guard recovered > 0 else { return }
@@ -421,7 +429,8 @@ final class CaptureFeature: ObservableObject, IslandFeature {
         let point = rect.map { CGPoint(x: $0.midX, y: $0.midY) } ?? Self.pointer()
         guard ready(), !recorder.isRecording,
               let display = CaptureGeometry.display(containing: point, in: CaptureEngine.displays()) else { return }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(RecordingNaming.trayName(at: Date()))
+        // Named apart from real recordings, so the launch recovery never moves one into the tray.
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(RecordingNaming.debugName(at: Date()))
         let area = rect.map { CaptureGeometry.clamp($0, to: display) }
         Task { @MainActor in
             do {

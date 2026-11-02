@@ -123,6 +123,13 @@ public enum RecordingRecovery {
     /// A file still written to this recently may belong to a recording that is finishing; it is left for next time.
     public static let settle: TimeInterval = 10
 
+    /// A leftover that does not play is deleted once it is this old; until then it waits, in case it plays next time.
+    public static let staleAfter: TimeInterval = 86_400
+
+    public static func isStale(modified: Date, now: Date) -> Bool {
+        now.timeIntervalSince(modified) >= staleAfter
+    }
+
     public static func isCandidate(name: String, modified: Date, now: Date) -> Bool {
         name.hasPrefix("Island Recording ") && (name as NSString).pathExtension.lowercased() == "mp4"
             && now.timeIntervalSince(modified) >= settle
@@ -231,6 +238,12 @@ public enum RecordingNaming {
     /// screenshot folder watcher never picks it up.
     public static func trayName(at date: Date, calendar: Calendar = .autoupdatingCurrent) -> String {
         "Island Recording \(CaptureNaming.stamp(date, calendar)).mp4"
+    }
+
+    /// "Island Debug Recording 2026-10-26 at 10.03.22.mp4", for `island://debug` recordings: never "Island Recording ",
+    /// so recovery never moves one into the tray.
+    public static func debugName(at date: Date, calendar: Calendar = .autoupdatingCurrent) -> String {
+        "Island Debug Recording \(CaptureNaming.stamp(date, calendar)).mp4"
     }
 }
 

@@ -41,6 +41,8 @@ public final class TrayStore {
 
     public let root: URL
     public private(set) var items: [TrayItem] = []
+    /// Whether index.json was there and read at open. The launch sweep trusts only an index it read.
+    public private(set) var indexLoaded = false
 
     private var indexURL: URL { root.appendingPathComponent("index.json") }
 
@@ -48,6 +50,7 @@ public final class TrayStore {
         self.root = root
         if let data = try? Data(contentsOf: indexURL), let decoded = try? JSONDecoder().decode([TrayItem].self, from: data) {
             items = decoded
+            indexLoaded = true
         }
     }
 
@@ -143,6 +146,49 @@ public final class TrayStore {
             trimmed.append(item)
         }
         return trimmed
+    }
+
+    /// A folder directly inside the tray folder, as the launch sweep sees it.
+    public struct Folder: Equatable, Sendable {
+        public let name: String
+        public let modified: Date
+
+        public init(name: String, modified: Date) {
+            self.name = name
+            self.modified = modified
+        }
+    }
+
+    /// A copy folder written to this recently may belong to an add still on its way into the index; it is left alone.
+    public static let leftoverSettle: TimeInterval = 3600
+
+    /// The copy folders a crash or a quit left behind (an Undo window that never closed): named exactly like an item
+    /// id, used by no item in the index and not written to in the last hour. Nil `items` (an index that was missing
+    /// or could not be read) says nothing about which folders are used, so nothing is a leftover.
+    public static func leftoverFolders(_ folders: [Folder], items: [TrayItem]?, now: Date) -> [String] {
+        guard let items else { return [] }
+        var used = Set(items.map(\.id.uuidString))
+        for item in items {
+            if let first = item.storedPath?.split(separator: "/").first { used.insert(String(first)) }
+        }
+        return folders.filter { folder in
+            UUID(uuidString: folder.name)?.uuidString == folder.name && !used.contains(folder.name)
+                && now.timeIntervalSince(folder.modified) >= leftoverSettle
+        }.map(\.name)
+    }
+
+    /// The leftover copy folders inside `root` (`leftoverFolders(_:items:now:)`), only real folders directly in it.
+    public func leftoverFolders(now: Date) -> [URL] {
+        let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey, .contentModificationDateKey]
+        let urls = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: keys)) ?? []
+        var byName: [String: URL] = [:]
+        let folders: [Folder] = urls.compactMap { url in
+            guard let values = try? url.resourceValues(forKeys: Set(keys)), values.isDirectory == true,
+                  values.isSymbolicLink != true, let modified = values.contentModificationDate else { return nil }
+            byName[url.lastPathComponent] = url
+            return Folder(name: url.lastPathComponent, modified: modified)
+        }
+        return Self.leftoverFolders(folders, items: indexLoaded ? items : nil, now: now).compactMap { byName[$0] }
     }
 
     /// How many times the index was written (tests check that a batch writes it once).
