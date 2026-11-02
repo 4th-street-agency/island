@@ -606,3 +606,19 @@ import Testing
         #expect(breaks.phase == .focusing)
     }
 }
+
+/// Settings' Test the muffle: it brings up the macOS prompt outside a break, or asks for music first.
+@Suite struct MuffleTestTests {
+    @Test func nothingPlayingAsksForMusic() {
+        #expect(BreakMusicPolicy.muffleTestNote(started: false) == "Play some music first")
+    }
+
+    @Test func aStartedTestSaysNothing() {
+        // The muffle itself is the answer, and the permission row updates once the tap hears sound or not.
+        #expect(BreakMusicPolicy.muffleTestNote(started: true) == nil)
+    }
+
+    @Test func theTestLastsFiveSeconds() {
+        #expect(BreakMusicPolicy.muffleTestSeconds == 5)
+    }
+}

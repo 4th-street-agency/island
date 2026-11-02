@@ -29,6 +29,8 @@ struct BreaksSettings: View {
     @AppStorage(PrefKey.breaksMessage.rawValue) private var message = "Look at something far away"
     @AppStorage(PrefKey.breaksBackground.rawValue) private var background = BreakBackground.prefDefault.rawValue
     @AppStorage(PrefKey.breaksArtZoom.rawValue) private var zoom = true
+    /// What Test the muffle last said, in place of the permission caption ("Play some music first").
+    @State private var muffleNote: String?
 
     var body: some View {
         SettingsPageView(page: .breaks) {
@@ -108,10 +110,16 @@ struct BreaksSettings: View {
                         ForEach(BreakMusic.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
                     if musicChoice.wrappedValue == .muffle {
-                        SettingsRow(title: "System audio", caption: muffleCaption) {
-                            Button("Open Privacy & Security") {
-                                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture") {
-                                    NSWorkspace.shared.open(url)
+                        SettingsRow(title: "System audio", caption: muffleNote ?? muffleCaption) {
+                            HStack(spacing: 8) {
+                                // Brings up the macOS prompt here, rather than under the first muffled break.
+                                Button("Test the muffle") {
+                                    muffleNote = BreakMusicPolicy.muffleTestNote(started: model.breaks.testMuffle())
+                                }
+                                Button("Open Privacy & Security") {
+                                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture") {
+                                        NSWorkspace.shared.open(url)
+                                    }
                                 }
                             }
                         }
@@ -171,7 +179,7 @@ struct BreaksSettings: View {
         switch mufflePermission {
         case "allowed": return "Allowed. Music goes quiet and muffled for the break, then comes back."
         case "denied": return "Not allowed, breaks pause music instead."
-        default: return "macOS asks the first time a break muffles music."
+        default: return "macOS asks the first time music is muffled. Test the muffle to answer it now."
         }
     }
 }

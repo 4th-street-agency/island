@@ -46,6 +46,15 @@ public enum BreakMusicPolicy {
         return endedByCall ? .pauseThenComeUp : .comeUp
     }
 
+    /// How long Settings' Test the muffle muffles for (stress test 2026-10-30).
+    public static let muffleTestSeconds: TimeInterval = 5
+
+    /// What the Test the muffle row says after the button: nothing once it is muffling (the macOS prompt, then the
+    /// permission line, answer it), and a request for music when nothing was playing to muffle.
+    public static func muffleTestNote(started: Bool) -> String? {
+        started ? nil : "Play some music first"
+    }
+
     /// After the tap's first second gave only silence.
     public static func afterSilence(nowPlayingIsPlaying: Bool) -> MuffleSilence {
         nowPlayingIsPlaying ? .notAllowed : .nothingAudible

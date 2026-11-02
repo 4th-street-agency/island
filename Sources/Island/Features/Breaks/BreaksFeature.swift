@@ -261,12 +261,24 @@ final class BreaksFeature: ObservableObject, IslandFeature {
         }
     }
 
-    /// Muffles for `seconds` without a break, going under and coming up as a break would.
-    func debugMuffle(for seconds: TimeInterval) {
-        guard muffler.goUnder() else { return }
+    /// Muffles for `seconds` without a break, going under and coming up as a break would. False when nothing is
+    /// playing to muffle (or the tap could not be made).
+    @discardableResult
+    func debugMuffle(for seconds: TimeInterval) -> Bool {
+        guard muffler.goUnder() else { return false }
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
             MainActor.assumeIsolated { self?.muffler.comeUp() }
         }
+        return true
+    }
+
+    /// Settings' Test the muffle (stress test 2026-10-30): the first muffle brings up the macOS prompt for system
+    /// audio, which under a break screen could not be answered, so this lets it come up outside one. Muffles what is
+    /// playing for 5 s through the debug path; false when nothing is playing. Never during a break.
+    func testMuffle() -> Bool {
+        guard !scheduler.isOnBreak else { return false }
+        if muffler.isActive { return true }
+        return debugMuffle(for: BreakMusicPolicy.muffleTestSeconds)
     }
 
     /// Starts over completely, today's counts included.
