@@ -497,10 +497,14 @@ private struct Rig {
         settings.snoozesPerDay = 2
         var rig = Rig(settings)
         #expect(rig.scheduler.snoozesLeft == 2)
+        // Each snooze of a due break (in its countdown) uses one.
+        rig.run(1195)
         #expect(rig.scheduler.postpone(60, now: rig.now) != nil)
+        rig.run(50)
         #expect(rig.scheduler.postpone(60, now: rig.now) != nil)
         #expect(rig.scheduler.snoozesLeft == 0)
         #expect(!rig.scheduler.canPostpone)
+        rig.run(50)
         let before = rig.scheduler.focusUntilBreak
         #expect(rig.scheduler.postpone(60, now: rig.now) == nil)
         #expect(rig.scheduler.snoozesToday == 2)
@@ -612,8 +616,8 @@ private struct Rig {
         #expect(rig.scheduler.postpone(300, now: rig.now) == [])
         #expect(rig.scheduler.postpone(300, now: rig.now) == [])
         #expect(rig.scheduler.consecutiveMisses == 0)
-        // Still a snooze, and the break still moves.
-        #expect(rig.scheduler.snoozesToday == 2)
+        // Planning ahead uses no snooze (stress test 2026-10-30); the break still moves.
+        #expect(rig.scheduler.snoozesToday == 0)
         #expect(rig.scheduler.focusUntilBreak == 1500)
     }
 
@@ -648,8 +652,9 @@ private struct Rig {
         let evening = Rig.utc.date(from: DateComponents(year: 2026, month: 9, day: 30, hour: 23, minute: 30))!
         var rig = Rig(settings, now: evening)
         rig.runToBreak()
-        rig.scheduler.skip(now: rig.now)
         rig.scheduler.postpone(60, now: rig.now)
+        rig.run(60)
+        rig.scheduler.skip(now: rig.now)
         #expect(rig.scheduler.skippedToday == 1)
         #expect(!rig.scheduler.canPostpone)
         // Past midnight (00:05).

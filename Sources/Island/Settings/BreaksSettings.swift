@@ -66,7 +66,7 @@ struct BreaksSettings: View {
                         .pickerStyle(.segmented)
                         .fixedSize()
                     }
-                    PickerRow(title: "Snoozes per day", caption: "+1m and +5m on the break screen each use one.",
+                    PickerRow(title: "Snoozes per day", caption: "Snoozing a break that is due or on screen uses one. Planning ahead on the Breaks page does not.",
                               selection: $snoozes) {
                         ForEach([1, 2, 3, 5, 10], id: \.self) { Text("\($0)").tag($0) }
                         Text("Unlimited").tag(0)

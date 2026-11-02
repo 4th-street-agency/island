@@ -277,6 +277,18 @@ public struct BreakScheduler: Equatable, Sendable {
     public var snoozesLeft: Int? { settings.snoozesPerDay.map { max(0, $0 - snoozesToday) } }
     public var canPostpone: Bool { snoozesLeft.map { $0 > 0 } ?? true }
 
+    /// A break is due or on screen (its countdown, a wait for typing, the break): snoozing it uses one of the day's
+    /// snoozes. Moving the next break while focusing or paused is planning ahead and uses none (stress test 2026-10-30).
+    public var postponeUsesSnooze: Bool {
+        switch phase {
+        case .countdown, .waitingForTyping, .onBreak: return true
+        case .focusing, .paused: return false
+        }
+    }
+
+    /// Whether `postpone` would go through now.
+    public var canPostponeNow: Bool { !postponeUsesSnooze || canPostpone }
+
     public var isOnBreak: Bool {
         if case .onBreak = phase { return true }
         return false
@@ -414,15 +426,15 @@ public struct BreakScheduler: Equatable, Sendable {
         isOnBreak ? finish(now) : []
     }
 
-    /// A snooze: ends a break in progress (not taken) and moves the break `seconds` of focus later. nil when the
-    /// day's snoozes are used up, and then nothing changes. Only a break that is due or on screen (countdown,
-    /// waiting for typing, on break) counts as a miss; postponing earlier just moves the next one.
+    /// A snooze: ends a break in progress (not taken) and moves the break `seconds` of focus later. Only a break that
+    /// is due or on screen (countdown, waiting for typing, on break) uses a snooze and counts as a miss; nil when the
+    /// day's snoozes are used up, and then nothing changes. Postponing earlier just moves the next one, free.
     @discardableResult
     public mutating func postpone(_ seconds: TimeInterval, now: Date) -> [BreakEvent]? {
         rollDay(now)
         if isOnBreak, endPractice() { return [.breakEnded(taken: false)] }
-        guard canPostpone else { return nil }
-        snoozesToday += 1
+        guard canPostponeNow else { return nil }
+        if postponeUsesSnooze { snoozesToday += 1 }
         var events: [BreakEvent] = []
         var isMiss = true
         switch phase {

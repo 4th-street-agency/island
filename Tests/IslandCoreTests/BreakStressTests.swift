@@ -319,6 +319,81 @@ import Testing
     }
 }
 
+/// +1m, +5m and +15m on the Breaks page while focusing only plan ahead; a snooze is for a break due or on screen.
+@Suite struct SnoozeCountTests {
+    static let t0 = Date(timeIntervalSince1970: 1_000_000)
+
+    func scheduler(snoozes: Int?) -> BreakScheduler {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        var settings = BreakSettings()
+        settings.snoozesPerDay = snoozes
+        return BreakScheduler(settings: settings, now: Self.t0, calendar: calendar)
+    }
+
+    func run(_ breaks: inout BreakScheduler, _ seconds: Int, from start: Date = t0) -> Date {
+        var now = start
+        for _ in 0..<seconds {
+            now += 1
+            _ = breaks.tick(now: now, input: BreakInput(secondsSinceInput: 0, secondsSinceTyping: 1_000))
+        }
+        return now
+    }
+
+    @Test func planningAheadUsesNoSnooze() {
+        var breaks = scheduler(snoozes: 1)
+        let now = run(&breaks, 300)
+        #expect(breaks.postpone(900, now: now) == [])
+        #expect(breaks.snoozesToday == 0)
+        #expect(breaks.focusUntilBreak == 1800)
+    }
+
+    @Test func planningAheadWorksWithNoSnoozesLeft() {
+        var breaks = scheduler(snoozes: 1)
+        var now = run(&breaks, 1195)
+        #expect(breaks.postpone(60, now: now) != nil)
+        #expect(!breaks.canPostpone)
+        // Back to focusing, well before the break: still allowed, still free.
+        now = run(&breaks, 5, from: now)
+        #expect(breaks.phase == .focusing)
+        #expect(breaks.postpone(300, now: now) == [])
+        #expect(breaks.snoozesToday == 1)
+    }
+
+    @Test func aDueOrShowingBreakUsesASnooze() {
+        var countdown = scheduler(snoozes: nil)
+        _ = countdown.postpone(60, now: run(&countdown, 1195))
+        #expect(countdown.snoozesToday == 1)
+        var onBreak = scheduler(snoozes: nil)
+        _ = onBreak.postpone(60, now: run(&onBreak, 1200))
+        #expect(onBreak.snoozesToday == 1)
+    }
+
+    @Test func aPauseIsNotDueEither() {
+        var breaks = scheduler(snoozes: 1)
+        let now = run(&breaks, 300)
+        breaks.pause(until: now + 600, now: now)
+        #expect(breaks.postpone(60, now: now) == [])
+        #expect(breaks.snoozesToday == 0)
+    }
+
+    /// The Breaks page's +Nm buttons: off only when a due break has no snoozes left.
+    @Test func thePageKnowsWhenASnoozeIsNeeded() {
+        var breaks = scheduler(snoozes: 1)
+        var now = run(&breaks, 300)
+        #expect(!breaks.postponeUsesSnooze)
+        now = run(&breaks, 895, from: now)
+        #expect(breaks.postponeUsesSnooze)
+        #expect(breaks.canPostponeNow)
+        _ = breaks.postpone(60, now: now)
+        #expect(!breaks.postponeUsesSnooze)
+        #expect(breaks.canPostponeNow)
+        now = run(&breaks, 50, from: now)
+        #expect(breaks.postponeUsesSnooze)
+        #expect(!breaks.canPostponeNow)
+    }
+}
+
 /// The apps a call can ring in, and the names the island gives them.
 @Suite struct CallAppsTests {
     @Test func knownCallAppsAndTheirHelpersAreNamed() {
