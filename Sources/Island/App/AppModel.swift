@@ -159,11 +159,7 @@ final class AppModel: ObservableObject {
         defaultsObserver = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                self.reloadPrefs()
-                for feature in self.features { feature.syncWithPrefs() }
-            }
+            MainActor.assumeIsolated { self?.prefsChanged() }
         }
         ticker = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -174,6 +170,26 @@ final class AppModel: ObservableObject {
             }
         }
     }
+
+    /// UserDefaults posts its change notification on the writing thread, at once, and AppKit writes defaults during
+    /// SwiftUI layout (the Settings window's split view and frame autosave). Reloading right there published the state
+    /// machine, `objectWillChange` and every feature's state from inside a view update: the bursts of 16 to 20
+    /// "Publishing changes from within view updates" warnings (2026-10-27, 10-29 and 10-30, one instant each). The
+    /// reload now runs on the next turn of the main run loop, once for any number of changes.
+    private func prefsChanged() {
+        guard !prefsReloadPending else { return }
+        prefsReloadPending = true
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.prefsReloadPending = false
+                self.reloadPrefs()
+                for feature in self.features { feature.syncWithPrefs() }
+            }
+        }
+    }
+
+    private var prefsReloadPending = false
 
     func reloadPrefs() {
         machine.expandOnHover = Prefs.bool(.expandOnHover)
