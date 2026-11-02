@@ -167,6 +167,17 @@ public struct BreakScheduler: Equatable, Sendable {
     public static let fullScreenCap: TimeInterval = 3600
     /// Out of full screen longer than this (a break aside) ends the stretch, and the next one gets the full hour.
     public static let fullScreenGap: TimeInterval = 60
+    /// "Pause until tomorrow" runs to this hour, local time.
+    public static let morningHour = 5
+
+    /// When "Pause until tomorrow" ends: 5:00 tomorrow, or 5:00 today before then (stress test 2026-10-30: it ran
+    /// to midnight, so just after midnight it paused a whole day).
+    public static func morningAfter(_ now: Date, calendar: Calendar) -> Date {
+        let today = calendar.date(bySettingHour: morningHour, minute: 0, second: 0, of: now)
+            ?? calendar.startOfDay(for: now).addingTimeInterval(TimeInterval(morningHour) * 3600)
+        if now < today { return today }
+        return calendar.date(byAdding: .day, value: 1, to: today) ?? today.addingTimeInterval(86_400)
+    }
 
     public private(set) var settings: BreakSettings
     public private(set) var focusSeconds: TimeInterval = 0

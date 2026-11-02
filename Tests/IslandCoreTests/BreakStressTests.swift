@@ -288,6 +288,37 @@ import Testing
     }
 }
 
+/// "Until tomorrow" ran to midnight, so after midnight it paused a whole day. It now runs to 5:00.
+@Suite struct PauseUntilMorningTests {
+    var utc: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        return calendar
+    }
+
+    func at(_ day: Int, _ hour: Int, _ minute: Int = 0) -> Date {
+        utc.date(from: DateComponents(year: 2026, month: 10, day: day, hour: hour, minute: minute))!
+    }
+
+    @Test func eveningPausesUntilFiveTheNextMorning() {
+        #expect(BreakScheduler.morningAfter(at(30, 23, 30), calendar: utc) == at(31, 5))
+        #expect(BreakScheduler.morningAfter(at(30, 9), calendar: utc) == at(31, 5))
+    }
+
+    @Test func afterMidnightPausesUntilFiveToday() {
+        #expect(BreakScheduler.morningAfter(at(31, 0, 30), calendar: utc) == at(31, 5))
+        #expect(BreakScheduler.morningAfter(at(31, 4, 59), calendar: utc) == at(31, 5))
+        #expect(BreakScheduler.morningAfter(at(31, 5), calendar: utc) == at(31, 5).addingTimeInterval(86_400))
+    }
+
+    @Test func theTitleSaysUntilFive() {
+        let now = at(31, 1)
+        #expect(BreakText.title(for: .paused(.manual(until: at(31, 5))), now: now, calendar: utc) == "Paused until 5:00")
+        // Any other time reads as what is left.
+        #expect(BreakText.title(for: .paused(.manual(until: at(31, 4))), now: now, calendar: utc) == "Paused for 3 h")
+    }
+}
+
 /// The apps a call can ring in, and the names the island gives them.
 @Suite struct CallAppsTests {
     @Test func knownCallAppsAndTheirHelpersAreNamed() {

@@ -104,7 +104,10 @@ public enum BreakText {
     }
 
     private static func manualPause(until: Date, now: Date, calendar: Calendar) -> String {
-        if until > now, calendar.startOfDay(for: until) == until { return "Paused until tomorrow" }
+        // "Pause until tomorrow" (`BreakScheduler.morningAfter`).
+        if until > now, until == BreakScheduler.morningAfter(now, calendar: calendar) {
+            return "Paused until \(BreakScheduler.morningHour):00"
+        }
         let minutes = max(1, Int((until.timeIntervalSince(now) / 60).rounded(.up)))
         let hours = minutes / 60
         let rest = minutes % 60

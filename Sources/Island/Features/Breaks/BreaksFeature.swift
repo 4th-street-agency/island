@@ -151,10 +151,7 @@ final class BreaksFeature: ObservableObject, IslandFeature {
 
     func pauseUntilTomorrow() {
         act { scheduler, now in
-            let calendar = Calendar.autoupdatingCurrent
-            let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now))
-                ?? now.addingTimeInterval(86_400)
-            scheduler.pause(until: tomorrow, now: now)
+            scheduler.pause(until: BreakScheduler.morningAfter(now, calendar: .autoupdatingCurrent), now: now)
             return []
         }
     }

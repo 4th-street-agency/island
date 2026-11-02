@@ -1446,9 +1446,9 @@ private struct Rig {
         #expect(title(3600 + 5 * 60) == "Paused for 1 h 5 min")
     }
 
-    @Test func pausingUntilTomorrowSaysSo() {
-        let midnight = utc.startOfDay(for: now) + 86_400
-        #expect(BreakText.title(for: .paused(.manual(until: midnight)), now: now, calendar: utc) == "Paused until tomorrow")
+    @Test func pausingUntilTomorrowSaysUntilFive() {
+        let morning = BreakScheduler.morningAfter(now, calendar: utc)
+        #expect(BreakText.title(for: .paused(.manual(until: morning)), now: now, calendar: utc) == "Paused until 5:00")
     }
 }
 
