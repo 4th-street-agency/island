@@ -64,6 +64,8 @@ final class AppModel: ObservableObject {
     private var exitWork: DispatchWorkItem?
     private var isPressed = false
     private var childHovering = false
+    /// The pointer is over the island right now, with no hover delay: it drives the hover scale.
+    private var pointerOver = false
     private var childPressed = false
     /// The collapsed shape the child last sat beside, so one merging back as the panel opens keeps its place.
     private var childBesideKind: IslandShapeKind = .compact
@@ -417,8 +419,11 @@ final class AppModel: ObservableObject {
             }
             if inside { hoverWork = work } else { exitWork = work }
             DispatchQueue.main.asyncAfter(deadline: .now() + (inside ? Prefs.double(.hoverDelay) : 0.6), execute: work)
+            setPointerOver(false)
             return
         }
+        // The hover scale answers at once; the hover delay only holds back opening the panel (stress test 2026-10-30).
+        setPointerOver(inside)
         hoverWork?.cancel()
         exitWork?.cancel()
         let delay = inside ? Prefs.double(.hoverDelay) : (machine.isExpanded ? 0.35 : 0)
@@ -427,6 +432,12 @@ final class AppModel: ObservableObject {
         }
         if inside { hoverWork = work } else { exitWork = work }
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    private func setPointerOver(_ over: Bool) {
+        guard pointerOver != over else { return }
+        pointerOver = over
+        updateScale()
     }
 
     /// The pointer is over the child circle (no delay: it only scales the circle, it never opens anything).
@@ -468,7 +479,7 @@ final class AppModel: ObservableObject {
         if machine.isExpanded || shapeKind == .captureCard { target = 1 }
         else if isPressed { target = CGFloat(IslandMotion.pressScale) }
         // Beside a child the hover stops short of the circle (IslandMetrics.hoverScale). Reduce Motion skips it.
-        else if machine.isHovering, !ReduceMotion.isOn {
+        else if pointerOver, !ReduceMotion.isOn {
             target = CGFloat(metrics.hoverScale(for: shapeKind, besideChild: child != nil))
         }
         else { target = 1 }
