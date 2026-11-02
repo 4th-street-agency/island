@@ -622,3 +622,39 @@ import Testing
         #expect(BreakMusicPolicy.muffleTestSeconds == 5)
     }
 }
+
+/// Isaac: "append a small countdown timer to my mouse, sometimes I miss the countdown notif in the menu bar".
+@Suite struct PointerCountdownTests {
+    let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+    let size = CGSize(width: 44, height: 22)
+
+    @Test func theLabelSitsRightOfAndBelowThePointer() {
+        // AppKit coordinates: y grows upward, so below is a lower y.
+        let frame = PointerCountdownLayout.frame(pointer: CGPoint(x: 600, y: 500), size: size, screen: screen)
+        #expect(frame.minX == 616)
+        #expect(frame.maxY == 484)
+        #expect(frame.size == size)
+    }
+
+    @Test func itStaysOnTheScreenAtTheEdges() {
+        let corner = PointerCountdownLayout.frame(pointer: CGPoint(x: 1435, y: 5), size: size, screen: screen)
+        #expect(screen.contains(corner))
+        // Flipped to the other side of the pointer rather than over it.
+        #expect(corner.maxX <= 1435 - 16)
+        #expect(corner.minY >= 5 + 16)
+    }
+
+    @Test func itWorksOnASecondScreen() {
+        let left = CGRect(x: -1920, y: 0, width: 1920, height: 1080)
+        let frame = PointerCountdownLayout.frame(pointer: CGPoint(x: -1000, y: 600), size: size, screen: left)
+        #expect(frame.minX == -984)
+        #expect(left.contains(frame))
+    }
+
+    @Test func theLabelReadsTheSecondsLeft() {
+        let now = Date(timeIntervalSince1970: 1_000)
+        #expect(PointerCountdownLayout.seconds(until: now + 9, now: now) == "9")
+        #expect(PointerCountdownLayout.seconds(until: now + 8.2, now: now) == "9")
+        #expect(PointerCountdownLayout.seconds(until: now - 1, now: now) == "0")
+    }
+}

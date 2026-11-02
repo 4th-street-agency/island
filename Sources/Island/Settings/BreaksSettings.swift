@@ -22,6 +22,7 @@ struct BreaksSettings: View {
     @AppStorage(PrefKey.breaksCountdownLead.rawValue) private var lead = 10.0
     @AppStorage(PrefKey.breaksOvertimeNudge.rawValue) private var overtime = true
     @AppStorage(PrefKey.breaksLiveActivity.rawValue) private var live = true
+    @AppStorage(PrefKey.breaksPointerCountdown.rawValue) private var pointerCountdown = true
     @AppStorage(PrefKey.breaksAwayMinutes.rawValue) private var awayMinutes = 5
     @AppStorage(PrefKey.breaksIdlePauseMinutes.rawValue) private var idleMinutes = 3
     @AppStorage(PrefKey.breaksSoundStart.rawValue) private var soundStart = false
@@ -105,6 +106,9 @@ struct BreaksSettings: View {
                         Text("Off").tag(0.0)
                         ForEach([5.0, 10.0, 15.0], id: \.self) { Text("\(Int($0)) seconds").tag($0) }
                     }
+                    ToggleRow(title: "Show the countdown next to the pointer",
+                              caption: "The seconds to a break, beside the pointer, during that countdown.", isOn: $pointerCountdown)
+                        .disabled(lead == 0)
                     ToggleRow(title: "Nudge me after breaks in a row are skipped", isOn: $overtime)
                     PickerRow(title: "During a break, music", selection: musicChoice) {
                         ForEach(BreakMusic.allCases, id: \.self) { Text($0.title).tag($0) }

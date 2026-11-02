@@ -49,6 +49,8 @@ final class BreaksFeature: ObservableObject, IslandFeature {
     private var mediaPause = BreakMediaPause()
     /// The break muffle (2026-10-09). Wired to breaks in Task 4; the debug route drives it directly.
     let muffler = AudioMuffler()
+    /// The seconds to a break beside the pointer during the countdown (`breaks.pointerCountdown`).
+    private let pointerCountdown = PointerCountdown()
     private var pauseForMeetings = true
     private var pauseForCalendar = true
     private var pauseForFullScreen = true
@@ -448,6 +450,12 @@ final class BreaksFeature: ObservableObject, IslandFeature {
         default:
             text = nil
             startedAt = now
+        }
+        // Beside the pointer too, during the countdown only (gone once the break starts or the countdown stops).
+        if case .countdown(let until) = scheduler.phase, isEnabled, Prefs.bool(.breaksPointerCountdown) {
+            pointerCountdown.show(seconds: PointerCountdownLayout.seconds(until: until, now: now))
+        } else {
+            pointerCountdown.hide()
         }
         guard text != shownCountdown else { return }
         shownCountdown = text
