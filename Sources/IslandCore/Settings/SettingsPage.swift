@@ -110,7 +110,7 @@ extension SettingsPage {
              .featureNowPlaying, .featureCalendar, .featureAgents, .featureBreaks, .featureTimer, .featureTray,
              .featureClipboard, .featureCapture, .featureHUD, .featurePower:
             return .control(.general)
-        case .onboardingCompleted, .heldPermissions:
+        case .onboardingCompleted, .heldPermissions, .displayName:
             return .stored(.general)
         case .expandOnHover, .hoverDelay, .contrastOutline, .glassPanel, .longTitles:
             return .control(.island)

@@ -60,6 +60,16 @@ public struct IslandStateMachine: Equatable, Sendable {
         }
     }
 
+    /// What an island on a display the pointer is not using follows (all displays, 2026-11-02): the same drag, never
+    /// open and never hovered, so it draws the collapsed form of the same primary with its child circle.
+    public var passive: IslandStateMachine {
+        var copy = self
+        copy.isExpanded = false
+        copy.isHovering = false
+        copy.holdsOpen = false
+        return copy
+    }
+
     /// The tab bar's first visible tab, else any visible tab (Timer, Breaks).
     private var firstVisibleTab: PanelTab? {
         (PanelTab.tabBarCases + PanelTab.allCases).first { !hiddenTabs.contains($0) }

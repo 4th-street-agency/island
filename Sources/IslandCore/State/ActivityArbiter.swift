@@ -47,6 +47,12 @@ public struct ActivityArbiter: Sendable {
         return winner
     }
 
+    /// The primary as an island of another style would draw it (all displays, 2026-11-02), without starting a
+    /// notice's time on screen: `primary(now:notchStyle:)` is asked once per refresh, for the active display.
+    public func candidate(now: Date, notchStyle: Bool) -> LiveActivity? {
+        winner(now: now, notchStyle: notchStyle)
+    }
+
     /// The island's child circle (spec 4.4): the ongoing activity ranked right after the top ongoing one, of a
     /// different kind. The top ongoing activity is the primary unless something transient covers it, and then the
     /// child stays what it was rather than swapping to the covered one. A primary that is neither ongoing nor timed (an

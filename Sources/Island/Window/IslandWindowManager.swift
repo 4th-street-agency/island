@@ -1,0 +1,160 @@
+import AppKit
+import OSLog
+import IslandCore
+
+/// The island windows (all displays, 2026-11-02): one `IslandWindowController` per display that gets an island
+/// (`DisplayChoice`), created and removed as displays connect, disconnect or change and as the choice changes. With
+/// any choice but All displays there is exactly one, and it moves with its display as the single window always has.
+/// The hover tracking, the drag watcher and the full screen watcher are shared by every window.
+@MainActor
+final class IslandWindowManager {
+    private let model: AppModel
+    /// In island order (screen order, the menu bar display first).
+    private(set) var controllers: [IslandWindowController] = []
+    private var tracker: MouseTracker?
+    private var dragWatcher: DragWatcher?
+    private var fullScreenWatcher: FullScreenWatcher?
+    private var observers: [NSObjectProtocol] = []
+    private var syncPending = false
+
+    init(model: AppModel) {
+        self.model = model
+        sync()
+
+        tracker = MouseTracker(
+            targets: { [weak self] in
+                (self?.controllers ?? []).map { controller in
+                    MouseTracker.Target(display: controller.displayID, panel: controller.panel,
+                                        hitTest: { [weak controller] point in controller?.hover(at: point) ?? .none })
+                }
+            },
+            onHoverChange: { [weak model] hover, display in
+                guard let model else { return }
+                // Reaching an island makes its display the active one before the hover counts there.
+                if let display { model.pointerReached(display) }
+                model.pointerInside(hover == .island)
+                model.childHover(hover == .child)
+            },
+            onClickOutside: { [weak model] in
+                guard let model else { return }
+                if model.machine.isExpanded { model.send(.escape) } else { model.capture.dismissCard() }
+            })
+        dragWatcher = DragWatcher(
+            onChange: { [weak self] dragging in
+                guard let self else { return }
+                self.model.send(dragging ? .dragStarted : .dragEnded)
+                // The pointer may have left while dragging; close if it did.
+                if !dragging, self.tracker?.isInside != true { self.model.send(.pointerExited) }
+            },
+            onTick: { [weak self] in self?.tracker?.update() },
+            ignores: { [weak model] in (model?.capture.isDraggingCard ?? false) || (model?.tray.isDraggingOut ?? false) })
+        fullScreenWatcher = FullScreenWatcher(model: model) { [weak self] in self?.islandScreens() ?? [] }
+
+        observers.append(NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.sync() } })
+        // Defaults post their change at once, sometimes from inside a SwiftUI layout pass: read the display choice
+        // and the screen capture setting on the next run loop turn, once for any number of changes.
+        observers.append(NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.syncSoon() } })
+        observers.append(NotificationCenter.default.addObserver(
+            forName: .islandForceNotchChanged, object: nil, queue: .main
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.sync() } })
+        observers.append(NotificationCenter.default.addObserver(
+            forName: .islandListDisplays, object: nil, queue: .main
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.logWindows() } })
+
+        model.onHiddenChange = { [weak self] in self?.tracker?.update() }
+        // On the next turn of the run loop: a hover change can publish to the hub, which refreshes the model again.
+        model.onShapeChange = { [weak self] in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.tracker?.update() } }
+        }
+        model.onExpandedChange = { [weak self] expanded, explicit in
+            guard let self else { return }
+            // A click on the child opens the panel under a pointer that has not moved: it is over the panel now.
+            self.tracker?.update()
+            // The panel opens on the active display only; closing reaches every window, so whichever was key lets go.
+            for controller in self.controllers where !expanded || controller.displayID == self.model.activeDisplayID {
+                controller.expandedChanged(expanded, explicit: explicit)
+            }
+        }
+        model.onWantsKeyboard = { [weak self] in self?.activeController?.takeKeyboard() }
+        model.capture.menuAnchor = { [weak self] in self?.activeController?.menuAnchor() }
+        model.capture.pointerIsOverIsland = { [weak self] in
+            self?.activeController?.hover(at: NSEvent.mouseLocation) == .island
+        }
+    }
+
+    private var activeController: IslandWindowController? {
+        controllers.first { $0.displayID == model.activeDisplayID }
+    }
+
+    private func islandScreens() -> [NSScreen] {
+        let ids = Set(controllers.map(\.displayID))
+        return NSScreen.screens.filter { ids.contains($0.displayID) }
+    }
+
+    private func syncSoon() {
+        guard !syncPending else { return }
+        syncPending = true
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.syncPending = false
+                self.sync()
+            }
+        }
+    }
+
+    /// Makes the windows match the display choice and the connected screens, and places each on its screen.
+    func sync() {
+        let screens = ScreenLocator.screens(for: Prefs.string(.display))
+        // With no screen at all, keep the windows where they are; the next screen change places them.
+        guard !screens.isEmpty else { return }
+        let wanted = screens.map(\.displayID)
+        var kept: [IslandWindowController] = []
+        var spare = controllers.filter { !wanted.contains($0.displayID) }
+        for screen in screens {
+            if let existing = controllers.first(where: { $0.displayID == screen.displayID }) {
+                kept.append(existing)
+            } else if wanted.count == 1, let moving = spare.first {
+                // A single island moves to its new display, as the one window always did.
+                spare.removeFirst()
+                moving.scene.displayID = screen.displayID
+                kept.append(moving)
+            } else {
+                kept.append(IslandWindowController(model: model, scene: IslandScene(displayID: screen.displayID)))
+            }
+        }
+        for controller in spare { controller.close() }
+        let changed = kept.map(\.displayID) != controllers.map(\.displayID) || !spare.isEmpty
+        controllers = kept
+        var styleChanged = false
+        for (controller, screen) in zip(kept, screens) {
+            styleChanged = controller.reposition(on: screen) || styleChanged
+            controller.applySharing()
+        }
+        if changed {
+            model.setScenes(kept.map(\.scene), underPointer: ScreenLocator.displayUnderPointer())
+            fullScreenWatcher?.check()
+            tracker?.update()
+        }
+        model.sceneMetricsChanged(styleChanged: styleChanged)
+    }
+
+    // MARK: Debug
+
+    /// `island://debug?displays=list`: each island window's display, name, frame, style and whether it is active, to
+    /// the log (subsystem com.4thstreet.island, category display).
+    func logWindows() {
+        let log = Logger(subsystem: "com.4thstreet.island", category: "display")
+        log.notice("choice=\(Prefs.string(.display), privacy: .public) windows=\(self.controllers.count) active=\(self.model.activeDisplayID.map(String.init) ?? "none", privacy: .public)")
+        for controller in controllers {
+            let screen = NSScreen.screens.first { $0.displayID == controller.displayID }
+            let frame = controller.panel.frame
+            let style = controller.scene.metrics.isNotchStyle ? "notch" : "floating"
+            log.notice("display=\(controller.displayID) name=\(screen?.localizedName ?? "?", privacy: .public) frame=\(Int(frame.minX)),\(Int(frame.minY)),\(Int(frame.width))x\(Int(frame.height)) style=\(style, privacy: .public) shape=\(controller.scene.shapeKind.rawValue, privacy: .public) active=\(controller.scene.isActive) hidden=\(self.model.isHidden(on: controller.displayID))")
+        }
+    }
+}

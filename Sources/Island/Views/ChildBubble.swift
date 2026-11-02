@@ -7,18 +7,19 @@ import IslandCore
 /// It splits out of the island and merges back through `split` (0 is the island's own frame, 1 the circle's place,
 /// `IslandMetrics.childFrame(for:split:)`): one black capsule that starts hidden under the island, stretches out of
 /// its right end and pinches off into the circle while the icon fades in, and the reverse on the way back. The split
-/// is driven from `AppModel.childSlots`, not a transition, so a circle that is merging back keeps the frame of the
+/// is driven from `IslandScene.childSlots`, not a transition, so a circle that is merging back keeps the frame of the
 /// shape it merges into while the island itself changes.
 struct ChildBubble: View {
-    let slot: AppModel.ChildSlot
+    let slot: IslandScene.ChildSlot
     let kind: IslandShapeKind
     @ObservedObject var model: AppModel
+    @ObservedObject var scene: IslandScene
 
     var body: some View {
         let leaving = slot.leavingInto != nil
-        ChildGlyph(activity: slot.activity, model: model, diameter: model.metrics.childDiameter)
-            .modifier(SplitPlacement(split: slot.split, metrics: model.metrics, kind: kind,
-                                     outline: model.showsOutline, scale: leaving ? 1 : model.childScale))
+        ChildGlyph(activity: slot.activity, model: model, diameter: scene.metrics.childDiameter, displayID: scene.displayID)
+            .modifier(SplitPlacement(split: slot.split, metrics: scene.metrics, kind: kind,
+                                     outline: model.showsOutline, scale: leaving ? 1 : scene.childScale))
             .allowsHitTesting(!leaving)
     }
 }
@@ -65,6 +66,8 @@ struct ChildGlyph: View {
     let activity: LiveActivity
     @ObservedObject var model: AppModel
     let diameter: CGFloat
+    /// The display of the island it hangs from: a press or VoiceOver action there makes that display the active one.
+    let displayID: CGDirectDisplayID
 
     var body: some View {
         ZStack {
@@ -92,7 +95,10 @@ struct ChildGlyph: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(activity.spokenLabel(title: spokenTitle))
         .accessibilityAddTraits(.isButton)
-        .accessibilityAction { model.clickChild() }
+        .accessibilityAction {
+            model.pointerReached(displayID)
+            model.clickChild()
+        }
         .help([activity.title, activity.subtitle].compactMap { $0 }.joined(separator: ", "))
     }
 
@@ -104,7 +110,10 @@ struct ChildGlyph: View {
 
     private var press: some Gesture {
         DragGesture(minimumDistance: 0)
-            .onChanged { _ in model.setChildPressed(true) }
+            .onChanged { _ in
+                model.pointerReached(displayID)
+                model.setChildPressed(true)
+            }
             .onEnded { value in
                 model.setChildPressed(false)
                 if hypot(value.translation.width, value.translation.height) < 6 { model.clickChild() }

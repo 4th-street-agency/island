@@ -2,20 +2,19 @@ import AppKit
 import IslandCore
 
 enum ScreenLocator {
-    /// "main" = the menu bar display, "builtin" = the laptop panel, otherwise a CGDirectDisplayID.
-    /// Nil only while there is no screen at all (briefly, when the lid is closed and a display is unplugged).
-    static func screen(for choice: String) -> NSScreen? {
+    /// The screens that get an island for a stored choice (`DisplayChoice`): "main" = the menu bar display, "builtin" =
+    /// the laptop panel, "all" = every screen, otherwise a CGDirectDisplayID. Empty only while there is no screen at
+    /// all (briefly, when the lid is closed and a display is unplugged).
+    static func screens(for choice: String) -> [NSScreen] {
         let screens = NSScreen.screens
-        guard let fallback = screens.first ?? NSScreen.main else { return nil }
-        switch choice {
-        case "builtin":
-            return screens.first(where: { $0.isBuiltIn }) ?? fallback
-        case "main", "":
-            return fallback
-        default:
-            if let id = UInt32(choice), let match = screens.first(where: { $0.displayID == id }) { return match }
-            return fallback
-        }
+        let ids = DisplayChoice.islands(for: choice, screens: screens.map(\.displayInfo))
+        return ids.compactMap { id in screens.first { $0.displayID == id } }
+    }
+
+    /// The display the pointer is on, if any.
+    static func displayUnderPointer() -> CGDirectDisplayID? {
+        let point = NSEvent.mouseLocation
+        return NSScreen.screens.first { NSMouseInRect(point, $0.frame, false) }?.displayID
     }
 
     static func metrics(for screen: NSScreen) -> IslandMetrics {
@@ -36,4 +35,7 @@ extension NSScreen {
     }
 
     var isBuiltIn: Bool { CGDisplayIsBuiltin(displayID) != 0 }
+
+    /// What `DisplayChoice` and the Settings picker need to know about a screen.
+    var displayInfo: DisplayInfo { DisplayInfo(id: displayID, name: localizedName, isBuiltIn: isBuiltIn) }
 }
