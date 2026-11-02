@@ -143,7 +143,7 @@ private struct PermissionsPage: View {
                     detail: "Screenshots and downloads in the tray.")
                 Divider().overlay(Color.white.opacity(0.06))
                 row(.screenRecording, symbol: "camera.viewfinder", title: "Screen Recording",
-                    detail: "Screenshots of an area, a window or the screen.")
+                    detail: "Screenshots and recordings of an area, a window or the screen.")
             }
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(OnboardingStyle.card))
         }
@@ -299,6 +299,7 @@ private struct PlacesPage: View {
             }
             .padding(16)
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(OnboardingStyle.card))
+            CaptureShortcutsCard()
         }
     }
 
@@ -311,6 +312,30 @@ private struct PlacesPage: View {
             Text(text).font(.system(size: 13)).foregroundStyle(.white.opacity(0.85))
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+/// The capture shortcuts as they are bound now (stress test item 2: the tour never named them), one line each.
+private struct CaptureShortcutsCard: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(CaptureShortcutGuide.rows { Prefs.string(.captureShortcut(for: $0)) }, id: \.action) { row in
+                HStack(spacing: 12) {
+                    Text(row.keys)
+                        .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(.white)
+                        .frame(minWidth: 44, alignment: .leading)
+                        .fixedSize()
+                    Text(row.text).font(.system(size: 12)).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(OnboardingStyle.card))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Capture shortcuts")
     }
 }
 

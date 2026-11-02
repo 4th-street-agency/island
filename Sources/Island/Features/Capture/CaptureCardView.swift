@@ -10,7 +10,7 @@ struct CaptureCardView: View {
     var body: some View {
         if let card = capture.card {
             CaptureCardBody(title: card.title, detail: card.detail, thumbnail: card.thumbnail,
-                            saved: card.savedURL != nil,
+                            saved: card.savedURL != nil, saving: card.saving,
                             videoURL: card.isRecording ? capture.fileURL(for: card) : nil,
                             actions: actions(for: card),
                             drag: capture.dragProvider)
@@ -49,10 +49,15 @@ struct CaptureCardActions {
 
 /// The card's layout, also drawn by the Capture settings preview with a sample image.
 struct CaptureCardBody: View {
+    /// The thumbnail's box, in points; thumbnails are decoded at this size (stress test item 3).
+    static let thumbnailSize = CGSize(width: 150, height: 96)
+
     let title: String
     let detail: String
     let thumbnail: NSImage?
     let saved: Bool
+    /// The save is copying the file: the Save button shows a spinner.
+    var saving = false
     /// A recording plays here, muted and looping, in place of the thumbnail.
     var videoURL: URL? = nil
     let actions: CaptureCardActions
@@ -67,7 +72,8 @@ struct CaptureCardBody: View {
                 Spacer(minLength: 0)
                 HStack(spacing: 6) {
                     CardButton(symbol: "doc.on.doc", help: "Copy", action: actions.copy)
-                    CardButton(symbol: saved ? "folder" : "square.and.arrow.down", help: saved ? "Show in Finder" : "Save",
+                    CardButton(symbol: saved ? "folder" : "square.and.arrow.down",
+                               help: saving ? "Saving" : (saved ? "Show in Finder" : "Save"), busy: saving,
                                action: actions.save)
                     if let pin = actions.pin { CardButton(symbol: "pin", help: "Pin", action: pin) }
                     CardButton(symbol: actions.isRecording ? "play.circle" : "pencil.tip.crop.circle",
@@ -92,7 +98,7 @@ struct CaptureCardBody: View {
                 Color.white.opacity(0.08)
             }
         }
-        .frame(width: 150, height: 96)
+        .frame(width: Self.thumbnailSize.width, height: Self.thumbnailSize.height)
         .clipShape(shape)
         if let drag {
             image.onDrag(drag)
@@ -105,14 +111,22 @@ struct CaptureCardBody: View {
 private struct CardButton: View {
     let symbol: String
     let help: String
+    var busy = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
-                .frame(width: 28, height: 28).background(Circle().fill(Color.white.opacity(0.14)))
+            Group {
+                if busy {
+                    ProgressView().controlSize(.mini).tint(.white)
+                } else {
+                    Image(systemName: symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                }
+            }
+            .frame(width: 28, height: 28).background(Circle().fill(Color.white.opacity(0.14)))
         }
         .buttonStyle(.plain)
+        .disabled(busy)
         .help(help)
     }
 }

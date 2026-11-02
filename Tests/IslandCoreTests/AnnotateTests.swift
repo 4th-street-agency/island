@@ -174,6 +174,64 @@ import Testing
         #expect(MarkGeometry.hitTest(CGPoint(x: 200, y: 200), in: document, textBounds: none, reach: .area) == blur.id)
     }
 
+    /// The 6 pt reach is in view points (stress test): at fit scale on an 8K capture a thin line is about 2 view points
+    /// wide, so the reach in image points grows as the view shrinks the image, and narrows when zoomed in.
+    @Test func theReachIsSixViewPointsWhateverTheZoom() {
+        var document = MarkDocument(imageSize: CGSize(width: 7680, height: 4320))
+        let line = Mark(shape: .line(start: CGPoint(x: 0, y: 1000), end: CGPoint(x: 4000, y: 1000)), color: .red, width: .thin)
+        document.add(line)
+        // A quarter size: 6 view points are 24 image points, plus half the 2 pt stroke.
+        let near = CGPoint(x: 2000, y: 1020)
+        #expect(MarkGeometry.hitTest(near, in: document, textBounds: none, reach: .outline) == nil)
+        #expect(MarkGeometry.hitTest(near, in: document, textBounds: none, reach: .outline, viewScale: 0.25) == line.id)
+        #expect(MarkGeometry.hitTest(CGPoint(x: 2000, y: 1026), in: document, textBounds: none, reach: .outline,
+                                     viewScale: 0.25) == nil)
+        // 400%: 6 view points are 1.5 image points, so a press 4 image points off misses.
+        let close = CGPoint(x: 2000, y: 1004)
+        #expect(MarkGeometry.hitTest(close, in: document, textBounds: none, reach: .outline) == line.id)
+        #expect(MarkGeometry.hitTest(close, in: document, textBounds: none, reach: .outline, viewScale: 4) == nil)
+        #expect(MarkGeometry.hitTest(CGPoint(x: 2000, y: 1002), in: document, textBounds: none, reach: .outline,
+                                     viewScale: 4) == line.id)
+    }
+
+    @Test func edgesTextsAndCountersScaleTheirReachToo() {
+        var document = MarkDocument(imageSize: CGSize(width: 2000, height: 2000))
+        let blur = Mark(shape: .blur(CGRect(x: 100, y: 100, width: 400, height: 400)), color: .red, width: .medium)
+        let counter = Mark(shape: .counter(center: CGPoint(x: 1500, y: 1500), number: 1), color: .red, width: .medium)
+        let text = Mark(shape: .text(origin: CGPoint(x: 1000, y: 100), string: "Hi", style: .plain), color: .red,
+                        width: .medium)
+        document.add(blur)
+        document.add(counter)
+        document.add(text)
+        let bounds: TextBounds = { _ in CGRect(x: 1000, y: 100, width: 40, height: 22) }
+        // A blur's edge band: 6 image points at 100%, 12 at 50%.
+        #expect(MarkGeometry.hitTest(CGPoint(x: 110, y: 300), in: document, textBounds: bounds, reach: .outline) == nil)
+        #expect(MarkGeometry.hitTest(CGPoint(x: 110, y: 300), in: document, textBounds: bounds, reach: .outline,
+                                     viewScale: 0.5) == blur.id)
+        // A counter: 12 pt radius plus the reach.
+        #expect(MarkGeometry.hitTest(CGPoint(x: 1520, y: 1500), in: document, textBounds: bounds, reach: .outline) == nil)
+        #expect(MarkGeometry.hitTest(CGPoint(x: 1520, y: 1500), in: document, textBounds: bounds, reach: .outline,
+                                     viewScale: 0.5) == counter.id)
+        // A text: its bounds plus the reach.
+        #expect(MarkGeometry.hitTest(CGPoint(x: 1050, y: 90), in: document, textBounds: bounds, reach: .outline) == nil)
+        #expect(MarkGeometry.hitTest(CGPoint(x: 1050, y: 90), in: document, textBounds: bounds, reach: .outline,
+                                     viewScale: 0.5) == text.id)
+    }
+
+    /// A drag redraws only the live mark's area: its bounds and room for an arrow head, a ring or a counter's number.
+    @Test func aDragRedrawsAroundTheLiveMarkOnly() {
+        let arrow = Mark(shape: .arrow(start: CGPoint(x: 100, y: 100), end: CGPoint(x: 300, y: 100), bend: nil,
+                                       style: .ringed), color: .red, width: .thick)
+        let area = MarkGeometry.redrawBounds(of: arrow, textBounds: none)
+        // The head is 4 x 7 + 6 = 34 long and spreads 28 degrees; the ring is 13.5 round the start.
+        #expect(area.contains(CGRect(x: 100 - 14, y: 100 - 17, width: 200 + 14, height: 34)))
+        #expect(area.width < 300)
+        #expect(MarkGeometry.redrawsEverything(arrow) == false)
+        // A spotlight dims everything outside it, so the whole image changes.
+        let spot = Mark(shape: .spotlight(CGRect(x: 10, y: 10, width: 50, height: 50)), color: .red, width: .medium)
+        #expect(MarkGeometry.redrawsEverything(spot))
+    }
+
     @Test func eachToolPressesWithItsReach() {
         #expect(MarkHitReach.forTool(.pointer) == .area)
         #expect(MarkHitReach.forTool(.rectangle) == .outline)
@@ -430,5 +488,16 @@ import Testing
         #expect(MarkPress.action(tool: .pointer, selection: nil, hit: other, clickCount: 1) == .move(other))
         #expect(MarkPress.action(tool: .pointer, selection: id, hit: nil, clickCount: 1) == .deselect)
         #expect(MarkPress.action(tool: .arrow, selection: nil, hit: other, clickCount: 2) == .editOrMove(other))
+    }
+}
+
+/// The text field grows a line for each Shift Return (stress test: it stayed one line high).
+@Suite struct MarkTextTests {
+    @Test func everyNewLineAddsALineEvenAtTheEnd() {
+        #expect(MarkText.lineCount("") == 1)
+        #expect(MarkText.lineCount("Hello") == 1)
+        #expect(MarkText.lineCount("Hello\n") == 2)
+        #expect(MarkText.lineCount("Hello\nthere") == 2)
+        #expect(MarkText.lineCount("a\r\nb\nc") == 3)
     }
 }

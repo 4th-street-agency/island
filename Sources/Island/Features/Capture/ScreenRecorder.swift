@@ -18,6 +18,9 @@ final class ScreenRecorder: NSObject {
 
     /// The stream ended on its own (a display went away, the menu bar's stop control): the caller keeps the file.
     var onFailure: ((Error) -> Void)?
+    /// What ended or spoiled the last recording (the stream's error, or the file's while it was finished); nil after a
+    /// clean stop. The caller turns it into the reason a peek gives (stress test item 4).
+    private(set) var lastError: Error?
     private(set) var isRecording = false
     private var stream: SCStream?
     private var output: SCRecordingOutput?
@@ -55,6 +58,7 @@ final class ScreenRecorder: NSObject {
         session += 1
         streamEnded = false
         outputFinished = false
+        lastError = nil
         let output = SCRecordingOutput(configuration: recording, delegate: self)
         let stream = SCStream(filter: Self.filter(for: scDisplay, in: content), configuration: config, delegate: self)
         try stream.addRecordingOutput(output)
@@ -98,7 +102,9 @@ final class ScreenRecorder: NSObject {
         }
     }
 
-    /// Stops and waits for the file to be finished (at most 10 s, or 3 s when the stream already ended), then returns it.
+    /// Stops and waits for the file to be finished (at most 10 s, or 3 s when the stream already ended), then returns it
+    /// if there is one. Whether it plays is the caller's to check (stress test item 4: a file that merely exists was
+    /// kept), with `lastError` saying what went wrong.
     func stop() async throws -> URL {
         guard let fileURL else { throw Failure.notRecording }
         let current = session
@@ -118,7 +124,8 @@ final class ScreenRecorder: NSObject {
                     }
                 }
             } catch {
-                // A stream that ended by itself may already have written a playable file: keep it.
+                if lastError == nil { lastError = error }
+                // A stream that ended by itself may already have written a playable file: the caller checks it.
                 guard FileManager.default.fileExists(atPath: fileURL.path) else { throw error }
                 log.error("record.stopWithoutFinish \(String(describing: error), privacy: .public); keeping the file")
             }
@@ -192,6 +199,24 @@ extension ScreenRecorder: SCRecordingOutputDelegate, SCStreamDelegate {
     /// The recording ended without a stop: let the owner finish it (which keeps the file).
     private func ended(_ error: Error) {
         guard isRecording else { return }
+        lastError = error
         onFailure?(error)
+    }
+
+    /// Whether macOS itself ended the stream: its menu bar stop control, or the system.
+    static func stoppedBySystem(_ error: Error) -> Bool {
+        guard let code = (error as? SCStreamError)?.code else { return false }
+        return code == .userStopped || code == .systemStoppedStream
+    }
+
+    /// The error and the errors under it, as domain and code, for `RecordingStopReason`.
+    static func chain(_ error: Error) -> [RecordingError] {
+        var chain: [RecordingError] = []
+        var current: NSError? = error as NSError
+        while let next = current, chain.count < 8 {
+            chain.append(RecordingError(domain: next.domain, code: next.code))
+            current = next.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return chain
     }
 }

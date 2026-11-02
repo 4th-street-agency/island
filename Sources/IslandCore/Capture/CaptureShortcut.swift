@@ -3,6 +3,65 @@ import Foundation
 /// The capture shortcuts (spec "Shortcuts"); `record` starts or stops a screen recording (2026-10-26).
 public enum CaptureAction: String, CaseIterable, Sendable {
     case fullscreen, area, menu, retake, record
+
+    /// Its row in Settings, Capture.
+    public var title: String {
+        switch self {
+        case .fullscreen: return "Capture the screen"
+        case .area: return "Capture an area"
+        case .menu: return "Capture menu"
+        case .retake: return "Retake last area"
+        case .record: return "Record the screen"
+        }
+    }
+
+    /// What it does, for the welcome tour (stress test item 2: the tour never named the shortcuts).
+    public var tourText: String {
+        switch self {
+        case .fullscreen: return "Capture the screen"
+        case .area: return "Capture an area, or a window with Space"
+        case .menu: return "The capture menu, with Record Area and a timer"
+        case .retake: return "Capture the last area again"
+        case .record: return "Record the screen, and stop recording"
+        }
+    }
+}
+
+/// The welcome tour's list of capture shortcuts, as they are bound now.
+public enum CaptureShortcutGuide {
+    public struct Row: Equatable, Sendable {
+        public var action: CaptureAction
+        /// "⌥⇧4", or "Off".
+        public var keys: String
+        public var text: String
+    }
+
+    /// `stored` is each action's preference ("21:2560", or empty for off).
+    public static func rows(stored: (CaptureAction) -> String) -> [Row] {
+        CaptureAction.allCases.map { action in
+            Row(action: action, keys: CaptureShortcut(stored: stored(action))?.display ?? "Off", text: action.tourText)
+        }
+    }
+}
+
+/// Names a shortcut macOS would not register, once (stress test item 2): a peek on every settings change would nag.
+/// A different shortcut for the same action that fails too is named again.
+public struct CaptureShortcutNotice: Equatable, Sendable {
+    private var announced: Set<String> = []
+
+    public init() {}
+
+    public mutating func announce(failed: Set<CaptureAction>,
+                                  bindings: [CaptureAction: CaptureShortcut]) -> (title: String, subtitle: String)? {
+        let fresh = CaptureAction.allCases.filter { action in
+            guard failed.contains(action), let shortcut = bindings[action] else { return false }
+            return announced.insert("\(action.rawValue)=\(shortcut.stored)").inserted
+        }
+        let keys = fresh.compactMap { bindings[$0]?.display }
+        guard let last = keys.last else { return nil }
+        if keys.count == 1 { return ("\(last) is in use", "Pick another in Settings, Capture") }
+        return ("\(keys.dropLast().joined(separator: ", ")) and \(last) are in use", "Pick others in Settings, Capture")
+    }
 }
 
 /// A global shortcut as Carbon's `RegisterEventHotKey` takes it: a virtual key code and Carbon modifier flags.

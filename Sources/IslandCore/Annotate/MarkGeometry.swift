@@ -79,16 +79,37 @@ public enum MarkGeometry {
         }
     }
 
+    /// What a drag must redraw around a mark, in image points: its bounds, widened for an arrow head (4 x stroke + 6
+    /// long), the ringed arrow's ring and round caps.
+    public static func redrawBounds(of mark: Mark, textBounds: TextBounds) -> CGRect {
+        let rect = bounds(of: mark, textBounds: textBounds)
+        guard !rect.isNull else { return rect }
+        let room = 4 * mark.width.stroke + 6 + strokeWidth(of: mark)
+        return rect.insetBy(dx: -room, dy: -room)
+    }
+
+    /// A spotlight dims the whole image outside it, so drawing or moving one changes everything.
+    public static func redrawsEverything(_ mark: Mark) -> Bool {
+        if case .spotlight = mark.shape { return true }
+        return false
+    }
+
     /// How close, in view points, a press must be to a selected mark's handle to reshape it.
     public static let handleReach: CGFloat = 9
 
-    /// The topmost mark within `hitTolerance` of `point`: the last in draw order.
+    /// The topmost mark within `hitTolerance` view points of `point`: the last in draw order. `viewScale` is view points
+    /// per image point (the canvas's zoom), so the reach is the same on screen at any zoom (stress test: a fixed 6 image
+    /// points was 2 view points at fit scale on an 8K capture, and 24 at 400%).
     public static func hitTest(_ point: CGPoint, in document: MarkDocument, textBounds: TextBounds,
-                               reach mode: MarkHitReach) -> UUID? {
-        document.drawOrder.reversed().first { hits(point, $0, textBounds: textBounds, mode: mode) }?.id
+                               reach mode: MarkHitReach, viewScale: CGFloat = 1) -> UUID? {
+        let tolerance = hitTolerance / max(viewScale, 0.01)
+        return document.drawOrder.reversed().first {
+            hits(point, $0, textBounds: textBounds, mode: mode, tolerance: tolerance)
+        }?.id
     }
 
-    private static func hits(_ p: CGPoint, _ mark: Mark, textBounds: TextBounds, mode: MarkHitReach) -> Bool {
+    private static func hits(_ p: CGPoint, _ mark: Mark, textBounds: TextBounds, mode: MarkHitReach,
+                             tolerance hitTolerance: CGFloat) -> Bool {
         let reach = hitTolerance + strokeWidth(of: mark) / 2
         /// Within `band` of the rect's edge, or anywhere inside it when `inside`.
         func box(_ rect: CGRect, band: CGFloat, inside: Bool) -> Bool {

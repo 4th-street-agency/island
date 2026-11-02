@@ -34,8 +34,19 @@ final class CaptureOverlayController {
     private var displayObserver: NSObjectProtocol?
     /// Called when a display change cancels the overlay.
     var onDisplayChange: (() -> Void)?
+    /// The open mode's completion (area or window), called once, with `.cancelled` when a display change closes the
+    /// overlay (stress test item 6: in window mode nothing closed it, and the completion was never called).
+    private var completion: ((Result) -> Void)?
 
     var isOpen: Bool { !windows.isEmpty }
+
+    /// Closes the overlay and reports `result` to the open mode, once.
+    func finish(_ result: Result) {
+        let done = completion
+        completion = nil
+        close()
+        done?(result)
+    }
 
     /// Debug only (`island://debug?capture=overlay`): a 35% dim on every display with a label, closed by Escape or
     /// `capture=close`. Proves the windows sit above full screen apps before anything is built on them.
@@ -61,7 +72,7 @@ final class CaptureOverlayController {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, self.isOpen else { return }
-                self.selectionViews.first?.onFinish(.cancelled)
+                self.finish(.cancelled)
                 self.onDisplayChange?()
             }
         }
@@ -78,6 +89,7 @@ final class CaptureOverlayController {
 
     func close(restoringFocus: Bool = true) {
         guard !windows.isEmpty else { return }
+        if restoringFocus { completion = nil }
         for window in windows { window.orderOut(nil) }
         windows = []
         selectionViews = []
@@ -124,6 +136,8 @@ final class SelectionView: NSView {
     let display: CaptureDisplay
     /// A still of this display: drawn underneath when the screen is frozen, and the magnifier's source either way.
     var still: CGImage?
+    /// What `still` covers, in local points: nil for the whole display (frozen), a square round the pointer (live).
+    var stillArea: CGRect?
     let freeze: Bool
     var selection: CaptureSelection
     var pointer: CGPoint?
@@ -259,14 +273,17 @@ final class SelectionView: NSView {
         text.draw(at: origin, withAttributes: attributes)
     }
 
-    /// 9x of 15 by 15 points in a 120 pt circle, the centre pixel outlined, and the position under it.
+    /// 9x of 15 by 15 points in a 120 pt circle, the centre pixel outlined, and the position under it. Until a live
+    /// still covers the pointer (it moved past the last square), the circle shows dark.
     private func drawMagnifier(at local: CGPoint, pointer: CGPoint, in context: CGContext) {
-        guard let still else { return }
         let diameter: CGFloat = 120
         let source = CaptureGeometry.magnifierSource(around: pointer, on: display, side: 15)
-        let pixels = CGRect(x: source.minX * display.scale, y: source.minY * display.scale,
-                            width: source.width * display.scale, height: source.height * display.scale)
-        guard let crop = still.cropping(to: pixels.integral) else { return }
+        let area = stillArea ?? CGRect(origin: .zero, size: display.frame.size)
+        let crop = still.flatMap { still in
+            CaptureGeometry.magnifierCrop(source: source, stillArea: area, scale: CGFloat(still.width) / area.width)
+                .flatMap { still.cropping(to: $0) }
+        }
+        guard crop != nil || !freeze else { return }
         var center = CGPoint(x: local.x + 30 + diameter / 2, y: local.y + 30 + diameter / 2)
         if center.x + diameter / 2 > bounds.maxX { center.x = local.x - 30 - diameter / 2 }
         if center.y + diameter / 2 + 24 > bounds.maxY { center.y = local.y - 30 - diameter / 2 - 24 }
@@ -274,10 +291,15 @@ final class SelectionView: NSView {
         context.saveGState()
         context.addEllipse(in: circle)
         context.clip()
-        context.interpolationQuality = .none
-        context.translateBy(x: 0, y: circle.maxY + circle.minY)
-        context.scaleBy(x: 1, y: -1)
-        context.draw(crop, in: circle)
+        if let crop {
+            context.interpolationQuality = .none
+            context.translateBy(x: 0, y: circle.maxY + circle.minY)
+            context.scaleBy(x: 1, y: -1)
+            context.draw(crop, in: circle)
+        } else {
+            context.setFillColor(NSColor.black.withAlphaComponent(0.6).cgColor)
+            context.fill(circle)
+        }
         context.restoreGState()
         let cell = diameter / 15
         context.setStrokeColor(NSColor.systemBlue.cgColor)
@@ -305,21 +327,20 @@ extension CaptureOverlayController {
             let display = displays.first { $0.id == id }
                 ?? CaptureDisplay(id: id, frame: CGDisplayBounds(id), scale: screen.backingScaleFactor)
             let view = SelectionView(display: display, still: stills[id], freeze: freeze)
-            view.onFinish = { [weak self] result in
-                self?.close()
-                completion(result)
-            }
+            view.onFinish = { [weak self] result in self?.finish(result) }
             view.onWindowMode = onWindowMode
             views.append(view)
             return view
         }
         selectionViews = views
+        self.completion = completion
     }
 
-    /// Live mode: a fresh still for the magnifier.
-    func updateStill(_ still: CGImage, for displayID: UInt32) {
+    /// Live mode: a fresh still of `area` (global points on the display) for the magnifier.
+    func updateStill(_ still: CGImage, area: CGRect, for displayID: UInt32) {
         guard let view = selectionViews.first(where: { $0.display.id == displayID }) else { return }
         view.still = still
+        view.stillArea = CaptureGeometry.localRect(area, on: view.display)
         view.needsDisplay = true
     }
 }
@@ -405,11 +426,9 @@ extension CaptureOverlayController {
             let display = displays.first { $0.id == id }
                 ?? CaptureDisplay(id: id, frame: CGDisplayBounds(id), scale: screen.backingScaleFactor)
             let view = WindowPickerView(display: display, windows: windows)
-            view.onFinish = { [weak self] result in
-                self?.close()
-                completion(result)
-            }
+            view.onFinish = { [weak self] result in self?.finish(result) }
             return view
         }
+        self.completion = completion
     }
 }

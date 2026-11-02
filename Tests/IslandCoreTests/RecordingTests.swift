@@ -154,3 +154,106 @@ import Testing
         }
     }
 }
+
+/// The stress test's recording fixes.
+@Suite struct RecordingStressTests {
+    let t0 = Date(timeIntervalSinceReferenceDate: 1_000)
+
+    /// Item 1: quitting while recording finishes the take first; a countdown is simply cancelled.
+    @Test func quittingFinishesATakeFirst() {
+        var machine = RecordingMachine()
+        #expect(machine.quit == .now)
+        machine.start(now: t0, countdown: 3)
+        #expect(machine.quit == .cancel)
+        _ = machine.tick(now: t0.addingTimeInterval(3))
+        #expect(machine.quit == .stop)
+        _ = machine.started(now: t0.addingTimeInterval(3.2))
+        #expect(machine.quit == .stop)
+        _ = machine.stop(now: t0.addingTimeInterval(9))
+        #expect(machine.quit == .wait)
+    }
+
+    /// Item 10: ⌥⇧7 while the last take is still being written says so instead of doing nothing.
+    @Test func theShortcutWaitsForATakeStillFinishing() {
+        var machine = RecordingMachine()
+        #expect(machine.shortcut == .start)
+        machine.start(now: t0, countdown: 3)
+        #expect(machine.shortcut == .stop)
+        _ = machine.tick(now: t0.addingTimeInterval(3))
+        #expect(machine.shortcut == .stop)
+        _ = machine.stop(now: t0.addingTimeInterval(3.1))
+        #expect(machine.phase == .stopRequested)
+        #expect(machine.shortcut == .busy)
+        _ = machine.started(now: t0.addingTimeInterval(3.3))
+        #expect(machine.phase == .finishing)
+        #expect(machine.shortcut == .busy)
+    }
+
+    /// Item 1: leftovers in the temporary folder are Island's own recordings, once nothing is writing them.
+    @Test func leftoverRecordingsAreFoundByName() {
+        let now = t0
+        let old = t0.addingTimeInterval(-60)
+        #expect(RecordingRecovery.isCandidate(name: "Island Recording 2026-10-26 at 10.03.22.mp4", modified: old, now: now))
+        #expect(!RecordingRecovery.isCandidate(name: "Island Recording 2026-10-26 at 10.03.22.mp4",
+                                               modified: now.addingTimeInterval(-2), now: now))
+        #expect(!RecordingRecovery.isCandidate(name: "Screen Recording 2026-10-26 at 10.03.22.mov", modified: old, now: now))
+        #expect(!RecordingRecovery.isCandidate(name: "Island Capture 2026-10-26 at 10.03.22.png", modified: old, now: now))
+        #expect(!RecordingRecovery.isCandidate(name: "Island Recording notes.txt", modified: old, now: now))
+    }
+
+    /// Item 4 (spec: "kept in the tray if it plays"): a file that merely exists is not enough.
+    @Test func aTakeIsKeptOnlyIfItPlays() {
+        #expect(RecordingFile.plays(isPlayable: true, seconds: 4.2))
+        #expect(!RecordingFile.plays(isPlayable: true, seconds: 0))
+        #expect(!RecordingFile.plays(isPlayable: false, seconds: 4.2))
+        #expect(!RecordingFile.plays(isPlayable: true, seconds: .nan))
+        #expect(!RecordingFile.plays(isPlayable: true, seconds: .infinity))
+    }
+
+    /// Item 4: why a take ended, from its errors and whether its display is still there.
+    @Test func aStopSaysWhy() {
+        let diskFull = [RecordingError(domain: "NSPOSIXErrorDomain", code: 28)]
+        #expect(RecordingStopReason.classify(errors: diskFull, displayPresent: false, stoppedBySystem: true) == .diskFull)
+        #expect(RecordingStopReason.classify(errors: [RecordingError(domain: "NSCocoaErrorDomain", code: 640)],
+                                             displayPresent: true, stoppedBySystem: false) == .diskFull)
+        #expect(RecordingStopReason.classify(errors: [RecordingError(domain: "AVFoundationErrorDomain", code: -11807)],
+                                             displayPresent: true, stoppedBySystem: false) == .diskFull)
+        let other = [RecordingError(domain: "com.apple.ScreenCaptureKit.SCStreamErrorDomain", code: -3815)]
+        #expect(RecordingStopReason.classify(errors: other, displayPresent: false, stoppedBySystem: false) == .displayDisconnected)
+        #expect(RecordingStopReason.classify(errors: other, displayPresent: true, stoppedBySystem: true) == .stoppedByMacOS)
+        #expect(RecordingStopReason.classify(errors: other, displayPresent: true, stoppedBySystem: false) == .failed)
+    }
+
+    @Test func aStopsPeekNamesTheReason() {
+        #expect(RecordingStopReason.displayDisconnected.peek(kept: true).title == "Display disconnected")
+        #expect(RecordingStopReason.diskFull.peek(kept: false).title == "Disk full")
+        #expect(RecordingStopReason.stoppedByMacOS.peek(kept: true).title == "Stopped by macOS")
+        #expect(RecordingStopReason.failed.peek(kept: false).title == "Recording failed")
+        #expect(RecordingStopReason.stopped.peek(kept: false).title == "Recording failed")
+        #expect(RecordingStopReason.diskFull.peek(kept: true).subtitle == "Kept what was recorded")
+        #expect(RecordingStopReason.diskFull.peek(kept: false).subtitle == "Nothing could be kept")
+        // A stop by the user that kept the take needs no peek: the card says it.
+        #expect(RecordingStopReason.stopped.needsPeek(kept: true) == false)
+        #expect(RecordingStopReason.stopped.needsPeek(kept: false))
+        #expect(RecordingStopReason.diskFull.needsPeek(kept: true))
+        for text in [RecordingStopReason.stopped, .displayDisconnected, .diskFull, .stoppedByMacOS, .failed]
+            .flatMap({ [$0.peek(kept: true).title, $0.peek(kept: false).subtitle] }) {
+            #expect(!text.contains("\u{2014}") && !text.contains("\u{2013}"))
+        }
+    }
+
+    /// Item 4: no countdown under 2 GB free; an unknown amount does not block.
+    @Test func aRecordingNeedsTwoGigabytesFree() {
+        #expect(RecordingSpace.allowsStart(freeBytes: 2_000_000_000))
+        #expect(!RecordingSpace.allowsStart(freeBytes: 1_999_999_999))
+        #expect(RecordingSpace.allowsStart(freeBytes: nil))
+    }
+
+    /// Item 11: the card shows the file's own length when it has one, the wall clock's otherwise.
+    @Test func theCardShowsTheFilesLength() {
+        #expect(RecordingLength.shown(fileSeconds: 41.6, wallSeconds: 43) == 41.6)
+        #expect(RecordingLength.shown(fileSeconds: nil, wallSeconds: 43) == 43)
+        #expect(RecordingLength.shown(fileSeconds: 0, wallSeconds: 43) == 43)
+        #expect(RecordingLength.shown(fileSeconds: .nan, wallSeconds: 43) == 43)
+    }
+}

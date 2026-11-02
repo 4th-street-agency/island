@@ -48,6 +48,15 @@ final class CaptureFeature: ObservableObject, IslandFeature {
         }
         hub.everySecond { [weak self] now in self?.tickTimer(now) }
         PinnedCaptures.shared.saveFolder = { [weak self] in self?.saveFolder ?? FileManager.default.homeDirectoryForCurrentUser }
+        PinnedCaptures.shared.onSaved = { [weak self] url in
+            if let url {
+                self?.peek(id: "capture.pin.saved", title: "Saved", subtitle: url.lastPathComponent,
+                           symbol: "square.and.arrow.down.fill", seconds: 3)
+            } else {
+                self?.peek(id: "capture.failed", title: "Could not save", subtitle: "Check the folder in Settings, Capture",
+                           symbol: "exclamationmark.triangle.fill", seconds: 3)
+            }
+        }
         startShortcuts()
     }
 
@@ -84,7 +93,7 @@ final class CaptureFeature: ObservableObject, IslandFeature {
         guard ready() else { return }
         let point = Self.pointer()
         guard let display = CaptureGeometry.display(containing: point, in: CaptureEngine.displays()) else { return }
-        run(.fullscreen) { [options] in
+        run(.fullscreen, display: display) { [options] in
             try await CaptureEngine.capture(display: display, rect: nil, hideDesktopIcons: options.hideDesktopIcons)
         }
     }
@@ -92,16 +101,27 @@ final class CaptureFeature: ObservableObject, IslandFeature {
     /// `rect` in CoreGraphics global points on `display`.
     func capture(rect: CGRect, on display: CaptureDisplay, mode: CaptureMode = .area) {
         guard ready() else { return }
-        run(mode) { [options] in
+        run(mode, display: display) { [options] in
             try await CaptureEngine.capture(display: display, rect: rect, hideDesktopIcons: options.hideDesktopIcons)
         }
     }
 
     func capture(windowID: CGWindowID, app: String) {
         guard ready() else { return }
-        run(.window(app: app)) { [options] in
+        let display = Self.frame(ofWindow: windowID).flatMap {
+            CaptureGeometry.display(containing: CGPoint(x: $0.midX, y: $0.midY), in: CaptureEngine.displays())
+        }
+        run(.window(app: app), display: display) { [options] in
             try await CaptureEngine.capture(windowID: windowID, shadow: options.windowShadow)
         }
+    }
+
+    /// A window's frame on screen, in CoreGraphics global points.
+    static func frame(ofWindow id: CGWindowID) -> CGRect? {
+        guard let info = (CGWindowListCopyWindowInfo([.optionIncludingWindow], id) as? [[String: Any]])?.first,
+              let bounds = info[kCGWindowBounds as String] as? [String: CGFloat],
+              let x = bounds["X"], let y = bounds["Y"], let w = bounds["Width"], let h = bounds["Height"] else { return nil }
+        return CGRect(x: x, y: y, width: w, height: h)
     }
 
     /// The "Allow Screen Recording" peek's click, and the Capture page's Grant button once asked.
@@ -123,47 +143,86 @@ final class CaptureFeature: ObservableObject, IslandFeature {
     }
     private var stillTimer: Timer?
 
-    /// ⌥⇧4: stills of every display (the magnifier's source, and the image itself when frozen), then the overlay.
+    /// ⌥⇧4 (stress test item 5: full stills of every display, one after another, came before the overlay). Live mode
+    /// opens the overlay at once and keeps the magnifier fed with a small square round the pointer. Frozen mode takes
+    /// every display's still together first: it must be taken before the overlay opens, because opening it activates
+    /// Island, which closes another app's open menu, and keeping such menus is what freezing is for.
     func startArea(recording purpose: Bool = false) {
         guard ready(), !CaptureOverlayController.shared.isOpen else { return }
         // Set only once the overlay will open, so a refused Record Area never turns the next ⌥⇧4 into a recording
         // (final review I5).
         overlayPurpose = purpose ? .record : .capture
         let displays = CaptureEngine.displays()
+        guard options.freezeScreen else {
+            openAreaOverlay(displays: displays, stills: [:])
+            startStillRefresh(displays: displays)
+            return
+        }
         busy = true
         Task { @MainActor in
-            var stills: [UInt32: CGImage] = [:]
-            for display in displays {
-                if let shot = try? await CaptureEngine.capture(display: display, rect: nil,
-                                                               hideDesktopIcons: options.hideDesktopIcons) {
-                    stills[display.id] = shot.image
-                }
-            }
+            let stills = await Self.stills(of: displays, hideDesktopIcons: options.hideDesktopIcons)
             busy = false
-            let overlay = CaptureOverlayController.shared
-            overlay.onDisplayChange = { [weak self] in
-                self?.peek(id: "capture.failed", title: "Display changed", symbol: "display", seconds: 3)
-            }
-            overlay.selectArea(displays: displays, stills: stills, freeze: options.freezeScreen,
-                               onWindowMode: { [weak self] in self?.switchToWindowMode(displays: displays) },
-                               completion: { [weak self] result in self?.overlayFinished(result, stills: stills) })
-            if !options.freezeScreen { startStillRefresh(displays: displays) }
+            openAreaOverlay(displays: displays, stills: stills)
         }
     }
 
-    /// Live mode: the magnifier's still of the display under the pointer, every 0.5 s while the overlay is open.
+    private func openAreaOverlay(displays: [CaptureDisplay], stills: [UInt32: CGImage]) {
+        let overlay = CaptureOverlayController.shared
+        watchDisplayChanges(overlay)
+        overlay.selectArea(displays: displays, stills: stills, freeze: options.freezeScreen,
+                           onWindowMode: { [weak self] in self?.switchToWindowMode(displays: displays) },
+                           completion: { [weak self] result in self?.overlayFinished(result, stills: stills) })
+    }
+
+    /// A display change closes the overlay, area or window mode alike (stress test item 6).
+    private func watchDisplayChanges(_ overlay: CaptureOverlayController) {
+        overlay.onDisplayChange = { [weak self] in
+            self?.stillTimer?.invalidate()
+            self?.stillTimer = nil
+            self?.peek(id: "capture.failed", title: "Display changed", symbol: "display", seconds: 3)
+        }
+    }
+
+    /// Every display's full still, taken together.
+    private static func stills(of displays: [CaptureDisplay], hideDesktopIcons: Bool) async -> [UInt32: CGImage] {
+        await withTaskGroup(of: (UInt32, CGImage?).self) { group in
+            for display in displays {
+                group.addTask { @MainActor in
+                    let shot = try? await CaptureEngine.capture(display: display, rect: nil, hideDesktopIcons: hideDesktopIcons)
+                    return (display.id, shot?.image)
+                }
+            }
+            var stills: [UInt32: CGImage] = [:]
+            for await (id, image) in group { stills[id] = image }
+            return stills
+        }
+    }
+
+    private var stillInFlight = false
+
+    /// Live mode: the magnifier's still of a small square round the pointer, every 0.2 s while the overlay is open.
     private func startStillRefresh(displays: [CaptureDisplay]) {
         stillTimer?.invalidate()
-        stillTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] timer in
+        refreshLiveStill(displays: displays)
+        stillTimer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] timer in
             MainActor.assumeIsolated {
                 guard let self, CaptureOverlayController.shared.isOpen else { timer.invalidate(); return }
-                guard let display = CaptureGeometry.display(containing: Self.pointer(), in: displays) else { return }
-                Task { @MainActor in
-                    if let shot = try? await CaptureEngine.capture(display: display, rect: nil,
-                                                                   hideDesktopIcons: self.options.hideDesktopIcons) {
-                        CaptureOverlayController.shared.updateStill(shot.image, for: display.id)
-                    }
-                }
+                self.refreshLiveStill(displays: displays)
+            }
+        }
+    }
+
+    private func refreshLiveStill(displays: [CaptureDisplay]) {
+        guard !stillInFlight, CaptureOverlayController.shared.isOpen else { return }
+        let pointer = Self.pointer()
+        guard let display = CaptureGeometry.display(containing: pointer, in: displays) else { return }
+        let region = CaptureGeometry.liveRegion(around: pointer, on: display)
+        stillInFlight = true
+        Task { @MainActor in
+            defer { stillInFlight = false }
+            if let shot = try? await CaptureEngine.capture(display: display, rect: region,
+                                                           hideDesktopIcons: options.hideDesktopIcons) {
+                CaptureOverlayController.shared.updateStill(shot.image, area: region, for: display.id)
             }
         }
     }
@@ -188,7 +247,9 @@ final class CaptureFeature: ObservableObject, IslandFeature {
             lastArea = CaptureArea(rect: rect, displayID: display.id, displayFrame: display.frame)
             if options.freezeScreen, let still = stills[display.id],
                let crop = still.cropping(to: CaptureGeometry.pixelRect(rect, on: display)) {
-                finish(CaptureEngine.Shot(image: crop, pointSize: rect.size), mode: .area)
+                Task { @MainActor in
+                    await finish(CaptureEngine.Shot(image: crop, pointSize: rect.size), mode: .area, display: display)
+                }
             } else {
                 // Live: one display refresh after the overlay is gone.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
@@ -202,11 +263,7 @@ final class CaptureFeature: ObservableObject, IslandFeature {
 
     /// A window picked in record mode: its frame on screen, recorded as an area (window recording is a later round).
     private func recordWindowArea(_ id: CGWindowID) {
-        guard let info = (CGWindowListCopyWindowInfo([.optionIncludingWindow], id) as? [[String: Any]])?.first,
-              let bounds = info[kCGWindowBounds as String] as? [String: CGFloat],
-              let x = bounds["X"], let y = bounds["Y"], let w = bounds["Width"], let h = bounds["Height"] else { return }
-        let rect = CGRect(x: x, y: y, width: w, height: h)
-        guard let display = CaptureGeometry.display(containing: CGPoint(x: rect.midX, y: rect.midY),
+        guard let rect = Self.frame(ofWindow: id), let display = CaptureGeometry.display(containing: CGPoint(x: rect.midX, y: rect.midY),
                                                     in: CaptureEngine.displays()) else { return }
         recording.start(display: display, rect: CaptureGeometry.clamp(rect, to: display))
     }
@@ -214,6 +271,8 @@ final class CaptureFeature: ObservableObject, IslandFeature {
     private func switchToWindowMode(displays: [CaptureDisplay]) {
         stillTimer?.invalidate()
         stillTimer = nil
+        // Set here too, so the capture menu's Window item (which opens no area overlay first) is covered.
+        watchDisplayChanges(CaptureOverlayController.shared)
         CaptureOverlayController.shared.pickWindow(displays: displays) { [weak self] result in
             self?.overlayFinished(result, stills: [:])
         }
@@ -239,8 +298,15 @@ final class CaptureFeature: ObservableObject, IslandFeature {
         applyShortcuts()
     }
 
+    private var shortcutNotice = CaptureShortcutNotice()
+
+    /// A shortcut macOS would not register (another app has it) is named once in a peek pointing to Settings, Capture
+    /// (stress test item 2: it failed silently, shown only on the Capture page).
     func applyShortcuts() {
         failedShortcuts = hotkeys.register(shortcuts)
+        if let notice = shortcutNotice.announce(failed: failedShortcuts, bindings: shortcuts) {
+            peek(id: "capture.shortcut", title: notice.title, subtitle: notice.subtitle, symbol: "keyboard", seconds: 5)
+        }
     }
 
     func perform(_ action: CaptureAction) {
@@ -260,45 +326,89 @@ final class CaptureFeature: ObservableObject, IslandFeature {
     /// Counting down to or making a screen recording: breaks hold while it is true.
     var isRecordingScreen: Bool { recording.isActive }
 
-    /// ⌥⇧7: starts a full screen recording of the display under the pointer, or stops the one running.
+    /// ⌥⇧7: starts a full screen recording of the display under the pointer, or stops the one running. While the last
+    /// take is still being written it says so (stress test item 10).
     func toggleRecording() {
-        if recording.isActive {
+        switch recording.shortcut {
+        case .busy:
+            peekFinishing()
+        case .stop:
             recording.stop()
-            return
+        case .start:
+            guard ready(), let display = CaptureGeometry.display(containing: Self.pointer(), in: CaptureEngine.displays())
+            else { return }
+            recording.start(display: display, rect: nil)
         }
-        guard ready(), let display = CaptureGeometry.display(containing: Self.pointer(), in: CaptureEngine.displays())
-        else { return }
-        recording.start(display: display, rect: nil)
     }
 
-    /// "Record Area": the area overlay picks the rectangle, then the recording starts on it.
+    /// "Record Area": the area overlay picks the rectangle, then the recording starts on it. The free space is checked
+    /// before the overlay, so an area is never picked for nothing.
     func startRecordingArea() {
-        guard !recording.isActive else { return }
-        startArea(recording: true)
+        switch recording.shortcut {
+        case .busy: peekFinishing()
+        case .stop: return
+        case .start: if recording.hasRoom() { startArea(recording: true) }
+        }
+    }
+
+    private func peekFinishing() {
+        peek(id: "capture.record.peek", title: "Finishing the last recording", symbol: "hourglass", seconds: 3, priority: 98)
+    }
+
+    /// Recordings a quit or a crash left in the temporary folder (stress test item 1): any that play go into the tray,
+    /// with a peek. Called once from launch, a few seconds in, so a copy of Island that is quitting has finished its own.
+    func recoverRecordings(after delay: TimeInterval = 5) {
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(delay))
+            let folder = FileManager.default.temporaryDirectory
+            let found = await Task.detached(priority: .utility) { () -> [URL] in
+                let keys: [URLResourceKey] = [.contentModificationDateKey]
+                let urls = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys)) ?? []
+                let now = Date()
+                return urls.filter { url in
+                    guard let modified = try? url.resourceValues(forKeys: Set(keys)).contentModificationDate else { return false }
+                    return RecordingRecovery.isCandidate(name: url.lastPathComponent, modified: modified, now: now)
+                }
+            }.value
+            var recovered = 0
+            for url in found where url != recording.currentFile {
+                guard await RecordingFlow.inspect(url).plays, url != recording.currentFile,
+                      tray.addRecording(url, name: url.lastPathComponent) != nil else { continue }
+                recovered += 1
+            }
+            guard recovered > 0 else { return }
+            peek(id: "capture.record.peek", title: recovered == 1 ? "Recovered a recording" : "Recovered \(recovered) recordings",
+                 subtitle: "In the tray", symbol: "tray.and.arrow.down.fill", seconds: 4, priority: 98)
+        }
     }
 
     private enum OverlayPurpose { case capture, record }
     private var overlayPurpose = OverlayPurpose.capture
 
-    /// The tray item and file are in: the card shows the recording's first frame, length and size.
+    /// The tray item and file are in: the card shows the recording's first frame, length (the file's own, stress test
+    /// item 11) and size.
     private func recordingFinished(item: TrayItem, url: URL, duration: TimeInterval, copied: Bool) {
-        let bytes = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int64) ?? 0
-        card = Card(item: item, title: "Recording", pointSize: .zero, copied: copied, savedURL: nil,
-                    thumbnail: Self.firstFrame(of: url), duration: duration, bytes: bytes)
-        policy = CaptureCardPolicy(autoClose: options.cardSeconds)
-        policy.opened(at: Date(), hovered: pointerOverIsland)
-        publishCard()
+        Task { @MainActor in
+            let bytes = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int64) ?? 0
+            let frame = await Self.firstFrame(of: url)
+            card = Card(item: item, title: "Recording", pointSize: .zero, copied: copied, savedURL: nil,
+                        thumbnail: frame, duration: duration, bytes: bytes)
+            policy = CaptureCardPolicy(autoClose: options.cardSeconds)
+            policy.opened(at: Date(), hovered: pointerOverIsland)
+            publishCard()
+        }
     }
 
     func fileURL(for card: Card) -> URL? { tray.fileURL(for: card.item) }
 
-    /// A recording's first frame, for the card.
-    private static func firstFrame(of url: URL) -> NSImage? {
+    /// A recording's first frame at the card's size, decoded off the main thread.
+    private static func firstFrame(of url: URL) async -> NSImage? {
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
         generator.appliesPreferredTrackTransform = true
-        generator.maximumSize = CGSize(width: 600, height: 600)
-        guard let image = try? generator.copyCGImage(at: CMTime(value: 1, timescale: 10), actualTime: nil) else { return nil }
-        return NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
+        let side = CGFloat(CaptureGeometry.thumbnailMaxPixel(fitting: CaptureCardBody.thumbnailSize, scale: 2))
+        generator.maximumSize = CGSize(width: side, height: side)
+        guard let image = try? await generator.image(at: CMTime(value: 1, timescale: 10)).image else { return nil }
+        return NSImage(cgImage: image, size: NSSize(width: CGFloat(image.width) / 2, height: CGFloat(image.height) / 2))
     }
 
     let recorder = ScreenRecorder()
@@ -344,7 +454,9 @@ final class CaptureFeature: ObservableObject, IslandFeature {
         _ = item("Window") { [weak self] in self?.startWindow() }
         _ = item("Fullscreen") { [weak self] in self?.captureFullscreen() }
         menu.addItem(.separator())
-        if recording.isActive {
+        if recording.shortcut == .busy {
+            item("Finishing the last recording") {}.isEnabled = false
+        } else if recording.isActive {
             _ = item("Stop Recording") { [weak self] in self?.recording.stop() }
         } else {
             _ = item("Record Screen") { [weak self] in self?.toggleRecording() }
@@ -430,31 +542,47 @@ final class CaptureFeature: ObservableObject, IslandFeature {
         return true
     }
 
-    private func run(_ mode: CaptureMode, _ body: @escaping @MainActor () async throws -> CaptureEngine.Shot) {
+    /// Takes the shot, then lets the next capture start while this one is encoded off the main thread.
+    private func run(_ mode: CaptureMode, display: CaptureDisplay?,
+                     _ body: @escaping @MainActor () async throws -> CaptureEngine.Shot) {
         busy = true
         Task { @MainActor in
-            defer { busy = false }
+            let shot: CaptureEngine.Shot
             do {
-                finish(try await body(), mode: mode)
+                shot = try await body()
             } catch {
+                busy = false
                 NSLog("Island capture failed: %{public}@", String(describing: error))
                 peek(id: "capture.failed", title: "Capture failed", symbol: "exclamationmark.triangle.fill", seconds: 3)
+                return
             }
+            busy = false
+            await finish(shot, mode: mode, display: display)
         }
     }
 
-    private func finish(_ shot: CaptureEngine.Shot, mode: CaptureMode) {
-        guard let png = CaptureEngine.png(shot),
-              let item = tray.addCapture(png, name: CaptureNaming.trayName(at: Date())) else {
+    /// The PNG, the clipboard's TIFF and the card's thumbnail are made off the main thread from the image in memory
+    /// (stress test item 3), then the PNG goes in the tray. A copy made meanwhile is never overwritten.
+    private func finish(_ shot: CaptureEngine.Shot, mode: CaptureMode, display: CaptureDisplay?) async {
+        let takenAt = Date()
+        let copy = options.copyAfterCapture
+        let changeCount = NSPasteboard.general.changeCount
+        let image = shot.image, pointSize = shot.pointSize
+        let prepared = await Task.detached(priority: .userInitiated) {
+            CaptureImages.prepare(image, pointSize: pointSize, tiff: copy)
+        }.value
+        // TrayFeature writes the PNG itself (Lane D's file); the encoding, the slow part, is already done.
+        guard let prepared, let item = tray.addCapture(prepared.png, name: CaptureNaming.trayName(at: takenAt)) else {
             peek(id: "capture.failed", title: "Capture failed", symbol: "exclamationmark.triangle.fill", seconds: 3)
             return
         }
         var copied = false
-        if options.copyAfterCapture {
-            Self.copyToPasteboard(png)
+        if copy, NSPasteboard.general.changeCount == changeCount {
+            Self.writeToPasteboard(png: prepared.png, tiff: prepared.tiff)
             copied = true
         }
-        show(item: item, shot: shot, mode: mode, copied: copied)
+        show(Card(item: item, title: mode.title, pointSize: pointSize, copied: copied, savedURL: nil,
+                  thumbnail: prepared.thumbnail, displayID: display?.id))
     }
 
     struct Card: Equatable {
@@ -464,6 +592,10 @@ final class CaptureFeature: ObservableObject, IslandFeature {
         var copied: Bool
         var savedURL: URL?
         let thumbnail: NSImage?
+        /// The display it was taken on, where a pin opens (stress test item 9).
+        var displayID: UInt32? = nil
+        /// A save is copying the file (stress test item 3: a recording's copy ran on main).
+        var saving = false
         /// A screen recording's length and size (2026-10-26); nil for a screenshot.
         var duration: TimeInterval? = nil
         var bytes: Int64 = 0
@@ -482,10 +614,8 @@ final class CaptureFeature: ObservableObject, IslandFeature {
     /// Whether the pointer is over the island, from `AppModel.pointerInside`.
     private var pointerOverIsland = false
 
-    private func show(item: TrayItem, shot: CaptureEngine.Shot, mode: CaptureMode, copied: Bool) {
-        let thumbnail = tray.fileURL(for: item).flatMap(NSImage.init(contentsOf:))
-        card = Card(item: item, title: mode.title, pointSize: shot.pointSize, copied: copied, savedURL: nil,
-                    thumbnail: thumbnail)
+    private func show(_ next: Card) {
+        card = next
         policy = CaptureCardPolicy(autoClose: options.cardSeconds)
         policy.opened(at: Date(), hovered: pointerOverIsland)
         publishCard()
@@ -495,11 +625,8 @@ final class CaptureFeature: ObservableObject, IslandFeature {
     func showNewestCard() {
         guard let item = tray.items.first(where: { $0.name.hasPrefix("Island Capture") }),
               let url = tray.fileURL(for: item), let image = NSImage(contentsOf: url) else { return }
-        card = Card(item: item, title: CaptureMode.area.title, pointSize: image.size, copied: false, savedURL: nil,
-                    thumbnail: image)
-        policy = CaptureCardPolicy(autoClose: options.cardSeconds)
-        policy.opened(at: Date(), hovered: pointerOverIsland)
-        publishCard()
+        show(Card(item: item, title: CaptureMode.area.title, pointSize: image.size, copied: false, savedURL: nil,
+                  thumbnail: CaptureImages.thumbnail(contentsOf: url)))
     }
 
     func cardHover(_ inside: Bool) {
@@ -521,17 +648,30 @@ final class CaptureFeature: ObservableObject, IslandFeature {
             // The file itself, so Slack and Finder take it as an upload or a copy.
             NSPasteboard.general.clearContents()
             NSPasteboard.general.writeObjects([url as NSURL])
-        } else {
-            guard let png = try? Data(contentsOf: url) else { return }
-            Self.copyToPasteboard(png)
+            card.copied = true
+            self.card = card
+            return
         }
-        card.copied = true
-        self.card = card
+        let id = card.item.id
+        Task { @MainActor in
+            // Read and turned into a TIFF off the main thread (stress test item 3).
+            let data = await Task.detached(priority: .userInitiated) { () -> (png: Data, tiff: Data?)? in
+                guard let png = try? Data(contentsOf: url) else { return nil }
+                return (png, CaptureImages.tiff(fromPNG: png))
+            }.value
+            guard let data else { return }
+            Self.writeToPasteboard(png: data.png, tiff: data.tiff)
+            if var current = self.card, current.item.id == id {
+                current.copied = true
+                self.card = current
+            }
+        }
     }
 
-    /// Writes the PNG to the save folder; once saved, shows it in Finder instead.
+    /// Copies the file to the save folder off the main thread, the button showing progress meanwhile (stress test item
+    /// 3: a long recording's copy stalled the island); once saved, shows it in Finder instead.
     func save() {
-        guard var card, let source = tray.fileURL(for: card.item) else { return }
+        guard var card, !card.saving, let source = tray.fileURL(for: card.item) else { return }
         if let saved = card.savedURL {
             NSWorkspace.shared.activateFileViewerSelecting([saved])
             return
@@ -541,12 +681,21 @@ final class CaptureFeature: ObservableObject, IslandFeature {
         let url = CaptureNaming.unique(name, in: folder) {
             FileManager.default.fileExists(atPath: $0.path)
         }
-        do {
-            try FileManager.default.copyItem(at: source, to: url)
-            card.savedURL = url
-            self.card = card
-        } catch {
-            peek(id: "capture.failed", title: "Could not save", symbol: "exclamationmark.triangle.fill", seconds: 3)
+        card.saving = true
+        self.card = card
+        let id = card.item.id
+        Task { @MainActor in
+            let saved = await Task.detached(priority: .userInitiated) {
+                (try? FileManager.default.copyItem(at: source, to: url)) != nil
+            }.value
+            if var current = self.card, current.item.id == id {
+                current.saving = false
+                if saved { current.savedURL = url }
+                self.card = current
+            }
+            if !saved {
+                peek(id: "capture.failed", title: "Could not save", symbol: "exclamationmark.triangle.fill", seconds: 3)
+            }
         }
     }
 
@@ -574,13 +723,16 @@ final class CaptureFeature: ObservableObject, IslandFeature {
         dismissCard()
     }
 
-    /// An edit of `item` was saved: the card, if it shows it, takes the new image and size.
-    func refreshCard(for item: TrayItem) {
-        guard var card, card.item.id == item.id, let url = tray.fileURL(for: item),
-              let image = NSImage(contentsOf: url) else { return }
-        card = Card(item: card.item, title: card.title, pointSize: image.size, copied: card.copied,
-                    savedURL: nil, thumbnail: image)
-        self.card = card
+    /// An edit of `item` was saved: the card, if it shows it, takes the new image (made small off the main thread) and
+    /// size.
+    func refreshCard(for item: TrayItem, image: CGImage, pointSize: CGSize) {
+        guard let card, card.item.id == item.id else { return }
+        Task { @MainActor in
+            let thumbnail = await Task.detached(priority: .userInitiated) { CaptureImages.thumbnail(image) }.value
+            guard let current = self.card, current.item.id == item.id else { return }
+            self.card = Card(item: current.item, title: current.title, pointSize: pointSize, copied: current.copied,
+                             savedURL: nil, thumbnail: thumbnail, displayID: current.displayID)
+        }
     }
 
     /// Preview, until piece 2's editor replaces it.
@@ -593,10 +745,20 @@ final class CaptureFeature: ObservableObject, IslandFeature {
         }
     }
 
+    /// Pins the full size capture (the card's thumbnail is small now) on the display it was taken on (stress test item
+    /// 9: pins opened on the main screen).
     func pin() {
-        guard let card, let image = card.thumbnail else { return }
-        PinnedCaptures.shared.pin(image: image, pointSize: card.pointSize)
+        guard let card, let url = tray.fileURL(for: card.item), let image = NSImage(contentsOf: url) else { return }
+        PinnedCaptures.shared.pin(image: image, pointSize: card.pointSize, source: url,
+                                  on: card.displayID.flatMap(Self.screen(for:)))
         dismissCard()
+    }
+
+    /// The screen showing display `id`, if it is still connected.
+    static func screen(for id: UInt32) -> NSScreen? {
+        NSScreen.screens.first {
+            ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID) == id
+        }
     }
 
     var hasLockedPins: Bool { PinnedCaptures.shared.hasLocked }
@@ -645,11 +807,17 @@ final class CaptureFeature: ObservableObject, IslandFeature {
 
     /// PNG and TIFF only, never a file URL, so clipboard history keeps it as an image (Review Focus 4). Written as an
     /// ordinary copy, not through `ClipboardFeature`'s own-write path, so history records it.
-    static func copyToPasteboard(_ png: Data) {
+    static func writeToPasteboard(png: Data, tiff: Data?) {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setData(png, forType: .png)
-        if let tiff = NSBitmapImageRep(data: png)?.tiffRepresentation { pasteboard.setData(tiff, forType: .tiff) }
+        if let tiff { pasteboard.setData(tiff, forType: .tiff) }
+    }
+
+    /// Copies a PNG, its TIFF made off the main thread first (stress test item 3).
+    static func copyToPasteboard(_ png: Data) async {
+        let tiff = await Task.detached(priority: .userInitiated) { CaptureImages.tiff(fromPNG: png) }.value
+        writeToPasteboard(png: png, tiff: tiff)
     }
 
     func peek(id: String, title: String, subtitle: String? = nil, symbol: String, seconds: TimeInterval,

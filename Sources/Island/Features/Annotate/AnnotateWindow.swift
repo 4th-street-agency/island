@@ -203,7 +203,8 @@ private struct BottomBar: View {
             Spacer()
             Button("Copy", action: model.onCopy)
             // No default-button shortcut: Return is the canvas's (MarkKeys), so it never fires while typing or cropping.
-            Button("Done", action: model.onDone)
+            Button(model.isSaving ? "Saving" : "Done", action: model.onDone)
+                .disabled(model.isSaving)
         }
         .padding(.horizontal, 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
