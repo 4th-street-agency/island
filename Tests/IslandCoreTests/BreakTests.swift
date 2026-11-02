@@ -1004,7 +1004,8 @@ private struct Rig {
     }
 
     @Test func fiveMinutesIdleNeverResetsFocus() {
-        // Isaac 2026-10-02: idle with the screen on pauses the count; it never starts over or counts as a break.
+        // Isaac 2026-10-02: idle with the screen on pauses the count; it does not start over or count as a break
+        // until ten minutes (Isaac 2026-10-30, `BreakIdleAwayTests`).
         var rig = Rig()
         rig.run(300)
         let away = rig.now
@@ -1014,9 +1015,13 @@ private struct Rig {
         var lots = Rig()
         lots.run(700)
         let leftAt = lots.now
-        lots.run(30 * 60, idleSince: leftAt)
+        lots.run(9 * 60, idleSince: leftAt)
         #expect(lots.scheduler.focusSeconds == 819)
         #expect(lots.scheduler.breakNumber == 1)
+        // Half an hour is time away: a natural break.
+        lots.run(21 * 60, idleSince: leftAt)
+        #expect(lots.scheduler.focusSeconds == 0)
+        #expect(lots.scheduler.breakNumber == 2)
     }
 
     @Test func aLongBreakStillNeedsFiveMinutesAway() {
@@ -1179,8 +1184,8 @@ private struct Rig {
         #expect(rig.scheduler.isIdlePaused)
         // The idle stop already held focus after 2 minutes: 300 + 119.
         #expect(rig.scheduler.focusSeconds == 419)
-        // The notification is once per absence.
-        #expect(rig.run(20 * 60, idleSince: away).isEmpty)
+        // The notification is once per absence (and at ten minutes the absence is time away).
+        #expect(rig.run(6 * 60, idleSince: away).isEmpty)
         #expect(rig.scheduler.focusSeconds == 419)
         #expect(rig.scheduler.breakNumber == 1)
     }
@@ -1189,7 +1194,7 @@ private struct Rig {
         var rig = Rig()
         rig.run(300)
         let away = rig.now
-        rig.run(600, idleSince: away)
+        rig.run(599, idleSince: away)
         #expect(rig.scheduler.isIdlePaused)
         rig.run(1)
         #expect(rig.scheduler.phase == .focusing)

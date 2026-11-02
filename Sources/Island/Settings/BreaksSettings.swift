@@ -91,7 +91,7 @@ struct BreaksSettings: View {
                         ForEach([2, 3, 5], id: \.self) { Text("\($0) minutes").tag($0) }
                     }
                     PickerRow(title: "Count time away as a break after",
-                              caption: "Time away is the display or Mac asleep, or the screen locked. Away this long starts the countdown over, or counts as a break once half the interval has passed.",
+                              caption: "Time away is the display or Mac asleep, the screen locked, or 10 minutes with no input. Away this long starts the countdown over, or counts as a break once half the interval has passed.",
                               selection: $awayMinutes) {
                         ForEach([2, 3, 5, 10], id: \.self) { Text("\($0) minutes").tag($0) }
                     }

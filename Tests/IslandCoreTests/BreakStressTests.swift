@@ -196,6 +196,98 @@ import Testing
     }
 }
 
+/// Isaac 2026-10-30: ten minutes with no input is time away even with the screen on (Keep awake, display sleep
+/// Never). It resets focus the way time away does.
+@Suite struct BreakIdleAwayTests {
+    static let t0 = Date(timeIntervalSince1970: 1_000_000)
+
+    /// Focus for `focus` seconds, then no input for `idle` seconds; the events of the idle part.
+    func run(focus: Int, idle: Int, settings: BreakSettings = BreakSettings()) -> (BreakScheduler, [BreakEvent]) {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        var breaks = BreakScheduler(settings: settings, now: Self.t0, calendar: calendar)
+        var now = Self.t0
+        for _ in 0..<focus {
+            now += 1
+            _ = breaks.tick(now: now, input: BreakInput(secondsSinceInput: 0, secondsSinceTyping: 1_000))
+        }
+        let away = now
+        var events: [BreakEvent] = []
+        for _ in 0..<idle {
+            now += 1
+            events += breaks.tick(now: now, input: BreakInput(secondsSinceInput: now.timeIntervalSince(away),
+                                                              secondsSinceTyping: 1_000))
+        }
+        return (breaks, events)
+    }
+
+    @Test func idleAwayDefaultsToTenMinutes() {
+        #expect(BreakSettings().idleAway == 600)
+    }
+
+    @Test func nineMinutesIdleStillHoldsFocus() {
+        let (breaks, _) = run(focus: 300, idle: 599)
+        #expect(breaks.focusSeconds == 419)
+        #expect(breaks.breakNumber == 1)
+    }
+
+    @Test func tenMinutesIdleAfterLittleFocusStartsFocusOver() {
+        let (breaks, _) = run(focus: 300, idle: 600)
+        #expect(breaks.focusSeconds == 0)
+        #expect(breaks.breakNumber == 1)
+    }
+
+    @Test func tenMinutesIdleAfterHalfTheIntervalIsANaturalBreak() {
+        let (breaks, events) = run(focus: 700, idle: 600)
+        #expect(breaks.focusSeconds == 0)
+        #expect(breaks.breakNumber == 2)
+        #expect(breaks.lastBreakAt == Self.t0 + 1300)
+        // Still idle paused, and the idle notification came once.
+        #expect(breaks.isIdlePaused)
+        #expect(events == [.pausedForIdle])
+    }
+
+    @Test func stayingIdleCountsOnlyOneBreak() {
+        let (breaks, events) = run(focus: 700, idle: 3 * 3600)
+        #expect(breaks.breakNumber == 2)
+        #expect(events == [.pausedForIdle])
+    }
+
+    @Test func comingBackCountsAfresh() {
+        var (breaks, _) = run(focus: 700, idle: 700)
+        let now = Self.t0 + 1400
+        _ = breaks.tick(now: now + 1, input: BreakInput(secondsSinceInput: 0, secondsSinceTyping: 1_000))
+        _ = breaks.tick(now: now + 2, input: BreakInput(secondsSinceInput: 0, secondsSinceTyping: 1_000))
+        #expect(breaks.phase == .focusing)
+        #expect(breaks.focusSeconds == 2)
+    }
+
+    @Test func aLongerAwayThresholdWins() {
+        var settings = BreakSettings()
+        settings.awayThreshold = 15 * 60
+        let (breaks, _) = run(focus: 300, idle: 600, settings: settings)
+        #expect(breaks.focusSeconds == 419)
+    }
+
+    @Test func quietThroughACallIsNotAway() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        var breaks = BreakScheduler(now: Self.t0, calendar: calendar)
+        var now = Self.t0
+        for _ in 0..<300 {
+            now += 1
+            _ = breaks.tick(now: now, input: BreakInput(secondsSinceInput: 0, secondsSinceTyping: 1_000))
+        }
+        let away = now
+        for _ in 0..<900 {
+            now += 1
+            _ = breaks.tick(now: now, input: BreakInput(secondsSinceInput: now.timeIntervalSince(away),
+                                                        secondsSinceTyping: 1_000, pausedReason: .meeting))
+        }
+        #expect(breaks.focusSeconds == 300)
+    }
+}
+
 /// The apps a call can ring in, and the names the island gives them.
 @Suite struct CallAppsTests {
     @Test func knownCallAppsAndTheirHelpersAreNamed() {

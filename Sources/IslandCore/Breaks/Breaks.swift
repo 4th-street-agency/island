@@ -40,16 +40,20 @@ public struct BreakSettings: Equatable, Sendable {
     public var smartPauseCooldown: TimeInterval
     /// Away (a gap between ticks, sleep, a locked screen, or the app being closed) this long counts as time away:
     /// focus starts over, or counts as a taken break after half the interval. Never less than the upcoming break's
-    /// own length. No input with the screen on is never time away: it pauses (`idlePause`).
+    /// own length. No input with the screen on pauses first (`idlePause`), and is time away after `idleAway`.
     public var awayThreshold: TimeInterval
     /// No input this long, with the screen on, pauses the count until input comes back (Isaac 2026-10-02).
     public var idlePause: TimeInterval
+    /// No input this long, with the screen on (Keep awake, display sleep Never), is time away too, through the same
+    /// rule; never less than `awayThreshold` (Isaac 2026-10-30).
+    public var idleAway: TimeInterval
 
     public init(interval: TimeInterval = 1200, shortDuration: TimeInterval = 45, longBreaksEnabled: Bool = true,
                 longEvery: Int = 4, longDuration: TimeInterval = 180, enforcement: BreakEnforcement = .balanced,
                 snoozesPerDay: Int? = nil, countdownLead: TimeInterval = 10, idleStop: TimeInterval = 120,
                 waitForTyping: Bool = true, typingQuiet: TimeInterval = 2, typingMaxWait: TimeInterval = 60,
-                smartPauseCooldown: TimeInterval = 60, awayThreshold: TimeInterval = 300, idlePause: TimeInterval = 180) {
+                smartPauseCooldown: TimeInterval = 60, awayThreshold: TimeInterval = 300, idlePause: TimeInterval = 180,
+                idleAway: TimeInterval = 600) {
         self.interval = interval
         self.shortDuration = shortDuration
         self.longBreaksEnabled = longBreaksEnabled
@@ -65,6 +69,7 @@ public struct BreakSettings: Equatable, Sendable {
         self.smartPauseCooldown = smartPauseCooldown
         self.awayThreshold = awayThreshold
         self.idlePause = idlePause
+        self.idleAway = idleAway
     }
 
     /// Breaks count from 1; break n is long when long breaks are on and n is a multiple of `longEvery`.
@@ -136,8 +141,8 @@ public enum BreakPhase: Equatable, Sendable {
 /// Focus counts one second per tick while the user is using the Mac. The break is due at `interval` of focus (later
 /// when postponed); a countdown runs for `countdownLead` before it. Being away (a gap between ticks, or sleep) for
 /// `awayLength` (the away threshold, at least the upcoming break's length) resets focus; it counts as taking the
-/// break only after at least half the interval of focus. No input with the screen on never resets: it stops the count
-/// after `idleStop` and pauses it after `idlePause`, until input comes back. Break numbers count from 1 and pick
+/// break only after at least half the interval of focus. No input with the screen on stops the count after `idleStop`
+/// and pauses it after `idlePause`, until input comes back; after `idleAwayLength` it is time away as well. Break numbers count from 1 and pick
 /// short or long (`BreakSettings.kind(ofBreak:)`); a taken, skipped or naturally taken break advances the number, a
 /// postponed one does not.
 public struct BreakScheduler: Equatable, Sendable {
@@ -181,6 +186,8 @@ public struct BreakScheduler: Equatable, Sendable {
     /// The last tick a meeting or full screen app held the count. Idle time from before it never counts as away:
     /// a call with nobody touching the Mac is not a break.
     private var smartPausedAt: Date
+    /// When this absence was counted as time away (`idleAwayLength` with no input); cleared by input.
+    private var idleAwayAt: Date?
     /// The stretch of full screen that `fullScreenCap` measures: when it began and when it was last seen.
     private var fullScreenSince: Date?
     private var fullScreenSeenAt: Date?
@@ -227,6 +234,9 @@ public struct BreakScheduler: Equatable, Sendable {
     /// How long without input (or ticks, or the app) counts as being away: the threshold, but never less than the
     /// upcoming break, which would otherwise be "taken" by simply reading.
     public var awayLength: TimeInterval { max(settings.awayThreshold, upcomingDuration) }
+
+    /// No input with the screen on this long is time away (Isaac 2026-10-30): `idleAway`, never less than `awayLength`.
+    public var idleAwayLength: TimeInterval { max(settings.idleAway, awayLength) }
 
     private var dueFocus: TimeInterval { postponedDue ?? settings.interval }
 
@@ -303,10 +313,19 @@ public struct BreakScheduler: Equatable, Sendable {
             return []
         }
 
+        // Quiet with the screen on for `idleAwayLength` is time away too, once per absence (Isaac 2026-10-30). Measured
+        // like the idle pause, from the latest of the last input, a break or reset, and the end of a smart pause.
+        let wasIdle = isIdlePaused
+        let lastInput = now.addingTimeInterval(-input.secondsSinceInput)
+        if let counted = idleAwayAt, max(lastInput, smartPausedAt) > counted { idleAwayAt = nil }
+        if idleAwayAt == nil, now.timeIntervalSince(max(lastInput, focusResetAt, smartPausedAt)) >= idleAwayLength {
+            idleAwayAt = now
+            wasAway(now)
+        }
+
         let reason = pauseReason(now: now, input: input)
         if reason != .none {
             // Cancels a countdown or a wait for typing; focus holds where it is.
-            let wasIdle = isIdlePaused
             phase = .paused(reason)
             return reason == .idle && !wasIdle ? [.pausedForIdle] : []
         }
@@ -508,6 +527,8 @@ public struct BreakScheduler: Equatable, Sendable {
             manualPauseUntil = nil
         }
         if input.pausedReason != .none { return input.pausedReason }
+        // Counted as time away and still quiet: the idle pause holds until input comes back.
+        if idleAwayAt != nil { return .idle }
         // Measured from the latest of the last input, the end of a break or reset, and the end of a smart pause.
         let quietSince = max(now.addingTimeInterval(-input.secondsSinceInput), focusResetAt, smartPausedAt)
         return now.timeIntervalSince(quietSince) >= settings.idlePause ? .idle : .none
