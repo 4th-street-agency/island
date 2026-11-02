@@ -231,6 +231,7 @@ struct AgentsSettings: View {
     @AppStorage(PrefKey.claudeEnabled.rawValue) private var claude = true
     @AppStorage(PrefKey.codexEnabled.rawValue) private var codex = true
     @AppStorage(PrefKey.cursorEnabled.rawValue) private var cursor = true
+    @AppStorage(PrefKey.agentsDoneNotice.rawValue) private var doneNotice = true
 
     var body: some View {
         SettingsPageView(page: .agents) {
@@ -240,6 +241,9 @@ struct AgentsSettings: View {
                 ToggleRow(title: "Claude Code sessions", isOn: $claude)
                 ToggleRow(title: "Codex sessions and limits", isOn: $codex)
                 ToggleRow(title: "Cursor sessions", isOn: $cursor)
+                ToggleRow(title: "Show a notice when a session finishes",
+                          caption: "Only after it worked for at least a minute. Sessions that need you always show.",
+                          isOn: $doneNotice)
             }
             SettingsGroup(title: "Claude Code") {
                 SettingsRow(title: "Approval alerts and plan limits",
