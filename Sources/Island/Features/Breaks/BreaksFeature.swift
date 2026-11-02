@@ -88,6 +88,13 @@ final class BreaksFeature: ObservableObject, IslandFeature {
         sleepObservers.append(distributed.addObserver(forName: Self.screenUnlocked, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.act { $0.wake(now: $1) } }
         })
+        // A call app coming forward during a break: offer Answer call (stress test 2026-10-30).
+        sleepObservers.append(center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil,
+                                                 queue: .main) { [weak self] note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            let name = CallApps.knownName(bundleID: app?.bundleIdentifier)
+            MainActor.assumeIsolated { if let name { self?.offerAnswer(name) } }
+        })
     }
 
     func syncWithPrefs() {
@@ -157,6 +164,29 @@ final class BreaksFeature: ObservableObject, IslandFeature {
     }
 
     func resume() { act { $0.resume(now: $1); return [] } }
+
+    /// A call app ringing during a break (it started playing, or came forward): the break screen's Answer call.
+    @Published private(set) var incomingCall: String?
+    /// The call apps playing when the break began; one that starts after is a ring.
+    private var callAppsAtBreakStart: Set<String> = []
+
+    /// Answer call: ends the break, not as a skip, in any enforcement, holds the call pause as if the microphone had
+    /// been used, and brings the call app forward.
+    func answerCall() {
+        let name = incomingCall
+        let now = Date()
+        callHold.answered(now: now)
+        if pauseForMeetings { callHeld = true }
+        act { $0.answerCall(now: $1) }
+        NSWorkspace.shared.runningApplications
+            .first { $0.activationPolicy == .regular && CallApps.knownName(bundleID: $0.bundleIdentifier) == name }?
+            .activate()
+    }
+
+    private func offerAnswer(_ name: String) {
+        guard scheduler.isOnBreak, incomingCall == nil else { return }
+        incomingCall = name
+    }
 
     // MARK: Debug (`island://debug?breaks=...`)
 
@@ -292,6 +322,11 @@ final class BreaksFeature: ObservableObject, IslandFeature {
         }
         let app = callHeld ? recorderName() : nil
         if app != callApp { callApp = app }
+        // During a break, a call app that starts playing is a ring (read directly: only while a break shows).
+        if scheduler.isOnBreak, incomingCall == nil,
+           let ringing = CallApps.newlyPlaying(atStart: callAppsAtBreakStart, now: CallApps.playing(AudioProcessWatcher.snapshot())) {
+            offerAnswer(ringing)
+        }
         let input = BreakInput(secondsSinceInput: sinceInput,
                                secondsSinceTyping: InputSensing.secondsSinceTyping(),
                                pausedReason: smartPause())
@@ -337,6 +372,7 @@ final class BreaksFeature: ObservableObject, IslandFeature {
             case .countdownStarted:
                 break
             case .breakStarted:
+                callAppsAtBreakStart = CallApps.playing(AudioProcessWatcher.snapshot())
                 if Prefs.bool(.breaksSoundStart) { NSSound(named: "Glass")?.play() }
                 switch BreakMusicPolicy.atBreakStart(musicSetting, othersPlaying: !AudioMuffler.playingProcesses().isEmpty,
                                                       nowPlayingIsPlaying: mediaIsPlaying()) {
@@ -382,6 +418,7 @@ final class BreaksFeature: ObservableObject, IslandFeature {
         var current: (kind: BreakKind, endsAt: Date)?
         if case .onBreak(let kind, let endsAt) = scheduler.phase { current = (kind, endsAt) }
         if current?.kind != onBreak?.kind || current?.endsAt != onBreak?.endsAt { onBreak = current }
+        if current == nil, incomingCall != nil { incomingCall = nil }
     }
 
     /// The compact "Break in N" capsule while the countdown runs (and "Break soon" while a due break waits for

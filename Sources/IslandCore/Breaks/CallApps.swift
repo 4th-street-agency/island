@@ -31,4 +31,15 @@ public enum CallApps {
         if let helper = name.range(of: " Helper") { name = String(name[..<helper.lowerBound]) }
         return name.isEmpty ? nil : name
     }
+
+    /// The call apps playing audio now, by name.
+    public static func playing(_ processes: [AudioProcessInput]) -> Set<String> {
+        Set(processes.filter(\.isRunningOutput).compactMap { knownName(bundleID: $0.bundleID) })
+    }
+
+    /// A call app that started playing since the break began (a ring), for the break screen's Answer call. One
+    /// already playing when it began is an app holding an output open, not a ring.
+    public static func newlyPlaying(atStart: Set<String>, now: Set<String>) -> String? {
+        now.subtracting(atStart).sorted().first
+    }
 }

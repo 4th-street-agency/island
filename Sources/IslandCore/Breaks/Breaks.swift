@@ -457,6 +457,13 @@ public struct BreakScheduler: Equatable, Sendable {
         return isMiss ? events + missed(now) : events
     }
 
+    /// "Answer call" on the break screen (stress test 2026-10-30): in any enforcement, the break ends at once and waits
+    /// in the call pause, as when a call starts mid-break. Not taken, not a skip, not a miss.
+    @discardableResult
+    public mutating func answerCall(now: Date) -> [BreakEvent] {
+        isOnBreak ? interruptForCall() : []
+    }
+
     /// Ends the current break, not taken, when enforcement allows it. The break number advances.
     @discardableResult
     public mutating func skip(now: Date) -> [BreakEvent] {

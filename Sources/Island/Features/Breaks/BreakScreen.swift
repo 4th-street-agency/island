@@ -382,6 +382,12 @@ struct BreakContent: View {
         let canPostpone = breaks.scheduler.canPostpone
         return VStack(spacing: 12) {
             HStack(spacing: 10) {
+                // A call ringing: ends the break without a skip, in every enforcement (stress test 2026-10-30).
+                if let call = breaks.incomingCall, !preview {
+                    Button("Answer call") { breaks.answerCall() }
+                        .buttonStyle(BreakPillStyle())
+                        .help("End the break and go to \(call)")
+                }
                 switch breaks.scheduler.settings.enforcement {
                 case .casual:
                     Button("Skip") { breaks.skip() }.buttonStyle(BreakPillStyle())

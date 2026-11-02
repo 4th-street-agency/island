@@ -548,3 +548,61 @@ import Testing
         #expect(media.tick(now: t0 + 2, secondsSinceInput: 0, device: airPods) == nil)
     }
 }
+
+/// A call ringing during a break: an Answer call button that ends the break without counting a skip.
+@Suite struct AnswerCallTests {
+    static let t0 = Date(timeIntervalSince1970: 1_000_000)
+
+    func output(_ bundleID: String?, playing: Bool = true) -> AudioProcessInput {
+        AudioProcessInput(pid: 200, isRunningInput: false, isRunningOutput: playing, bundleID: bundleID)
+    }
+
+    @Test func onlyCallAppsPlayingCount() {
+        let processes = [output("com.tinyspeck.slackmacgap.helper"), output("com.google.Chrome.helper"),
+                         output("us.zoom.xos", playing: false), output(nil)]
+        #expect(CallApps.playing(processes) == ["Slack"])
+    }
+
+    @Test func aCallAppThatStartsPlayingDuringTheBreakIsOffered() {
+        #expect(CallApps.newlyPlaying(atStart: [], now: ["Zoom"]) == "Zoom")
+        #expect(CallApps.newlyPlaying(atStart: ["Slack"], now: ["Slack", "FaceTime"]) == "FaceTime")
+        // Already playing when the break began (an app that keeps an output open): not a ring.
+        #expect(CallApps.newlyPlaying(atStart: ["Slack"], now: ["Slack"]) == nil)
+        #expect(CallApps.newlyPlaying(atStart: [], now: []) == nil)
+    }
+
+    func onBreak(_ enforcement: BreakEnforcement) -> (BreakScheduler, Date) {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        var settings = BreakSettings()
+        settings.enforcement = enforcement
+        var breaks = BreakScheduler(settings: settings, now: Self.t0, calendar: calendar)
+        var now = Self.t0
+        for _ in 0..<1200 {
+            now += 1
+            _ = breaks.tick(now: now, input: BreakInput(secondsSinceInput: 0, secondsSinceTyping: 1_000))
+        }
+        return (breaks, now)
+    }
+
+    @Test(arguments: [BreakEnforcement.casual, .balanced, .hardcore])
+    func answeringEndsTheBreakWithoutASkip(enforcement: BreakEnforcement) {
+        var (breaks, now) = onBreak(enforcement)
+        #expect(breaks.isOnBreak)
+        #expect(breaks.answerCall(now: now + 1) == [.breakEnded(taken: false)])
+        #expect(!breaks.isOnBreak)
+        #expect(breaks.skippedToday == 0)
+        #expect(breaks.consecutiveMisses == 0)
+        // The same break waits in the call pause and comes back after it.
+        #expect(breaks.breakNumber == 1)
+        #expect(breaks.phase == .paused(.meeting))
+    }
+
+    @Test func nothingToAnswerOutsideABreak() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        var breaks = BreakScheduler(now: Self.t0, calendar: calendar)
+        #expect(breaks.answerCall(now: Self.t0) == [])
+        #expect(breaks.phase == .focusing)
+    }
+}
