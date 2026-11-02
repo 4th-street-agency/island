@@ -13,7 +13,6 @@ import Testing
         let root = makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let store = try ClipboardStore(root: root)
-        store.maxBytes = 3_900
         let oldest = ClipEntry(kind: .image, copiedAt: t0)
         let pinned = ClipEntry(kind: .image, copiedAt: t0 + 1)
         try store.add(oldest, imageData: Data(count: 1_000))
@@ -23,6 +22,8 @@ import Testing
         let middle = ClipEntry(kind: .image, copiedAt: t0 + 3)
         try store.add(middle, imageData: Data(count: 1_000))
         #expect(store.entries.count == 4)
+        // Room for less than one more image (the pinned one never counts).
+        store.maxBytes = store.unpinnedByteCount() + 500
         let newest = ClipEntry(kind: .image, copiedAt: t0 + 4)
         try store.add(newest, imageData: Data(count: 1_000))
         #expect(!store.entries.contains { $0.id == oldest.id })
@@ -30,7 +31,35 @@ import Testing
         #expect(store.entries.contains { $0.id == pinned.id })
         #expect(store.entries.contains { $0.id == middle.id })
         #expect(store.entries.contains { $0.text == "text stays" })
-        #expect(store.byteCount() <= store.maxBytes)
+        #expect(store.unpinnedByteCount() <= store.maxBytes)
+    }
+
+    /// Pinned images over the cap on their own: a new copy is still kept, and only unpinned images are ever trimmed.
+    @Test func pinnedImagesNeverCountAgainstTheCap() throws {
+        let root = makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try ClipboardStore(root: root)
+        var pinned: [ClipEntry] = []
+        for index in 0..<3 {
+            let entry = ClipEntry(kind: .image, copiedAt: t0 + Double(index))
+            try store.add(entry, imageData: Data(count: 1_000))
+            try store.togglePin(entry.id)
+            pinned.append(entry)
+        }
+        store.maxBytes = 2_500
+        let first = ClipEntry(kind: .image, copiedAt: t0 + 3)
+        try store.add(first, imageData: Data(count: 1_000))
+        #expect(store.entries.contains { $0.id == first.id })
+        #expect(store.imageData(for: first) != nil)
+        let second = ClipEntry(kind: .image, copiedAt: t0 + 4)
+        try store.add(second, imageData: Data(count: 1_000))
+        let third = ClipEntry(kind: .image, copiedAt: t0 + 5)
+        try store.add(third, imageData: Data(count: 1_000))
+        // Unpinned images over the cap: the oldest unpinned go, the newest and every pinned one stay.
+        #expect(!store.entries.contains { $0.id == first.id })
+        #expect(store.entries.contains { $0.id == third.id })
+        for entry in pinned { #expect(store.imageData(for: entry) != nil) }
+        #expect(store.unpinnedByteCount() <= store.maxBytes)
     }
 
     @Test func pruningAlsoBringsAnOversizedStoreUnderItsCap() throws {

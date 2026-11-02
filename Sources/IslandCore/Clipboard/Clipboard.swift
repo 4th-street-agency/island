@@ -95,7 +95,8 @@ public enum ClipboardFilter {
 /// A key file rather than the Keychain: ad-hoc signed builds would prompt for Keychain access on every rebuild.
 public final class ClipboardStore {
     public static let maxUnpinned = 400
-    /// The history and its images stay under this many bytes on disk: past it, the oldest unpinned images go first.
+    /// The history and its unpinned images stay under this many bytes on disk: past it, the oldest unpinned images go
+    /// first. Pinned images are kept and not counted.
     public static let defaultMaxBytes = 100_000_000
 
     public let root: URL
@@ -189,10 +190,16 @@ public final class ClipboardStore {
         fileSize(historyURL) + entries.filter { $0.kind == .image }.reduce(0) { $0 + fileSize(imageURL($1.id)) }
     }
 
-    /// Drops the oldest unpinned images until the store fits `maxBytes`. Returns whether anything went.
+    /// Bytes counted against `maxBytes`: the history file and every unpinned entry's image. Pinned images are never
+    /// trimmed, so they never count; otherwise pinned images over the cap would drop every new copy.
+    public func unpinnedByteCount() -> Int {
+        fileSize(historyURL) + entries.filter { $0.kind == .image && !$0.pinned }.reduce(0) { $0 + fileSize(imageURL($1.id)) }
+    }
+
+    /// Drops the oldest unpinned images until they fit `maxBytes` (`unpinnedByteCount`). Returns whether anything went.
     @discardableResult
     private func trimToSize() -> Bool {
-        var total = byteCount()
+        var total = unpinnedByteCount()
         guard total > maxBytes else { return false }
         var dropped = Set<UUID>()
         for entry in entries.reversed() where entry.kind == .image && !entry.pinned {
