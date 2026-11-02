@@ -368,28 +368,62 @@ final class TrayFeature: ObservableObject, IslandFeature {
 
     /// Every item as its own pasteboard item, in order: files as file URLs, images as their file URL plus PNG data
     /// (and TIFF when it is the only item, as the capture card copies), links as URLs, text as strings. Web apps
-    /// (Slack, Google Docs, claude.ai) paste the picture from the image data; Finder pastes the file.
+    /// (Slack, Google Docs, claude.ai) paste the picture from the image data; Finder pastes the file. Image files are
+    /// read and encoded off the main thread (a 5K shot's TIFF is about 59 MB), then written unless something else was
+    /// copied meanwhile, as `CaptureFeature.copy` does.
     func copy(items: [TrayItem]) {
-        let single = items.count == 1
-        let writers = items.compactMap { pasteboardWriter(for: $0, imageData: true, tiff: single) }
         // A missing file is skipped (spec "Errors and edge cases") and said so; the pasteboard is only cleared once
         // there is something to write.
         reportMissing(items.filter(isMissing))
-        guard !writers.isEmpty else { return }
+        let parts: [CopyPart] = items.compactMap { item in
+            guard item.isImageFile else { return pasteboardWriter(for: item).map(CopyPart.ready) }
+            guard let url = store.fileURL(for: item), FileManager.default.fileExists(atPath: url.path) else { return nil }
+            return .image(url)
+        }
+        guard !parts.isEmpty else { return }
+        copyGeneration += 1
+        let images = parts.compactMap(\.imageURL)
+        guard !images.isEmpty else { return Self.write(parts.compactMap(\.ready)) }
+        let generation = copyGeneration, changeCount = NSPasteboard.general.changeCount
+        let tiff = items.count == 1
+        Task { @MainActor in
+            let data = await Task.detached(priority: .userInitiated) {
+                images.map { Self.imageData(url: $0, tiff: tiff) }
+            }.value
+            // A later copy, here or in any app, wins.
+            guard generation == self.copyGeneration, NSPasteboard.general.changeCount == changeCount else { return }
+            var next = data.makeIterator()
+            Self.write(parts.map { part in
+                part.ready ?? Self.imagePasteboardItem(url: part.imageURL!, data: next.next() ?? ImageData())
+            })
+        }
+    }
+
+    /// Bumped by every copy, so an image copy still encoding never overwrites a later one.
+    private var copyGeneration = 0
+
+    /// What `copy(items:)` writes for one item: a writer made at once, or an image file whose data is made off main.
+    private enum CopyPart {
+        case ready(NSPasteboardWriting)
+        case image(URL)
+
+        var ready: NSPasteboardWriting? { if case .ready(let writer) = self { writer } else { nil } }
+        var imageURL: URL? { if case .image(let url) = self { url } else { nil } }
+    }
+
+    private static func write(_ writers: [NSPasteboardWriting]) {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.writeObjects(writers)
     }
 
-    /// One item's pasteboard writer; nil when its file is gone. `imageData` adds an image's PNG (and `tiff` its TIFF)
-    /// beside the file URL. Drags leave it out: the file URL is enough there and reading every file would delay the
-    /// drag's start.
-    func pasteboardWriter(for item: TrayItem, imageData: Bool = false, tiff: Bool = false) -> NSPasteboardWriting? {
+    /// One item's pasteboard writer (images as their file URL only); nil when its file is gone. Drags use it as is:
+    /// the file URL is enough there and reading every file would delay the drag's start.
+    func pasteboardWriter(for item: TrayItem) -> NSPasteboardWriting? {
         switch item.kind {
         case .file, .image:
             guard let url = store.fileURL(for: item), FileManager.default.fileExists(atPath: url.path) else { return nil }
-            guard imageData, item.isImageFile else { return url as NSURL }
-            return Self.imagePasteboardItem(url: url, tiff: tiff)
+            return url as NSURL
         case .link:
             return item.link.flatMap(URL.init(string:)).map { $0 as NSURL }
         case .text:
@@ -397,18 +431,28 @@ final class TrayFeature: ObservableObject, IslandFeature {
         }
     }
 
-    /// One pasteboard item carrying the image's file URL and its PNG (a PNG file as is, anything else converted),
-    /// plus TIFF when asked. An unreadable file still gets its file URL.
-    private static func imagePasteboardItem(url: URL, tiff: Bool) -> NSPasteboardItem {
-        let item = NSPasteboardItem()
-        item.setString(url.absoluteString, forType: .fileURL)
-        guard let data = try? Data(contentsOf: url) else { return item }
+    /// An image file's PNG (a PNG file as is, anything else converted) and, when asked, its TIFF.
+    private struct ImageData: Sendable {
+        var png: Data?
+        var tiff: Data?
+    }
+
+    /// Runs off the main thread.
+    nonisolated private static func imageData(url: URL, tiff: Bool) -> ImageData {
+        guard let data = try? Data(contentsOf: url) else { return ImageData() }
         let isPNG = data.starts(with: [0x89, 0x50, 0x4E, 0x47])
         let rep = isPNG && !tiff ? nil : NSBitmapImageRep(data: data)
-        if let png = isPNG ? data : rep?.representation(using: .png, properties: [:]) {
-            item.setData(png, forType: .png)
-        }
-        if tiff, let tiffData = rep?.tiffRepresentation { item.setData(tiffData, forType: .tiff) }
+        return ImageData(png: isPNG ? data : rep?.representation(using: .png, properties: [:]),
+                         tiff: tiff ? rep?.tiffRepresentation : nil)
+    }
+
+    /// One pasteboard item carrying the image's file URL and its PNG, plus TIFF when made. An unreadable file still
+    /// gets its file URL.
+    private static func imagePasteboardItem(url: URL, data: ImageData) -> NSPasteboardItem {
+        let item = NSPasteboardItem()
+        item.setString(url.absoluteString, forType: .fileURL)
+        if let png = data.png { item.setData(png, forType: .png) }
+        if let tiff = data.tiff { item.setData(tiff, forType: .tiff) }
         return item
     }
 
