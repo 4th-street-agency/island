@@ -29,9 +29,11 @@ extension PanelTab {
 
 struct ExpandedPanel: View {
     @ObservedObject var model: AppModel
+    @Environment(\.islandMetrics) private var islandMetrics
 
     var body: some View {
-        let size = model.metrics.size(for: .expanded)
+        let metrics = islandMetrics ?? model.metrics
+        let size = metrics.size(for: .expanded)
         VStack(spacing: 10) {
             PanelHeader(model: model)
             // Only when every feature with a page is switched off is the selected tab hidden: say so, rather than
@@ -54,7 +56,7 @@ struct ExpandedPanel: View {
         // The side and bottom inset match, so the cards nest concentrically in the 32 pt bottom corners.
         .padding(.horizontal, IslandMetrics.panelInset)
         // Below the notch in notch style, so the header row is never behind it.
-        .padding(.top, 10 + model.metrics.contentTopInset(for: .expanded))
+        .padding(.top, 10 + metrics.contentTopInset(for: .expanded))
         .padding(.bottom, IslandMetrics.panelInset)
         .frame(width: size.width, height: size.height, alignment: .top)
     }

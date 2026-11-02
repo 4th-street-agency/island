@@ -40,4 +40,10 @@ final class ScrollGestureMonitor {
             return event
         }
     }
+
+    /// Ends the monitor, for an island window that goes away with its display.
+    func stop() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+    }
 }

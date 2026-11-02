@@ -4,10 +4,9 @@ import IslandCore
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let model = AppModel()
-    private var windowController: IslandWindowController?
+    private var windows: IslandWindowManager?
     private var settings: SettingsWindowController?
     private var statusItem: StatusItemController?
-    private var fullScreenWatcher: FullScreenWatcher?
     private var breakScreen: BreakWindowController?
     private var onboarding: OnboardingWindowController?
     /// Decided before any feature starts (`Prefs.prepareOnboarding`).
@@ -50,10 +49,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard ensureSingleInstance() else { return }
-        windowController = IslandWindowController(model: model)
+        windows = IslandWindowManager(model: model)
         settings = SettingsWindowController(model: model)
         statusItem = StatusItemController(model: model) { [weak self] in self?.openSettings() }
-        fullScreenWatcher = FullScreenWatcher(model: model) { ScreenLocator.screen(for: Prefs.string(.display)) }
         breakScreen = BreakWindowController(breaks: model.breaks)
         onboarding = OnboardingWindowController(app: model) { [weak self] page in self?.openSettings(page: page) }
         settingsObserver = NotificationCenter.default.addObserver(
