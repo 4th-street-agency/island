@@ -34,10 +34,17 @@ struct ExpandedPanel: View {
         let size = model.metrics.size(for: .expanded)
         VStack(spacing: 10) {
             PanelHeader(model: model)
-            // Only when every feature with a page is switched off is the selected tab hidden.
+            // Only when every feature with a page is switched off is the selected tab hidden: say so, rather than
+            // open on a blank page.
             Group {
                 if !model.machine.hiddenTabs.contains(model.machine.selectedTab) {
                     PanelPage(model: model, tab: model.machine.selectedTab)
+                } else {
+                    EmptyPanelState(symbol: "square.dashed", title: "Nothing to show",
+                                    detail: "Every feature with a page is off.",
+                                    action: (title: "Open Settings", run: {
+                                        NotificationCenter.default.post(name: .islandOpenSettings, object: nil)
+                                    }))
                 }
             }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
