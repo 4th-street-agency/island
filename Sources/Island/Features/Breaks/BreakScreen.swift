@@ -40,6 +40,9 @@ final class BreakWindowController {
     private var previousApp: NSRunningApplication?
     private var lastEscape: Date?
     private var monitors: [Any] = []
+    /// While a break shows: another app becoming active (Cmd-Tab, a call app) hands the keyboard back to the break.
+    private var activationObserver: NSObjectProtocol?
+    private var lastKeyboardTakeBack = Date.distantPast
     private var subscription: AnyCancellable?
     private var screenObserver: NSObjectProtocol?
 
@@ -84,6 +87,7 @@ final class BreakWindowController {
             lastEscape = nil
             buildWindows(alpha: 0)
             installMonitors()
+            watchActivation()
         }
         for window in windows { window.ignoresMouseEvents = false }
         NSApp.activate()
@@ -96,8 +100,8 @@ final class BreakWindowController {
         let started = generation
         // Clicks go through at once, rather than being eaten for the length of the fade.
         for window in windows { window.ignoresMouseEvents = true }
-        // Hand the keyboard back at once, but only if Island still has it: a call or a Cmd-Tab mid-break moved it
-        // somewhere the user chose, and that stays.
+        // Hand the keyboard back at once, but only if Island still has it (an app that became active in the moment
+        // the break ended keeps it).
         if NSApp.isActive, windows.contains(where: \.isKeyWindow) {
             if let previousApp, !previousApp.isTerminated {
                 previousApp.activate()
@@ -143,6 +147,8 @@ final class BreakWindowController {
         for window in windows { window.orderOut(nil) }
         windows = []
         removeMonitors()
+        if let activationObserver { NSWorkspace.shared.notificationCenter.removeObserver(activationObserver) }
+        activationObserver = nil
         isShowing = false
         isFadingOut = false
         model.session = nil
@@ -216,6 +222,30 @@ final class BreakWindowController {
             }
             return consumed ? nil : event
         }) { monitors.append(keys) }
+    }
+
+    /// Typing and double Escape only reach the break while it has the keyboard, so another app becoming active
+    /// mid-break (Cmd-Tab) gives it straight back (stress test 2026-10-30). At most twice a second, so an app that keeps
+    /// activating itself cannot start a tug of war.
+    private func watchActivation() {
+        guard activationObserver == nil else { return }
+        let own = ProcessInfo.processInfo.processIdentifier
+        activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            let other = app.map { $0.processIdentifier != own } ?? false
+            MainActor.assumeIsolated { if other { self?.takeKeyboardBack() } }
+        }
+    }
+
+    private func takeKeyboardBack() {
+        let now = Date()
+        guard isShowing, !isFadingOut, now.timeIntervalSince(lastKeyboardTakeBack) >= 0.5 else { return }
+        lastKeyboardTakeBack = now
+        NSApp.activate()
+        let index = model.controlsScreen
+        (windows.indices.contains(index) ? windows[index] : windows.first)?.makeKey()
     }
 
     private func removeMonitors() {
