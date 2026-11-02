@@ -108,18 +108,8 @@ private struct ShortcutRow: View {
                              PrefKey.captureShortcut(for: action).rawValue)
     }
 
-    private var title: String {
-        switch action {
-        case .fullscreen: return "Capture the screen"
-        case .area: return "Capture an area"
-        case .menu: return "Capture menu"
-        case .retake: return "Retake last area"
-        case .record: return "Record the screen"
-        }
-    }
-
     var body: some View {
-        SettingsRow(title: title, caption: failed ? "In use by another app" : nil) {
+        SettingsRow(title: action.title, caption: failed ? "In use by another app" : nil) {
             HStack(spacing: 8) {
                 Text(recording ? "Press keys" : (CaptureShortcut(stored: stored)?.display ?? "Off"))
                     .font(.system(size: 12, weight: .medium).monospacedDigit())

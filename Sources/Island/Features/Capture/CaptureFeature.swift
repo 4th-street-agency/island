@@ -298,8 +298,15 @@ final class CaptureFeature: ObservableObject, IslandFeature {
         applyShortcuts()
     }
 
+    private var shortcutNotice = CaptureShortcutNotice()
+
+    /// A shortcut macOS would not register (another app has it) is named once in a peek pointing to Settings, Capture
+    /// (stress test item 2: it failed silently, shown only on the Capture page).
     func applyShortcuts() {
         failedShortcuts = hotkeys.register(shortcuts)
+        if let notice = shortcutNotice.announce(failed: failedShortcuts, bindings: shortcuts) {
+            peek(id: "capture.shortcut", title: notice.title, subtitle: notice.subtitle, symbol: "keyboard", seconds: 5)
+        }
     }
 
     func perform(_ action: CaptureAction) {
