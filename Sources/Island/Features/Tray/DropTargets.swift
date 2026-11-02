@@ -85,9 +85,11 @@ struct TrayDropTarget: View {
 /// The island while something is being dragged toward it: AirDrop on the left, Keep in tray on the right.
 struct DropZoneView: View {
     @ObservedObject var model: AppModel
+    @Environment(\.islandMetrics) private var islandMetrics
 
     var body: some View {
-        let radii = model.metrics.dropZoneTileRadii
+        // Each island's own style: a floating island beside a notched one keeps its own tile corners.
+        let radii = (islandMetrics ?? model.metrics).dropZoneTileRadii
         HStack(spacing: 8) {
             AirDropDropTarget(tray: model.tray, compact: true, radii: radii)
             TrayDropTarget(tray: model.tray, compact: true, radii: radii)
