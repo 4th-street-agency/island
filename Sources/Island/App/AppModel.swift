@@ -133,7 +133,10 @@ final class AppModel: ObservableObject {
         }
     }
 
-    var usesGlass: Bool { shapeKind == .expanded && Prefs.bool(.glassPanel) }
+    /// Settings > Island > Glass panel.
+    var glassPanel: Bool { Prefs.bool(.glassPanel) }
+    /// The glass shows while the panel is open; the root view fades it in and out on this, not on the shape.
+    var showsGlass: Bool { machine.isExpanded && glassPanel }
     var showsOutline: Bool { Prefs.bool(.contrastOutline) }
     /// Pink glow while an agent is waiting on the user.
     var glowHex: String? { primary?.kind == .agentWaiting && shapeKind != .expanded ? "#FF5FA2" : nil }

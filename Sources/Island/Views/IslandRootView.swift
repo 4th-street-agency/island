@@ -36,9 +36,19 @@ struct IslandRootView: View {
                             // Reduce Motion holds it still.
                             GlowPulse(shape: shape, color: glow, paused: reduceMotion)
                         }
+                        // Both fills are layered and the glass fades on the panel opening or closing: switching the
+                        // fill with the target shape turned the still large, collapsing panel black for a moment.
+                        let shadow = Color.black.opacity(model.shapeKind == .expanded ? 0.4 : 0)
                         shape
-                            .fill(model.usesGlass ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(Color.black))
-                            .shadow(color: .black.opacity(model.shapeKind == .expanded ? 0.4 : 0), radius: 20, y: 10)
+                            .fill(Color.black)
+                            .shadow(color: shadow, radius: 20, y: 10)
+                            .animation(IslandMotion.contentOut.animation) { $0.opacity(model.showsGlass ? 0 : 1) }
+                        if model.glassPanel {
+                            shape
+                                .fill(.ultraThinMaterial)
+                                .shadow(color: shadow, radius: 20, y: 10)
+                                .animation(IslandMotion.contentOut.animation) { $0.opacity(model.showsGlass ? 1 : 0) }
+                        }
                         if model.showsOutline {
                             shape.stroke(Color.white.opacity(0.14), lineWidth: 1)
                         }
