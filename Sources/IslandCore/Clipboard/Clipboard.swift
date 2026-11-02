@@ -85,8 +85,11 @@ public enum ClipboardFilter {
 /// A key file rather than the Keychain: ad-hoc signed builds would prompt for Keychain access on every rebuild.
 public final class ClipboardStore {
     public static let maxUnpinned = 400
+    /// The history and its images stay under this many bytes on disk: past it, the oldest unpinned images go first.
+    public static let defaultMaxBytes = 100_000_000
 
     public let root: URL
+    public var maxBytes = ClipboardStore.defaultMaxBytes
     public private(set) var entries: [ClipEntry] = []
     private let key: SymmetricKey
 
@@ -123,6 +126,7 @@ public final class ClipboardStore {
         if let imageData { try seal(imageData).write(to: imageURL(entry.id), options: .atomic) }
         entries.insert(entry, at: 0)
         trimUnpinned()
+        trimToSize()
         try save()
         return true
     }
@@ -146,6 +150,33 @@ public final class ClipboardStore {
     public func prune(retentionDays: Int, now: Date) throws {
         let cutoff = now.addingTimeInterval(-Double(retentionDays) * 86_400)
         try delete(Set(entries.filter { !$0.pinned && $0.copiedAt < cutoff }.map(\.id)))
+        // Also brings a store that grew past its cap before there was one under it, at open and hourly.
+        if trimToSize() { try save() }
+    }
+
+    /// Bytes on disk: the history file and every entry's image.
+    public func byteCount() -> Int {
+        fileSize(historyURL) + entries.filter { $0.kind == .image }.reduce(0) { $0 + fileSize(imageURL($1.id)) }
+    }
+
+    /// Drops the oldest unpinned images until the store fits `maxBytes`. Returns whether anything went.
+    @discardableResult
+    private func trimToSize() -> Bool {
+        var total = byteCount()
+        guard total > maxBytes else { return false }
+        var dropped = Set<UUID>()
+        for entry in entries.reversed() where entry.kind == .image && !entry.pinned {
+            guard total > maxBytes else { break }
+            total -= fileSize(imageURL(entry.id))
+            removeImage(of: entry)
+            dropped.insert(entry.id)
+        }
+        entries.removeAll { dropped.contains($0.id) }
+        return !dropped.isEmpty
+    }
+
+    private func fileSize(_ url: URL) -> Int {
+        ((try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? NSNumber)?.intValue ?? 0
     }
 
     public func imageData(for entry: ClipEntry) -> Data? {
