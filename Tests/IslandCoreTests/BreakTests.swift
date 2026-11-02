@@ -950,7 +950,8 @@ private struct Rig {
         #expect(rig.scheduler.skippedToday == 1)
         #expect(rig.scheduler.snoozesLeft == 1)
         #expect(rig.scheduler.phase == .paused(.manual(until: until)))
-        #expect(rig.scheduler.day == Rig.utc.startOfDay(for: rig.now))
+        // Kept as the day's local noon, which a time zone change does not move to another date.
+        #expect(rig.scheduler.day == Rig.utc.startOfDay(for: rig.now) + 12 * 3600)
     }
 
     @Test func restoredCountsAreClamped() {

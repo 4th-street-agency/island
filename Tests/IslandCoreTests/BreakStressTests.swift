@@ -394,6 +394,69 @@ import Testing
     }
 }
 
+/// A new day starts when the local date changes, not when the time zone does; a relaunch just after midnight keeps
+/// its progress.
+@Suite struct BreakDayTests {
+    func calendar(_ zone: String) -> Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: zone)!
+        return calendar
+    }
+
+    func at(_ calendar: Calendar, _ day: Int, _ hour: Int, _ minute: Int = 0) -> Date {
+        calendar.date(from: DateComponents(year: 2026, month: 10, day: day, hour: hour, minute: minute))!
+    }
+
+    func tick(_ breaks: inout BreakScheduler, _ now: Date) {
+        _ = breaks.tick(now: now, input: BreakInput(secondsSinceInput: 0, secondsSinceTyping: 1_000))
+    }
+
+    @Test func progressSavedJustBeforeMidnightIsRestoredJustAfter() {
+        let utc = calendar("UTC")
+        var old = BreakScheduler(now: at(utc, 30, 23, 40), calendar: utc)
+        old.setFocus(900, breakNumber: 3)
+        let progress = old.progress(now: at(utc, 30, 23, 58))
+        var fresh = BreakScheduler(now: at(utc, 31, 0, 1), calendar: utc)
+        fresh.restore(progress: progress, now: at(utc, 31, 0, 1))
+        #expect(fresh.focusSeconds == 900)
+        #expect(fresh.breakNumber == 3)
+    }
+
+    @Test func progressFromLongBeforeMidnightIsNot() {
+        let utc = calendar("UTC")
+        var old = BreakScheduler(now: at(utc, 30, 23, 0), calendar: utc)
+        old.setFocus(900, breakNumber: 3)
+        let progress = old.progress(now: at(utc, 30, 23, 50))
+        var fresh = BreakScheduler(now: at(utc, 31, 0, 10), calendar: utc)
+        fresh.restore(progress: progress, now: at(utc, 31, 0, 10))
+        #expect(fresh.breakNumber == 1)
+    }
+
+    @Test func flyingWestDoesNotStartANewDay() {
+        var breaks = BreakScheduler(now: at(calendar("America/Chicago"), 30, 10), calendar: calendar("America/Chicago"))
+        breaks.restore(day: breaks.day, snoozes: 2, skipped: 1, pausedUntil: nil, now: at(calendar("America/Chicago"), 30, 10))
+        // Landed in Los Angeles: 8:00 on the same date. The day's counts stay.
+        breaks.calendar = calendar("America/Los_Angeles")
+        tick(&breaks, at(calendar("America/Chicago"), 30, 10, 1))
+        #expect(breaks.snoozesToday == 2)
+        #expect(breaks.skippedToday == 1)
+        // Local midnight in Los Angeles starts the new day.
+        tick(&breaks, at(calendar("America/Los_Angeles"), 31, 0, 1))
+        #expect(breaks.snoozesToday == 0)
+        #expect(breaks.skippedToday == 0)
+    }
+
+    @Test func todaysCountsSurviveARelaunchInAnotherTimeZone() {
+        // Saved in Chicago on 30 October; relaunched in Honolulu at 18:00 on 30 October, its local date.
+        let old = BreakScheduler(now: at(calendar("America/Chicago"), 30, 10), calendar: calendar("America/Chicago"))
+        let honolulu = calendar("Pacific/Honolulu")
+        var fresh = BreakScheduler(now: at(honolulu, 30, 18), calendar: honolulu)
+        fresh.restore(day: old.day, snoozes: 2, skipped: 1, pausedUntil: nil, now: at(honolulu, 30, 18))
+        #expect(fresh.snoozesToday == 2)
+        #expect(fresh.skippedToday == 1)
+    }
+}
+
 /// The apps a call can ring in, and the names the island gives them.
 @Suite struct CallAppsTests {
     @Test func knownCallAppsAndTheirHelpersAreNamed() {

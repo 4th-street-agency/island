@@ -226,8 +226,11 @@ public struct BreakScheduler: Equatable, Sendable {
         var postponedDue: TimeInterval?
         var overtimeFired: Bool
     }
+    /// Today, as its local noon: a time zone change (a flight, a few hours either way) leaves that on the same date,
+    /// where midnight would move to the day before or after (stress test 2026-10-30).
     public private(set) var day: Date
-    private let calendar: Calendar
+    /// Internal so tests can move it to another time zone, as `.autoupdatingCurrent` does when the Mac travels.
+    var calendar: Calendar
 
     public init(settings: BreakSettings = BreakSettings(), now: Date, calendar: Calendar = .autoupdatingCurrent) {
         self.settings = settings
@@ -236,7 +239,7 @@ public struct BreakScheduler: Equatable, Sendable {
         focusResetAt = now
         smartPausedAt = now
         lastTickAt = now
-        day = calendar.startOfDay(for: now)
+        day = Self.noon(of: now, calendar: calendar)
     }
 
     public var upcomingKind: BreakKind { settings.kind(ofBreak: breakNumber) }
@@ -508,10 +511,12 @@ public struct BreakScheduler: Equatable, Sendable {
                       consecutiveMisses: consecutiveMisses, savedAt: now)
     }
 
-    /// After a relaunch: the saved progress when it is from today, with the time since it was saved applied as time
-    /// away through the usual rule (a gap of `awayLength` or more resets focus or counts as a taken break).
+    /// After a relaunch: the saved progress when it is from today, or from less than `awayLength` ago across midnight
+    /// (stress test 2026-10-30), with the time since it was saved applied as time away through the usual rule (a gap
+    /// of `awayLength` or more resets focus or counts as a taken break).
     public mutating func restore(progress: BreakProgress, now: Date) {
-        guard !isOnBreak, calendar.isDate(progress.savedAt, inSameDayAs: now) else { return }
+        guard !isOnBreak, calendar.isDate(progress.savedAt, inSameDayAs: now)
+            || (0..<awayLength).contains(now.timeIntervalSince(progress.savedAt)) else { return }
         let savedAt = min(progress.savedAt, now)
         focusSeconds = min(Self.maxRestoredFocus, max(0, progress.focusSeconds))
         breakNumber = min(Self.maxRestoredCount, max(1, progress.breakNumber))
@@ -665,10 +670,14 @@ public struct BreakScheduler: Equatable, Sendable {
         return [.overtime(minutes: minutes)]
     }
 
+    private static func noon(of date: Date, calendar: Calendar) -> Date {
+        calendar.date(bySettingHour: 12, minute: 0, second: 0, of: date) ?? calendar.startOfDay(for: date) + 12 * 3600
+    }
+
     private mutating func rollDay(_ now: Date) {
-        let today = calendar.startOfDay(for: now)
-        guard today != day else { return }
-        day = today
+        // A new local date, not a new time zone, starts a new day.
+        guard !calendar.isDate(day, inSameDayAs: now) else { return }
+        day = Self.noon(of: now, calendar: calendar)
         skippedToday = 0
         snoozesToday = 0
     }
