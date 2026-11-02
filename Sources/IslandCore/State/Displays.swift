@@ -42,6 +42,9 @@ public enum DisplayChoice {
 /// The display whose island follows the pointer: its hover, its press and the open panel.
 public struct ActiveDisplay: Equatable, Sendable {
     public private(set) var id: UInt32?
+    /// How many islands there were at the last change, so a lone island moving is told apart from the active one of
+    /// several going away and leaving one.
+    private var islandCount = 0
 
     public init(id: UInt32? = nil) {
         self.id = id
@@ -65,12 +68,15 @@ public struct ActiveDisplay: Equatable, Sendable {
 
     /// The islands changed: a display connected or went away, or the choice changed. An active display that keeps
     /// its island stays; otherwise the one under the pointer becomes active, else the first island. True when an
-    /// active display went away, so the open panel closes. A single island is always the active one and moving it
-    /// closes nothing (the island follows its display as it always has).
+    /// active display went away, so the open panel closes. A lone island that moves (one island before and one
+    /// after) closes nothing (the island follows its display as it always has); one of several leaving a single
+    /// island elsewhere does close it, so the panel never jumps.
     @discardableResult
     public mutating func islandsChanged(_ islands: [UInt32], underPointer: UInt32?) -> Bool {
+        let wasLone = islandCount == 1
+        islandCount = islands.count
         if let id, islands.contains(id) { return false }
-        let lost = id != nil && islands.count != 1
+        let lost = id != nil && !(wasLone && islands.count == 1)
         id = underPointer.flatMap { islands.contains($0) ? $0 : nil } ?? islands.first
         return lost
     }

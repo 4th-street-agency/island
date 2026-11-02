@@ -118,6 +118,49 @@ import Testing
         #expect(active.id == 1)
     }
 
+    /// All displays, the panel open on the Studio Display, the Studio Display unplugged: the one island left is a
+    /// different display, so the panel closes rather than jumping to it.
+    @Test func losingTheActiveDisplayDownToOneIslandClosesThePanel() {
+        var active = ActiveDisplay()
+        var changed = false
+        active.islandsChanged([2, 1], underPointer: 2)
+        changed = active.islandsChanged([1], underPointer: 1)
+        #expect(changed)
+        #expect(active.id == 1)
+    }
+
+    /// All displays, then one display chosen while the panel is open on the other: the panel closes.
+    @Test func choosingOneDisplayOverAllClosesAPanelOpenOnTheOther() {
+        var active = ActiveDisplay()
+        var changed = false
+        active.islandsChanged(DisplayChoice.islands(for: DisplayChoice.all, screens: Self.screens), underPointer: 1)
+        #expect(active.id == 1)
+        changed = active.islandsChanged(DisplayChoice.islands(for: "2", screens: Self.screens), underPointer: 1)
+        #expect(changed)
+        #expect(active.id == 2)
+        // Choosing the display the panel is on keeps it.
+        var other = ActiveDisplay()
+        other.islandsChanged(DisplayChoice.islands(for: DisplayChoice.all, screens: Self.screens), underPointer: 2)
+        changed = other.islandsChanged(DisplayChoice.islands(for: "2", screens: Self.screens), underPointer: 1)
+        #expect(!changed)
+        #expect(other.id == 2)
+    }
+
+    /// One island that moves (a second display arriving or the choice changing) keeps the panel, even after the
+    /// active display kept its island through a change.
+    @Test func aLoneIslandMovingKeepsThePanelAfterAnyChange() {
+        var active = ActiveDisplay()
+        var changed = false
+        active.islandsChanged([1], underPointer: nil)
+        active.islandsChanged([1], underPointer: 2)
+        changed = active.islandsChanged([2], underPointer: 2)
+        #expect(!changed)
+        #expect(active.id == 2)
+    }
+
+    private static let screens = [DisplayInfo(id: 2, name: "Studio Display", isBuiltIn: false),
+                                  DisplayInfo(id: 1, name: "Built-in Retina Display", isBuiltIn: true)]
+
     @Test func noIslandsLeavesNoActiveDisplay() {
         var active = ActiveDisplay()
         var changed = false
