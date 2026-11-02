@@ -14,6 +14,7 @@ final class ClipboardFeature: ObservableObject, IslandFeature {
     private var ownWriteCount: Int?
     private var images: [UUID: NSImage] = [:]
     private var icons: [String: NSImage] = [:]
+    private var names: [String: String] = [:]
     private var lastPrune = Date()
     private var retentionDays: Int?
 
@@ -180,6 +181,15 @@ final class ClipboardFeature: ObservableObject, IslandFeature {
         let icon = NSWorkspace.shared.icon(forFile: url.path)
         icons[bundleID] = icon
         return icon
+    }
+
+    /// The source app's name for search ("Notes" for com.apple.Notes), cached with its icon's lookup.
+    func appName(for bundleID: String) -> String? {
+        if let cached = names[bundleID] { return cached }
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return nil }
+        let name = FileManager.default.displayName(atPath: url.path)
+        names[bundleID] = name
+        return name
     }
 
     func dragProvider(for entry: ClipEntry) -> NSItemProvider {
