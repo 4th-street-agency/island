@@ -195,8 +195,10 @@ struct ClipRow: View {
                     .contentTransition(.symbolEffect(.replace))
             }
             .buttonStyle(PressScaleStyle())
-            .help("Copy")
+            .help(clipboard.isGone(entry) ? "The file is gone" : "Copy")
         }
+        // Its files were moved or deleted: still listed (pin, delete), but greyed out.
+        .opacity(clipboard.isGone(entry) ? 0.45 : 1)
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
         .background(RoundedRectangle(cornerRadius: 9, style: .continuous)
@@ -215,7 +217,7 @@ struct ClipRow: View {
 
     /// Puts the entry back on the pasteboard and shows a checkmark on the row's copy button for a moment.
     private func copy() {
-        clipboard.copyBack(entry)
+        guard clipboard.copyBack(entry) else { return }
         withAnimation(IslandMotion.hoverIn.animation) { copied = true }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
             withAnimation(IslandMotion.hoverOut.animation) { copied = false }

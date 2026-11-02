@@ -47,6 +47,16 @@ public struct ClipEntry: Codable, Equatable, Identifiable, Sendable {
         }
     }
 
+    /// A files entry none of whose files are still there (the row greys out; copying it back writes nothing).
+    public func filesAreGone(exists: (String) -> Bool) -> Bool {
+        kind == .files && !(files ?? []).contains(where: exists)
+    }
+
+    /// The entry's files that are still there.
+    public func existingFiles(exists: (String) -> Bool) -> [String] {
+        (files ?? []).filter(exists)
+    }
+
     /// Images are never treated as duplicates; comparing them is not worth the cost.
     public func isSameContent(as other: ClipEntry) -> Bool {
         kind != .image && kind == other.kind && text == other.text && files == other.files
@@ -152,6 +162,26 @@ public final class ClipboardStore {
         try delete(Set(entries.filter { !$0.pinned && $0.copiedAt < cutoff }.map(\.id)))
         // Also brings a store that grew past its cap before there was one under it, at open and hourly.
         if trimToSize() { try save() }
+    }
+
+    /// After the tray deleted its copies in `folders`: drops unpinned files rows whose every file was inside the tray
+    /// (`trayRoot`) and is now gone, whether in one of `folders` or deleted earlier. Rows with a file outside the
+    /// tray, or one still there, stay. Returns whether anything was dropped.
+    @discardableResult
+    public func dropEntries(pointingInto folders: [URL], trayRoot: URL, exists: (String) -> Bool) throws -> Bool {
+        let root = trayRoot.standardizedFileURL.path + "/"
+        let deleted = folders.map { $0.standardizedFileURL.path + "/" }
+        let dead = entries.filter { entry in
+            guard entry.kind == .files, !entry.pinned, let files = entry.files, !files.isEmpty else { return false }
+            return files.allSatisfy { file in
+                let path = URL(fileURLWithPath: file).standardizedFileURL.path
+                guard path.hasPrefix(root) else { return false }
+                return deleted.contains(where: path.hasPrefix) || !exists(file)
+            }
+        }
+        guard !dead.isEmpty else { return false }
+        try delete(Set(dead.map(\.id)))
+        return true
     }
 
     /// Bytes on disk: the history file and every entry's image.

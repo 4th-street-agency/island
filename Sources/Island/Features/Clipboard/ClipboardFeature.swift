@@ -32,6 +32,28 @@ final class ClipboardFeature: ObservableObject, IslandFeature {
             let days = Prefs.int(.clipboardRetentionDays)
             self.perform { try $0.prune(retentionDays: days, now: now) }
         }
+        // Copying a tray file records a row pointing inside the tray folder; once the tray deletes that copy for
+        // good, the row would only ever paste a dead file.
+        trayObserver = NotificationCenter.default.addObserver(forName: TrayFeature.copiesDeleted, object: nil,
+                                                              queue: .main) { [weak self] note in
+            let folders = note.userInfo?[TrayFeature.foldersKey] as? [URL] ?? []
+            MainActor.assumeIsolated { self?.dropRows(pointingInto: folders) }
+        }
+    }
+
+    private var trayObserver: NSObjectProtocol?
+
+    private func dropRows(pointingInto folders: [URL]) {
+        guard !folders.isEmpty else { return }
+        let trayRoot = IslandPaths.tray()
+        perform { store in
+            try store.dropEntries(pointingInto: folders, trayRoot: trayRoot) { FileManager.default.fileExists(atPath: $0) }
+        }
+    }
+
+    /// A files row none of whose files are still there (drawn greyed out).
+    func isGone(_ entry: ClipEntry) -> Bool {
+        entry.filesAreGone { FileManager.default.fileExists(atPath: $0) }
     }
 
     func syncWithPrefs() {
@@ -118,7 +140,10 @@ final class ClipboardFeature: ObservableObject, IslandFeature {
         }
     }
 
-    func copyBack(_ entry: ClipEntry) {
+    /// Puts the entry back on the pasteboard. Returns false, having said why, when there was nothing to write
+    /// (the files are gone, the image could not be read).
+    @discardableResult
+    func copyBack(_ entry: ClipEntry) -> Bool {
         let pasteboard = NSPasteboard.general
         // Nothing is cleared until there is something to write.
         switch entry.kind {
@@ -126,19 +151,33 @@ final class ClipboardFeature: ObservableObject, IslandFeature {
             pasteboard.clearContents()
             pasteboard.setString(entry.text ?? "", forType: .string)
         case .image:
-            guard let data = worker?.imageData(for: entry) else { return }
+            guard let data = worker?.imageData(for: entry) else {
+                notice(title: "Couldn't copy that", subtitle: "The image could not be read", symbol: "exclamationmark.triangle.fill")
+                return false
+            }
             pasteboard.clearContents()
             pasteboard.setData(data, forType: .png)
         case .files:
+            // Files that are gone are skipped; with none left, nothing is written.
+            let files = entry.existingFiles { FileManager.default.fileExists(atPath: $0) }
+            guard !files.isEmpty else {
+                notice(title: "File is gone", subtitle: String(entry.preview.prefix(40)), symbol: "exclamationmark.triangle.fill")
+                return false
+            }
             pasteboard.clearContents()
-            pasteboard.writeObjects((entry.files ?? []).map { URL(fileURLWithPath: $0) as NSURL })
+            pasteboard.writeObjects(files.map { URL(fileURLWithPath: $0) as NSURL })
         }
         ownWriteCount = pasteboard.changeCount
+        notice(title: "Copied", subtitle: String(entry.preview.prefix(40)), symbol: "doc.on.doc.fill")
+        return true
+    }
+
+    private func notice(title: String, subtitle: String, symbol: String) {
         let now = Date()
+        let failed = title != "Copied"
         hub.send(.upsert(LiveActivity(id: "clipboard.copied", kind: .notice, presentation: .peek, startedAt: now,
-                                      expiresAt: now.addingTimeInterval(1.8), title: "Copied",
-                                      subtitle: String(entry.preview.prefix(40)), symbol: "doc.on.doc.fill",
-                                      tintHex: "#FFFFFF")))
+                                      expiresAt: now.addingTimeInterval(failed ? 2.5 : 1.8), title: title,
+                                      subtitle: subtitle, symbol: symbol, tintHex: failed ? "#FF9F0A" : "#FFFFFF")))
     }
 
     func togglePin(_ entry: ClipEntry) {
