@@ -100,6 +100,18 @@ enum DisplayBrightness {
         return canChangeBrightness(display)
     }
 
+    /// The level of every active display whose brightness can be changed.
+    static func adjustableLevels() -> [CGDirectDisplayID: Float] {
+        var ids = [CGDirectDisplayID](repeating: 0, count: 16)
+        var count = UInt32(0)
+        guard CGGetActiveDisplayList(UInt32(ids.count), &ids, &count) == .success else { return [:] }
+        var levels: [CGDirectDisplayID: Float] = [:]
+        for id in ids.prefix(Int(count)) where canChange(id) {
+            if let value = level(of: id) { levels[id] = value }
+        }
+        return levels
+    }
+
     static func set(_ level: Float, on display: CGDirectDisplayID) -> Bool {
         guard let setBrightness else { return false }
         return setBrightness(display, min(1, max(0, level))) == 0
@@ -113,7 +125,7 @@ final class HUDFeature: IslandFeature {
     private var device: AudioObjectID?
     private var lastVolume: Float?
     private var lastMuted: Bool?
-    private var lastBrightness: Float?
+    private var lastBrightness: [CGDirectDisplayID: Float] = [:]
     private var brightnessTimer: Timer?
     private var volumeListener: AudioObjectPropertyListenerBlock?
     private var muteListener: AudioObjectPropertyListenerBlock?
@@ -226,7 +238,7 @@ final class HUDFeature: IslandFeature {
             lastMuted = muted
             show(title: "Volume", level: Double(level), symbol: HUDSymbols.volume(level: Double(level), muted: muted), muted: muted)
         case let .brightness(level, display):
-            if display == CGMainDisplayID() { lastBrightness = level }
+            lastBrightness[display] = level
             show(title: "Brightness", level: Double(level), symbol: HUDSymbols.brightness(level: Double(level)), muted: false)
         }
     }
@@ -240,7 +252,7 @@ final class HUDFeature: IslandFeature {
         }
         deviceListener = listener
         AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, .main, listener)
-        lastBrightness = DisplayBrightness.level()
+        lastBrightness = DisplayBrightness.adjustableLevels()
         brightnessTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.checkBrightness() }
         }
@@ -295,13 +307,19 @@ final class HUDFeature: IslandFeature {
         show(title: "Volume", level: Double(volume), symbol: HUDSymbols.volume(level: Double(volume), muted: muted), muted: muted)
     }
 
+    /// Polls every display with adjustable brightness and shows the one that changed, if the change is worth showing.
     private func checkBrightness() {
-        guard let level = DisplayBrightness.level() else { return }
-        defer { lastBrightness = level }
-        guard let last = lastBrightness, abs(level - last) > 0.004 else { return }
-        if case let .brightness(set, display)? = keyTap?.recentChange(within: Self.echoWindow),
-           display == CGMainDisplayID(), abs(set - level) < 0.004 { return }
-        show(title: "Brightness", level: Double(level), symbol: HUDSymbols.brightness(level: Double(level)), muted: false)
+        let levels = DisplayBrightness.adjustableLevels()
+        defer { lastBrightness = levels }
+        let sinceKey = keyTap?.secondsSinceBrightnessKey()
+        for (display, level) in levels {
+            guard let last = lastBrightness[display],
+                  BrightnessPoll.shouldShow(from: last, to: level, secondsSinceKeyPress: sinceKey) else { continue }
+            if case let .brightness(set, keyDisplay)? = keyTap?.recentChange(within: Self.echoWindow),
+               keyDisplay == display, abs(set - level) < 0.004 { continue }
+            show(title: "Brightness", level: Double(level), symbol: HUDSymbols.brightness(level: Double(level)), muted: false)
+            return
+        }
     }
 
     private func show(title: String, level: Double, symbol: String, muted: Bool) {

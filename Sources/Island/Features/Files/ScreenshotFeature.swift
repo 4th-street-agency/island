@@ -65,8 +65,10 @@ final class ScreenshotFeature: IslandFeature {
             guard ScreenshotFiles.isScreenshot(filename: name) else { continue }
             tray.addReference(directory.appendingPathComponent(name))
             let now = Date()
+            let recording = ScreenshotFiles.kind(of: name) == .file
             hub.send(.upsert(LiveActivity(id: "screenshot", kind: .screenshot, presentation: .peek, startedAt: now,
-                                          expiresAt: now.addingTimeInterval(3), title: "Screenshot saved",
+                                          expiresAt: now.addingTimeInterval(3),
+                                          title: recording ? "Recording saved" : "Screenshot saved",
                                           subtitle: "In the tray, ready to drag", symbol: "camera.viewfinder",
                                           tintHex: "#64D2FF")))
         }

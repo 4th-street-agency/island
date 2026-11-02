@@ -61,10 +61,17 @@ public struct CalendarItem: Identifiable, Equatable, Sendable {
     public var location: String?
     /// The user declined it: never a call for the break pause.
     public var declined: Bool
+    /// Someone besides the user is invited: a meeting, not a block of the user's own time.
+    public var hasOtherAttendees: Bool
+    /// The user accepted it, or organized it.
+    public var accepted: Bool
 
     public init(id: String, title: String, start: Date, end: Date, isAllDay: Bool,
-                colorHex: String?, meetingLink: MeetingLink?, location: String?, declined: Bool = false) {
+                colorHex: String?, meetingLink: MeetingLink?, location: String?, declined: Bool = false,
+                hasOtherAttendees: Bool = false, accepted: Bool = false) {
         self.declined = declined
+        self.hasOtherAttendees = hasOtherAttendees
+        self.accepted = accepted
         self.id = id
         self.title = title
         self.start = start
@@ -102,10 +109,17 @@ public enum EventPicker {
         return Array((joinable + other + rows.filter { $0.start > now }).prefix(limit))
     }
 
-    /// A meeting with a join link in progress, not all day and not declined: a call, for the break pause (Isaac
-    /// 2026-10-02: a muted call in a browser never touches the microphone).
+    /// A meeting longer than this is not a call for the break pause (a day blocked with a link in it).
+    public static let longestCall: TimeInterval = 4 * 3600
+
+    /// A meeting with a join link in progress, not all day: a call, for the break pause (Isaac 2026-10-02: a muted
+    /// call in a browser never touches the microphone). Only one with someone else in it that the user accepted or
+    /// organized, and at most 4 hours long (stress test 2026-10-30: a focus block with a link held breaks off).
     public static func callInProgress(_ items: [CalendarItem], now: Date) -> CalendarItem? {
-        items.first { $0.meetingLink != nil && !$0.isAllDay && !$0.declined && $0.start <= now && now < $0.end }
+        items.first {
+            $0.meetingLink != nil && !$0.isAllDay && !$0.declined && $0.hasOtherAttendees && $0.accepted
+                && $0.end.timeIntervalSince($0.start) <= longestCall && $0.start <= now && now < $0.end
+        }
     }
 
     /// How much of a meeting in progress has passed, 0 to 1; nil before it starts or once it has ended.
@@ -115,11 +129,13 @@ public enum EventPicker {
         return now.timeIntervalSince(item.start) / length
     }
 
-    /// The event to count down to: starts within `lead`, and stays until five minutes after it began.
+    /// The event to count down to: starts within `lead`, and stays until five minutes after it began. One that has
+    /// not started yet goes ahead of one already under way (stress test 2026-10-30).
     public static func countdownTarget(_ items: [CalendarItem], now: Date, lead: TimeInterval) -> CalendarItem? {
-        upcoming(items, now: now).first { item in
+        let targets = upcoming(items, now: now).filter { item in
             item.start.timeIntervalSince(now) <= lead && now.timeIntervalSince(item.start) < 5 * 60
         }
+        return targets.first { $0.start > now } ?? targets.first
     }
 }
 

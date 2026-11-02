@@ -57,13 +57,14 @@ import Testing
             .island: [.expandOnHover, .hoverDelay, .contrastOutline, .glassPanel, .longTitles],
             .nowPlaying: [.mediaEnabled, .mediaPeekOnChange],
             .calendar: [.calendarEnabled, .calendarLeadMinutes, .calendarHidden],
-            .agents: [.claudeEnabled, .codexEnabled, .cursorEnabled],
+            .agents: [.claudeEnabled, .codexEnabled, .cursorEnabled, .agentsDoneNotice],
             .breaks: [.breaksEnabled, .breaksInterval, .breaksShortDuration, .breaksLongEnabled, .breaksLongEvery,
                       .breaksLongDuration, .breaksEnforcement, .breaksSnoozesPerDay, .breaksDoubleEscapeSkips,
                       .breaksWaitForTyping, .breaksSmartPauseMeetings, .breaksSmartPauseFullScreen,
                       .breaksAwayMinutes, .breaksIdlePauseMinutes, .breaksSmartPauseCalendar,
                       .breaksMusic, .breaksLiveActivity, .breaksCountdownLead, .breaksOvertimeNudge,
-                      .breaksSoundStart, .breaksSoundEnd, .breaksMessage, .breaksBackground, .breaksArtZoom],
+                      .breaksSoundStart, .breaksSoundEnd, .breaksMessage, .breaksBackground, .breaksArtZoom,
+                      .breaksPointerCountdown],
             .timer: [.timerDefaultMinutes],
             .tray: [.screenshotsToTray, .downloadsEnabled, .dropWhileDragging, .clipboardEnabled,
                     .clipboardRetentionDays, .clipboardIgnoredApps],
@@ -88,8 +89,10 @@ import Testing
             .breaksStateDay, .breaksStateSnoozes, .breaksStateSkipped, .breaksStatePausedUntil, .breaksStateFocus,
             .breaksStateNumber, .breaksStateLastTaken, .breaksStateMisses, .breaksStateSavedAt,
             .onboardingCompleted, .heldPermissions, .captureLastArea, .annotateLastTool, .annotateStyles, .breaksArtQueue, .breaksMufflePermission, .breaksPauseMedia, .captureBubbleOrigin,
+            .displayName,
         ])
         #expect(SettingsPage.placement(of: .breaksStateFocus) == .stored(.breaks))
         #expect(SettingsPage.placement(of: .onboardingCompleted) == .stored(.general))
+        #expect(SettingsPage.placement(of: .displayName) == .stored(.general))
     }
 }

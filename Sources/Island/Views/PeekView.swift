@@ -8,6 +8,7 @@ struct PeekView: View {
     let activity: LiveActivity
     @ObservedObject var model: AppModel
     @Environment(\.islandNotch) private var notch
+    @Environment(\.islandMetrics) private var islandMetrics
 
     var body: some View {
         Group {
@@ -42,7 +43,9 @@ struct PeekView: View {
         .frame(maxHeight: .infinity)
     }
 
-    private var height: CGFloat { model.metrics.capsuleHeight }
+    /// The island window's own screen; the model's in the Settings previews.
+    private var metrics: IslandMetrics { islandMetrics ?? model.metrics }
+    private var height: CGFloat { metrics.capsuleHeight }
 
     /// The floating layout's natural width for `activity`: leading inset, symbol or artwork, title, subtitle and the
     /// trailing padding, as `body` lays them out (the pill fits it, `IslandMetrics.floatingPeekWidth`).
@@ -60,7 +63,7 @@ struct PeekView: View {
         return leading + parts.reduce(0) { $0 + 6 + $1 } + 10 + 2
     }
     /// The artwork's concentric inset when the leading visual is artwork, else the symbols' usual 3.5.
-    private var leadingInset: CGFloat { activity.kind == .nowPlaying ? model.metrics.capsuleArtwork.leading : 3.5 }
+    private var leadingInset: CGFloat { activity.kind == .nowPlaying ? metrics.capsuleArtwork.leading : 3.5 }
 
     @ViewBuilder
     private var title: some View {
@@ -79,7 +82,7 @@ struct PeekView: View {
     @ViewBuilder
     private var leading: some View {
         if activity.kind == .nowPlaying {
-            CapsuleArtwork(image: model.media.artwork, tile: model.metrics.capsuleArtwork, height: height)
+            CapsuleArtwork(image: model.media.artwork, tile: metrics.capsuleArtwork, height: height)
         } else {
             Image(systemName: activity.symbol ?? "sparkle")
                 .font(.system(size: height * 0.5, weight: .semibold))

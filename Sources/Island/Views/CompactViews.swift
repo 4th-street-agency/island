@@ -5,12 +5,14 @@ import IslandCore
 struct CompactActivityView: View {
     let activity: LiveActivity
     @ObservedObject var model: AppModel
+    @Environment(\.islandMetrics) private var islandMetrics
 
     var body: some View {
-        let height = model.metrics.capsuleHeight
+        let metrics = islandMetrics ?? model.metrics
+        let height = metrics.capsuleHeight
         switch activity.kind {
         case .nowPlaying:
-            MediaCompactView(media: model.media, height: height, tile: model.metrics.capsuleArtwork)
+            MediaCompactView(media: model.media, height: height, tile: metrics.capsuleArtwork)
         case .hud:
             HUDCompactView(activity: activity, height: height)
         case .accessory where activity.presentation == .compact:
@@ -38,7 +40,8 @@ struct GenericCompactView: View {
                         .frame(width: height - 7, height: height - 7)
                 }
                 if activity.presentation == .compactWide, let title = activity.title {
-                    TickerText(text: title, canHide: activity.symbol != nil)
+                    // Two cycles, then it rests: a meeting title shows for minutes (stress test 2026-10-30).
+                    TickerText(text: title, canHide: activity.symbol != nil, cycles: 2)
                 }
             }
         } right: {

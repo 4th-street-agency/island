@@ -4,31 +4,34 @@ import IslandCore
 /// Owns the island's state: which activity wins, which shape to draw, and how to animate between them.
 @MainActor
 final class AppModel: ObservableObject {
+    /// The active display's metrics (each island window draws with its own, `IslandScene`); the Settings previews
+    /// follow these.
     @Published private(set) var metrics = IslandMetrics(menuBarHeight: 30)
-    @Published private(set) var shapeKind: IslandShapeKind = .idle
-    @Published private(set) var primary: LiveActivity?
-    /// The child circle beside the island (spec 4.4): the next ongoing activity, nil while expanded or dragging.
-    @Published private(set) var child: LiveActivity?
-    /// The child circle's own hover and press scale, about its center.
-    @Published private(set) var childScale: CGFloat = 1
-    /// The circles on screen: the current child, plus any that are still merging back into the island.
-    @Published private(set) var childSlots: [ChildSlot] = []
     @Published private(set) var machine = IslandStateMachine()
-    @Published private(set) var interactionScale: CGFloat = 1
-    @Published private(set) var contentKey = "idle"
+    /// One per island window, in island order (all displays, 2026-11-02). Set by `IslandWindowManager`.
+    private(set) var scenes: [IslandScene] = []
+    /// The display whose island follows the pointer: its hover, its press and the open panel (`ActiveDisplay`).
+    @Published private(set) var activeDisplayID: CGDirectDisplayID?
+    private var active = ActiveDisplay()
     @Published var agentsWorking = false
     @Published var isUserHidden = false {
         didSet { if isUserHidden != oldValue { hiddenChanged() } }
     }
     /// Whether the frontmost app fills any screen, kept by `FullScreenWatcher`. Screen breaks pause for it.
     var frontmostIsFullScreen = false
-    @Published var isHiddenForFullScreen = false {
-        didSet { if isHiddenForFullScreen != oldValue { hiddenChanged() } }
+    /// The displays whose island is faded out because the frontmost app is full screen there (`FullScreenWatcher`).
+    @Published var hiddenForFullScreen: Set<CGDirectDisplayID> = [] {
+        didSet { if hiddenForFullScreen != oldValue { hiddenChanged() } }
     }
-    /// True while the island is faded out; it then takes no hover or clicks, so nothing invisible eats them.
-    var isHidden: Bool { isUserHidden || isHiddenForFullScreen }
+    /// True while the active island is faded out; it then takes no hover or clicks, so nothing invisible eats them.
+    var isHidden: Bool { activeDisplayID.map(isHidden(on:)) ?? isUserHidden }
+    /// True while the island on `display` is faded out.
+    func isHidden(on display: CGDirectDisplayID) -> Bool { isUserHidden || hiddenForFullScreen.contains(display) }
     /// Set by the window controller so the hit area updates the moment the island hides or shows.
     var onHiddenChange: (() -> Void)?
+    /// Set by the window controller so the hit area follows the shape (and the child circle) under a pointer that
+    /// has not moved: a peek growing under it, a panel shrinking away from it.
+    var onShapeChange: (() -> Void)?
     /// Debug-only, in-memory simulation of a physical notch (`island://debug?forceNotch=on|off`), so
     /// notch style can be checked on a Mac with no notch. Never persisted; the window controller mixes
     /// this into whatever `ScreenLocator` reports for the real screen.
@@ -61,10 +64,9 @@ final class AppModel: ObservableObject {
     private var exitWork: DispatchWorkItem?
     private var isPressed = false
     private var childHovering = false
+    /// The pointer is over the island right now, with no hover delay: it drives the hover scale.
+    private var pointerOver = false
     private var childPressed = false
-    /// The collapsed shape the child last sat beside, so one merging back as the panel opens keeps its place.
-    private var childBesideKind: IslandShapeKind = .compact
-    private var childToken = 0
     private var defaultsObserver: NSObjectProtocol?
 
     init() {
@@ -130,10 +132,66 @@ final class AppModel: ObservableObject {
         }
     }
 
-    var usesGlass: Bool { shapeKind == .expanded && Prefs.bool(.glassPanel) }
+    /// Settings > Island > Glass panel.
+    var glassPanel: Bool { Prefs.bool(.glassPanel) }
+    /// The glass shows while the panel is open; the root view fades it in and out on this, not on the shape.
+    var showsGlass: Bool { machine.isExpanded && glassPanel }
     var showsOutline: Bool { Prefs.bool(.contrastOutline) }
-    /// Pink glow while an agent is waiting on the user.
-    var glowHex: String? { primary?.kind == .agentWaiting && shapeKind != .expanded ? "#FF5FA2" : nil }
+
+    // MARK: Displays (all displays, 2026-11-02)
+
+    /// The active display's island, which follows the state machine.
+    var activeScene: IslandScene? { scenes.first { $0.displayID == activeDisplayID } }
+    /// What the active island shows.
+    var primary: LiveActivity? { activeScene?.primary }
+    var shapeKind: IslandShapeKind { activeScene?.shapeKind ?? .idle }
+    var child: LiveActivity? { activeScene?.child }
+
+    /// The window manager's islands changed. An active display that went away closes the panel (`ActiveDisplay`).
+    func setScenes(_ newScenes: [IslandScene], underPointer: CGDirectDisplayID?) {
+        scenes = newScenes
+        let lost = active.islandsChanged(newScenes.map(\.displayID), underPointer: underPointer)
+        activeChanged(closingPanel: lost)
+    }
+
+    /// The pointer entered, clicked or dragged onto the island on `display`. The panel never moves between displays:
+    /// one open elsewhere closes first.
+    func pointerReached(_ display: CGDirectDisplayID) {
+        guard active.pointerReached(display, islands: scenes.map(\.displayID)) else { return }
+        activeChanged(closingPanel: true)
+    }
+
+    /// A shortcut that drops something from the island (the capture menu) uses the display under the pointer, as
+    /// opening does. A panel open on another display closes first.
+    func activateDisplayUnderPointer() {
+        guard active.opening(underPointer: ScreenLocator.displayUnderPointer(), islands: scenes.map(\.displayID)) else {
+            return
+        }
+        activeChanged(closingPanel: true)
+    }
+
+    /// A scene's screen metrics changed: the Settings previews follow the active one, and a change of style changes
+    /// what may hold the pill.
+    func sceneMetricsChanged(styleChanged: Bool) {
+        syncActiveMetrics()
+        if styleChanged { refresh() }
+    }
+
+    private func activeChanged(closingPanel: Bool) {
+        if activeDisplayID != active.id { activeDisplayID = active.id }
+        for scene in scenes { scene.setActive(scene.displayID == active.id) }
+        syncActiveMetrics()
+        if closingPanel, machine.isExpanded { send(.escape) } else { refresh() }
+    }
+
+    /// The offscreen Settings render (`--render-settings`) has no island windows: it sets the previews' metrics itself.
+    func updateMetrics(_ newMetrics: IslandMetrics) {
+        if newMetrics != metrics { metrics = newMetrics }
+    }
+
+    private func syncActiveMetrics() {
+        if let next = activeScene?.metrics, next != metrics { metrics = next }
+    }
 
     /// Hiding closes an open panel and resets hover, so nothing is left open under an invisible island.
     private func hiddenChanged() {
@@ -151,11 +209,7 @@ final class AppModel: ObservableObject {
         defaultsObserver = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                self.reloadPrefs()
-                for feature in self.features { feature.syncWithPrefs() }
-            }
+            MainActor.assumeIsolated { self?.prefsChanged() }
         }
         ticker = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -166,6 +220,26 @@ final class AppModel: ObservableObject {
             }
         }
     }
+
+    /// UserDefaults posts its change notification on the writing thread, at once, and AppKit writes defaults during
+    /// SwiftUI layout (the Settings window's split view and frame autosave). Reloading right there published the state
+    /// machine, `objectWillChange` and every feature's state from inside a view update: the bursts of 16 to 20
+    /// "Publishing changes from within view updates" warnings (2026-10-27, 10-29 and 10-30, one instant each). The
+    /// reload now runs on the next turn of the main run loop, once for any number of changes.
+    private func prefsChanged() {
+        guard !prefsReloadPending else { return }
+        prefsReloadPending = true
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.prefsReloadPending = false
+                self.reloadPrefs()
+                for feature in self.features { feature.syncWithPrefs() }
+            }
+        }
+    }
+
+    private var prefsReloadPending = false
 
     func reloadPrefs() {
         machine.expandOnHover = Prefs.bool(.expandOnHover)
@@ -185,13 +259,6 @@ final class AppModel: ObservableObject {
     private(set) var enabledFeatures = Set(FeatureSwitch.allCases)
 
     var visibleTabBarTabs: [PanelTab] { PanelTab.tabBarCases.filter { !machine.hiddenTabs.contains($0) } }
-
-    func updateMetrics(_ newMetrics: IslandMetrics) {
-        // The screen's metrics never know the peek on show; keep its measured width.
-        var next = newMetrics
-        next.peekContentWidth = metrics.peekContentWidth
-        if next != metrics { metrics = next }
-    }
 
     func apply(_ update: ActivityUpdate) {
         arbiter.apply(update)
@@ -231,9 +298,14 @@ final class AppModel: ObservableObject {
     /// screen with nothing after it to correct it.
     func send(_ inputs: [IslandInput]) {
         guard !inputs.isEmpty else { return }
+        // Opening from the menu bar item or a debug URL opens on the display under the pointer (all displays).
+        if !machine.isExpanded, inputs.contains(.swipeDown),
+           active.opening(underPointer: ScreenLocator.displayUnderPointer(), islands: scenes.map(\.displayID)) {
+            activeChanged(closingPanel: false)
+        }
         let wasExpanded = machine.isExpanded
         var next = machine
-        for input in inputs { next.handle(input, primary: primary) }
+        for input in inputs { next.handle(input, primary: inputPrimary) }
         machine = next
         // The tray's selection and open stacks last only while the Tray tab is open.
         if !machine.isExpanded || machine.selectedTab != .tray {
@@ -244,7 +316,8 @@ final class AppModel: ObservableObject {
         refresh()
         if machine.isExpanded != wasExpanded {
             // A click (on the island or its child) or a swipe down (also what the menu bar item and debug URLs send)
-            // is explicit intent; opening on hover is not, so a hover-opened panel never takes the keyboard.
+            // is explicit intent; opening on hover is not, so a hover-opened panel takes the keyboard only once it is
+            // clicked or the tray has a selection (`IslandWindowController`).
             let explicit = inputs.contains { input in
                 if case .clickChild = input { return true }
                 return input == .click || input == .swipeDown
@@ -253,126 +326,58 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// The primary as the state machine sees it. The "Allow Screen Recording" peek opens System Settings on a click
+    /// (`send(_:)` above), so it is click actionable too: it comes from Capture's shared peek helper, which has no
+    /// flag of its own.
+    private var inputPrimary: LiveActivity? {
+        guard var current = primary, current.id == CaptureFeature.permissionID else { return primary }
+        current.clickActionable = true
+        return current
+    }
+
     /// Set by the window controller: the panel takes the keyboard (for Escape) only when opened on purpose,
     /// and gives it back as soon as it closes. Arguments: expanded, opened by explicit intent.
     var onExpandedChange: ((Bool, Bool) -> Void)?
+    /// Set by the window controller: makes the open panel key, for a tray selection made in a panel opened on hover.
+    var onWantsKeyboard: (() -> Void)?
 
-    /// Recomputes the winning activity and shape; animates only when something visible changes.
+    /// Recomputes the winning activity and every island's shape; animates only when something visible changes.
     func refresh(now: Date = Date()) {
         arbiter.prune(now: now)
-        let newPrimary = arbiter.primary(now: now)
-        let newKind = machine.shapeKind(primary: newPrimary)
-        let newKey = Self.contentKey(kind: newKind, primary: newPrimary)
-        // The floating peek pill fits its text: measured here so the width springs with the shape change.
-        let peekWidth = newKind == .peek ? newPrimary.map { PeekView.contentWidth(of: $0, metrics: metrics) } : nil
-        if newKind != shapeKind || newKey != contentKey {
-            let spring = newKind != shapeKind ? IslandMotion.spring(from: shapeKind, to: newKind) : IslandMotion.contentIn
-            withAnimation(spring.animation) {
-                if let peekWidth, peekWidth != metrics.peekContentWidth { metrics.peekContentWidth = peekWidth }
-                shapeKind = newKind
-                primary = newPrimary
-                contentKey = newKey
-            }
-        } else if newPrimary != primary {
-            withAnimation(IslandMotion.contentIn.animation) {
-                if let peekWidth, peekWidth != metrics.peekContentWidth { metrics.peekContentWidth = peekWidth }
-                primary = newPrimary
-            }
+        // Asked once, in the active display's style: asking starts a notice's time on screen. An island of the other
+        // style asks again without starting anything, so in notch style the break live activity keeps to the side
+        // circle (`LiveActivity.preferSideCircle`) while a floating island shows it as its pill.
+        let activeStyle = activeScene?.metrics.isNotchStyle ?? metrics.isNotchStyle
+        let shared = arbiter.primary(now: now, notchStyle: activeStyle)
+        var moved = false
+        for scene in scenes {
+            let notchStyle = scene.metrics.isNotchStyle
+            let primary = notchStyle == activeStyle ? shared : arbiter.candidate(now: now, notchStyle: notchStyle)
+            // Only the active island follows hover and the open panel; the others draw the collapsed form.
+            let follows = scene.displayID == activeDisplayID ? machine : machine.passive
+            moved = scene.show(primary: primary, child: arbiter.child(now: now, notchStyle: notchStyle), machine: follows)
+                || moved
         }
-        // The child splits out of the island or merges back into it on its own spring; with the same id it only
-        // updates (its ring, its artwork) in place.
-        let newChild = machine.child(arbiter.child(now: now))
-        if newChild?.id != child?.id {
-            let old = child
-            child = newChild
-            childChanged(from: old, to: newChild)
-        } else if let newChild, newChild != child {
-            child = newChild
-            if let index = childSlots.firstIndex(where: { $0.id == newChild.id && $0.leavingInto == nil }) {
-                childSlots[index].activity = newChild
-            }
+        if child == nil, childHovering || childPressed {
+            childHovering = false
+            childPressed = false
         }
-        if child != nil, metrics.childFrameInCanvas(for: shapeKind) != nil { childBesideKind = shapeKind }
+        updateChildScale()
         updateScale()
-    }
-
-    // MARK: Child circle
-    struct ChildSlot: Identifiable, Equatable {
-        let id: String
-        var activity: LiveActivity
-        /// 0 is merged into the island, 1 split out into its circle (`IslandMetrics.childFrame(for:split:)`).
-        var split: CGFloat
-        /// Set while it merges back: the shape it merges into.
-        var leavingInto: IslandShapeKind?
-        var token = 0
-    }
-
-    /// The shape a slot is placed beside: its own while it merges back, else the island's current one.
-    func placementKind(for slot: ChildSlot) -> IslandShapeKind {
-        slot.leavingInto ?? (metrics.childFrameInCanvas(for: shapeKind) != nil ? shapeKind : childBesideKind)
-    }
-
-    /// The old child merges back into the island and the new one splits out of it, each on its own spring
-    /// (`IslandMotion.childSpring`), so a swap animates both. A new circle is first committed at split 0, hidden under
-    /// the island, and springs out on the next frame; one that merged back is dropped once its spring completes.
-    private func childChanged(from old: LiveActivity?, to new: LiveActivity?) {
-        if old != nil, new == nil { childHovering = false; childPressed = false; updateChildScale() }
-        if let old, let index = childSlots.firstIndex(where: { $0.id == old.id && $0.leavingInto == nil }) {
-            childToken += 1
-            let token = childToken
-            childSlots[index].leavingInto = childBesideKind
-            childSlots[index].token = token
-            withAnimation(IslandMotion.childSpring(from: old.id, to: nil).animation, completionCriteria: .logicallyComplete) {
-                childSlots[index].split = 0
-            } completion: { [weak self] in
-                MainActor.assumeIsolated { self?.childSlots.removeAll { $0.token == token && $0.leavingInto != nil } }
-            }
-            // The completion can be missed (nothing to animate, or no frame drawn meanwhile), which left the merged
-            // circle behind the island at the width of the shape it merged into (Isaac 2026-10-05: the island looked
-            // too wide for its content). The merge settles in about 0.5 s; drop it by then whatever happens.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
-                MainActor.assumeIsolated { self?.childSlots.removeAll { $0.token == token && $0.leavingInto != nil } }
-            }
-        }
-        guard let new else { return }
-        let spring = IslandMotion.childSpring(from: old?.id, to: new.id)
-        if let index = childSlots.firstIndex(where: { $0.id == new.id }) {
-            // Still merging back: it turns round and splits out again from where it is.
-            childSlots[index].leavingInto = nil
-            childSlots[index].activity = new
-            withAnimation(spring.animation) { childSlots[index].split = 1 }
-            return
-        }
-        var still = Transaction()
-        still.disablesAnimations = true
-        withTransaction(still) { childSlots.append(ChildSlot(id: new.id, activity: new, split: 0)) }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0 / 60) { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self, let index = self.childSlots.firstIndex(where: { $0.id == new.id && $0.leavingInto == nil })
-                else { return }
-                withAnimation(spring.animation) { self.childSlots[index].split = 1 }
-            }
-        }
+        if moved { onShapeChange?() }
     }
 
     /// The panel holds open while the Tray tab has a selection. When the hold ends with the pointer already outside
     /// (Done, or the last selected item removed), the panel closes as if the pointer had just left.
     func syncTrayHold() {
         let hold = machine.isExpanded && machine.selectedTab == .tray && !tray.selection.isEmpty
+        // A selection is for the keyboard too (Escape, Command-A, Command-C), even in a panel opened on hover.
+        if hold { onWantsKeyboard?() }
         guard hold != machine.holdsOpen else { return }
         var next = machine
         next.holdsOpen = hold
         machine = next
         if !hold, machine.isExpanded, !machine.isHovering { send(.pointerExited) }
-    }
-
-    static func contentKey(kind: IslandShapeKind, primary: LiveActivity?) -> String {
-        switch kind {
-        case .idle: return "idle"
-        case .expanded: return "expanded"
-        case .dropZone: return "drop"
-        default: return "\(kind.rawValue):\(primary?.id ?? "none")"
-        }
     }
 
     // MARK: Pointer and press
@@ -388,8 +393,11 @@ final class AppModel: ObservableObject {
             }
             if inside { hoverWork = work } else { exitWork = work }
             DispatchQueue.main.asyncAfter(deadline: .now() + (inside ? Prefs.double(.hoverDelay) : 0.6), execute: work)
+            setPointerOver(false)
             return
         }
+        // The hover scale answers at once; the hover delay only holds back opening the panel (stress test 2026-10-30).
+        setPointerOver(inside)
         hoverWork?.cancel()
         exitWork?.cancel()
         let delay = inside ? Prefs.double(.hoverDelay) : (machine.isExpanded ? 0.35 : 0)
@@ -398,6 +406,12 @@ final class AppModel: ObservableObject {
         }
         if inside { hoverWork = work } else { exitWork = work }
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    private func setPointerOver(_ over: Bool) {
+        guard pointerOver != over else { return }
+        pointerOver = over
+        updateScale()
     }
 
     /// The pointer is over the child circle (no delay: it only scales the circle, it never opens anything).
@@ -419,13 +433,12 @@ final class AppModel: ObservableObject {
         send([.clickChild(child.kind)])
     }
 
+    /// Only the active island's child is hovered or pressed.
     private func updateChildScale() {
-        let target: CGFloat = childPressed ? CGFloat(IslandMotion.pressScale)
-            : childHovering ? CGFloat(IslandMotion.hoverScale) : 1
-        guard target != childScale else { return }
-        let spring = childPressed ? IslandMotion.pressRelease
-            : target > childScale ? IslandMotion.hoverIn : IslandMotion.hoverOut
-        withAnimation(spring.animation) { childScale = target }
+        for scene in scenes {
+            let follows = scene.displayID == activeDisplayID
+            scene.updateChildScale(hovering: follows && childHovering, pressed: follows && childPressed)
+        }
     }
 
     func setPressed(_ pressed: Bool) {
@@ -433,19 +446,13 @@ final class AppModel: ObservableObject {
         updateScale()
     }
 
+    /// Only the active island is pressed or hovered; the others rest at their own size.
     private func updateScale() {
-        let target: CGFloat
-        if machine.isExpanded || shapeKind == .captureCard { target = 1 }
-        else if isPressed { target = CGFloat(IslandMotion.pressScale) }
-        // Beside a child the hover stops short of the circle (IslandMetrics.hoverScale).
-        else if machine.isHovering { target = CGFloat(metrics.hoverScale(for: shapeKind, besideChild: child != nil)) }
-        else { target = 1 }
-        guard target != interactionScale else { return }
-        let spring: SpringSpec
-        if isPressed { spring = IslandMotion.pressRelease }
-        else if target > interactionScale { spring = IslandMotion.hoverIn }
-        else { spring = IslandMotion.hoverOut }
-        withAnimation(spring.animation) { interactionScale = target }
+        for scene in scenes {
+            let follows = scene.displayID == activeDisplayID
+            scene.updateScale(expanded: follows && machine.isExpanded, pressed: follows && isPressed,
+                              pointerOver: follows && pointerOver)
+        }
     }
 
     func handleSwipe(_ swipe: Swipe) {

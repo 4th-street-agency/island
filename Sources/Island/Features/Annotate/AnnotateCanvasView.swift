@@ -84,7 +84,7 @@ final class AnnotateCanvasView: NSView {
             return Self.cursor(for: h)
         }
         let hit = MarkGeometry.hitTest(imagePoint(event), in: model.document, textBounds: MarkRenderer.textBounds,
-                                       reach: MarkHitReach.forTool(model.tool))
+                                       reach: MarkHitReach.forTool(model.tool), viewScale: layout.scale)
         return hit == nil ? .arrow : .openHand
     }
 
@@ -214,7 +214,7 @@ final class AnnotateCanvasView: NSView {
             return
         }
         let hit = MarkGeometry.hitTest(point, in: model.document, textBounds: MarkRenderer.textBounds,
-                                       reach: MarkHitReach.forTool(model.tool))
+                                       reach: MarkHitReach.forTool(model.tool), viewScale: layout.scale)
         switch MarkPress.action(tool: model.tool, selection: model.selection, hit: hit, clickCount: event.clickCount) {
         case .editOrMove(let id):
             if case .text = model.document.mark(id: id)?.shape {
@@ -261,16 +261,22 @@ final class AnnotateCanvasView: NSView {
             if let mark = makeMark(id: id, tool: tool, start: start, points: points, end: point, shift: shift) {
                 next.add(mark)
             }
+            redrawLive(id, from: live, to: next)
             live = next
+            return
         case .moving(let id, let last):
             guard var next = live, let mark = next.mark(id: id) else { return }
             next.replace(MarkGeometry.moved(mark, by: CGVector(dx: point.x - last.x, dy: point.y - last.y)))
+            redrawLive(id, from: live, to: next)
             live = next
             drag = .moving(id: id, last: point)
+            return
         case .reshaping(let id, let handle):
             guard var next = live, let mark = next.mark(id: id) else { return }
             next.replace(MarkGeometry.reshaped(mark, handle: handle, to: point, square: shift))
+            redrawLive(id, from: live, to: next)
             live = next
+            return
         case .cropping(let start):
             model.updateCropDraft(MarkGeometry.cropRect(from: start, to: point, imageSize: model.document.imageSize,
                                                         aspect: cropAspect))
@@ -284,6 +290,22 @@ final class AnnotateCanvasView: NSView {
             break
         }
         needsDisplay = true
+    }
+
+    /// Marks for redraw only where mark `id` was and is now (stress test: every drag frame redrew the whole capture),
+    /// with room for its selection handles. A spotlight dims the whole image, so it still redraws everything.
+    private func redrawLive(_ id: UUID, from old: MarkDocument?, to new: MarkDocument) {
+        let marks = [old?.mark(id: id), new.mark(id: id)].compactMap { $0 }
+        guard !marks.isEmpty, !marks.contains(where: MarkGeometry.redrawsEverything) else {
+            needsDisplay = true
+            return
+        }
+        let layout = layout
+        let area = marks.map { MarkGeometry.redrawBounds(of: $0, textBounds: MarkRenderer.textBounds) }
+            .filter { !$0.isNull }
+            .reduce(CGRect.null) { $0.union($1) }
+        guard !area.isNull else { return }
+        setNeedsDisplay(layout.toView(area).insetBy(dx: -8, dy: -8))
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -475,8 +497,21 @@ final class AnnotateCanvasView: NSView {
                              height: (field.font?.pointSize ?? 18) * 1.4)
         addSubview(field)
         textField = field
+        fitField()
         model.editingText = mark.id
         window?.makeFirstResponder(field)
+    }
+
+    /// The field grows with what is typed: as wide as its longest line, one line taller for each Shift Return (stress
+    /// test: it stayed one line high).
+    fileprivate func fitField() {
+        guard let field = textField, let font = field.font else { return }
+        let string = field.currentEditor()?.string ?? field.stringValue
+        let width = (string as NSString).size(withAttributes: [.font: font]).width
+        let lineHeight = NSLayoutManager().defaultLineHeight(for: font)
+        field.frame.size = CGSize(width: max(80, width + 40),
+                                  height: max(font.pointSize * 1.4,
+                                              CGFloat(MarkText.lineCount(string)) * lineHeight + font.pointSize * 0.4))
     }
 }
 
@@ -487,6 +522,7 @@ extension AnnotateCanvasView: NSTextFieldDelegate {
         case #selector(NSResponder.insertNewline(_:)):
             if NSApp.currentEvent?.modifierFlags.contains(.shift) == true {
                 textView.insertNewlineIgnoringFieldEditor(nil)
+                fitField()
             } else {
                 endTextEditing()
             }
@@ -500,8 +536,6 @@ extension AnnotateCanvasView: NSTextFieldDelegate {
     }
 
     func controlTextDidChange(_ obj: Notification) {
-        guard let field = textField else { return }
-        let width = (field.stringValue as NSString).size(withAttributes: [.font: field.font as Any]).width
-        field.frame.size.width = max(80, width + 40)
+        fitField()
     }
 }

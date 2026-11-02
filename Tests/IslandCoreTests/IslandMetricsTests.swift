@@ -233,4 +233,19 @@ import Testing
         #expect(IslandMotion.spring(from: .idle, to: .captureCard) == IslandMotion.peekOpen)
         #expect(IslandMotion.spring(from: .captureCard, to: .compact) == IslandMotion.peekClose)
     }
+
+    /// Stress test (2026-10-30): on the notched display a full screen window sits below the notch, so it is the
+    /// screen's height less the safe area, and the exact match missed it.
+    @Test func aFullScreenWindowBelowTheNotchFillsTheScreen() {
+        let laptop = CGSize(width: 1512, height: 982)
+        #expect(FullScreenMatch.fills(window: laptop, screen: laptop, topInset: 32))
+        #expect(FullScreenMatch.fills(window: CGSize(width: 1512, height: 950), screen: laptop, topInset: 32))
+        #expect(FullScreenMatch.fills(window: CGSize(width: 1512, height: 949), screen: laptop, topInset: 32.5))
+        #expect(!FullScreenMatch.fills(window: CGSize(width: 1512, height: 950), screen: laptop, topInset: 0))
+        // A maximized window (below the menu bar, above the Dock) is not full screen.
+        #expect(!FullScreenMatch.fills(window: CGSize(width: 1512, height: 875), screen: laptop, topInset: 32))
+        let studio = CGSize(width: 2560, height: 1440)
+        #expect(FullScreenMatch.fills(window: studio, screen: studio, topInset: 0))
+        #expect(!FullScreenMatch.fills(window: CGSize(width: 2560, height: 1415), screen: studio, topInset: 0))
+    }
 }

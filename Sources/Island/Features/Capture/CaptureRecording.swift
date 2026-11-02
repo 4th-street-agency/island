@@ -39,15 +39,22 @@ final class RecordingFlow: ObservableObject {
         self.hub = hub
         self.tray = tray
         hub.everySecond { [weak self] now in self?.tick(now) }
-        recorder.onFailure = { [weak self] _ in self?.failed() }
+        recorder.onFailure = { [weak self] error in self?.failed(error) }
     }
 
     /// Counting down or recording: breaks hold, and a new recording cannot start.
     var isActive: Bool { machine.phase != .idle }
     var isRecording: Bool { if case .recording = machine.phase { return true } else { return false } }
+    /// What the record shortcut does now; `.busy` while the last take is still being written.
+    var shortcut: RecordingShortcut { machine.shortcut }
+    /// The file being recorded, which the leftover sweep never touches.
+    var currentFile: URL? { isActive ? fileURL : nil }
+
+    /// Run once nothing is recording or being written (the quit waits on it).
+    private var idleWaiters: [() -> Void] = []
 
     func start(display: CaptureDisplay, rect: CGRect?) {
-        guard machine.phase == .idle else { return }
+        guard machine.phase == .idle, hasRoom() else { return }
         target = (display, rect)
         machine.start(now: Date(), countdown: Self.countdown)
         settleMicrophone()
@@ -97,7 +104,44 @@ final class RecordingFlow: ObservableObject {
             hideBubble()
             cameraOn = false
             peek("Recording discarded", nil, "trash.fill")
+            settle()
         }
+    }
+
+    /// At least 2 GB free where the recording is written, checked before the countdown (stress test item 4).
+    func hasRoom() -> Bool {
+        let values = try? FileManager.default.temporaryDirectory
+            .resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+        guard RecordingSpace.allowsStart(freeBytes: values?.volumeAvailableCapacityForImportantUsage) else {
+            peek("Not enough disk space", "Recording needs 2 GB free", "externaldrive.badge.xmark")
+            return false
+        }
+        return true
+    }
+
+    /// Quitting (stress test item 1): a countdown is cancelled, a recording is stopped and kept in the tray, and `done`
+    /// runs once nothing is left being written.
+    func finishForQuit(_ done: @escaping () -> Void) {
+        switch machine.quit {
+        case .now:
+            done()
+        case .cancel:
+            stop()
+            done()
+        case .stop:
+            idleWaiters.append(done)
+            stop()
+        case .wait:
+            idleWaiters.append(done)
+        }
+    }
+
+    /// Runs what waits for the recorder to be free, once it is.
+    private func settle() {
+        guard machine.phase == .idle, !idleWaiters.isEmpty else { return }
+        let waiters = idleWaiters
+        idleWaiters = []
+        for waiter in waiters { waiter() }
     }
 
     /// The bubble appeared (perhaps after its permission prompt): put it in a recording already running.
@@ -144,10 +188,11 @@ final class RecordingFlow: ObservableObject {
         case .cancelled:
             hideBubble()
             hub.send(.remove(id: Self.activityID))
+            settle()
         case .end(let duration):
             hub.send(.remove(id: Self.activityID))
             controlsShown = false
-            finish(duration: duration)
+            finish(duration: duration, reason: .stopped)
         default:
             if machine.phase == .stopRequested { hub.send(.remove(id: Self.activityID)) }
         }
@@ -173,27 +218,41 @@ final class RecordingFlow: ObservableObject {
                 hideBubble()
                 hub.send(.remove(id: Self.activityID))
                 peek("Recording failed", nil, "exclamationmark.triangle.fill")
+                settle()
                 return
             }
             if case .end(let duration) = machine.started(now: Date()) {
-                finish(duration: duration)
+                finish(duration: duration, reason: .stopped)
             } else {
                 publish(Date())
             }
         }
     }
 
-    private func finish(duration: TimeInterval) {
+    /// Stops the recorder, keeps the take only if it plays (stress test item 4), and says why it ended when it did not
+    /// end cleanly. A take that plays but cannot go in the tray is shown in Finder instead.
+    private func finish(duration: TimeInterval, reason: RecordingStopReason) {
+        let display = target?.display
         Task { @MainActor in
             defer {
                 machine.finished()
                 hideBubble()
                 cameraOn = false
+                settle()
             }
-            guard let file = try? await recorder.stop(),
-                  let item = tray.addRecording(file, name: file.lastPathComponent),
-                  let stored = tray.fileURL(for: item) else {
-                peek("Recording failed", nil, "exclamationmark.triangle.fill")
+            let file = try? await recorder.stop()
+            var reason = reason
+            if reason == .stopped, let error = recorder.lastError { reason = Self.reason(for: error, display: display) }
+            var check: (plays: Bool, seconds: Double?) = (false, nil)
+            if let file { check = await Self.inspect(file) }
+            guard let file, check.plays else {
+                // An unplayable file stays in the temporary folder: if it plays by the next launch, the sweep keeps it.
+                showReason(reason, kept: false)
+                return
+            }
+            guard let item = tray.addRecording(file, name: file.lastPathComponent), let stored = tray.fileURL(for: item) else {
+                NSWorkspace.shared.activateFileViewerSelecting([file])
+                peek("Could not add it to the tray", "Shown in Finder", "exclamationmark.triangle.fill")
                 return
             }
             var copied = false
@@ -202,16 +261,38 @@ final class RecordingFlow: ObservableObject {
                 NSPasteboard.general.writeObjects([stored as NSURL])
                 copied = true
             }
-            onFinished(item, stored, duration, copied)
+            onFinished(item, stored, RecordingLength.shown(fileSeconds: check.seconds, wallSeconds: duration), copied)
+            if reason.needsPeek(kept: true) { showReason(reason, kept: true) }
         }
     }
 
-    /// The stream stopped on its own (a display went away): keep what was recorded.
-    private func failed() {
+    private func showReason(_ reason: RecordingStopReason, kept: Bool) {
+        let text = reason.peek(kept: kept)
+        peek(text.title, text.subtitle, kept ? "exclamationmark.triangle.fill" : "xmark.octagon.fill")
+    }
+
+    /// The stream stopped on its own (a display went away, the disk filled, macOS stopped it): keep what was recorded
+    /// and say why.
+    private func failed(_ error: Error) {
+        let reason = Self.reason(for: error, display: target?.display)
         if case .end(let duration) = machine.stop(now: Date()) {
             hub.send(.remove(id: Self.activityID))
-            finish(duration: duration)
+            controlsShown = false
+            finish(duration: duration, reason: reason)
         }
+    }
+
+    private static func reason(for error: Error, display: CaptureDisplay?) -> RecordingStopReason {
+        let present = display.map { display in CaptureEngine.displays().contains { $0.id == display.id } } ?? true
+        return RecordingStopReason.classify(errors: ScreenRecorder.chain(error), displayPresent: present,
+                                            stoppedBySystem: ScreenRecorder.stoppedBySystem(error))
+    }
+
+    /// Whether a recording plays, and its length, as AVFoundation reads the file.
+    static func inspect(_ url: URL) async -> (plays: Bool, seconds: Double?) {
+        let asset = AVURLAsset(url: url)
+        guard let (playable, duration) = try? await asset.load(.isPlayable, .duration) else { return (false, nil) }
+        return (RecordingFile.plays(isPlayable: playable, seconds: duration.seconds), duration.seconds)
     }
 
     private func publish(_ now: Date) {
@@ -230,6 +311,7 @@ final class RecordingFlow: ObservableObject {
         }
         hub.send(.upsert(LiveActivity(id: Self.activityID, kind: .screenshot,
                                       presentation: controlsShown ? .card : .compact, startedAt: now,
-                                      subtitle: subtitle, symbol: symbol, tintHex: Self.tintHex, priority: 97)))
+                                      subtitle: subtitle, symbol: symbol, tintHex: Self.tintHex, priority: 97,
+                                      clickActionable: true)))
     }
 }

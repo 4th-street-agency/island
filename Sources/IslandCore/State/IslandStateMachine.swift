@@ -35,7 +35,9 @@ public struct IslandStateMachine: Equatable, Sendable {
         case .pointerEntered:
             isHovering = true
             // A drag over the island keeps the drop zone up (Isaac 2026-10-06): hover never opens the panel mid-drag.
-            if expandOnHover && !isExpanded && !isDragging && primary?.presentation != .card { open(for: primary) }
+            // Nor over a pill whose click does its own thing, or that click could never land (stress test 2026-10-30).
+            if expandOnHover && !isExpanded && !isDragging && primary?.presentation != .card
+                && primary?.clickActionable != true { open(for: primary) }
         case .pointerExited:
             isHovering = false
             if isExpanded && !isDragging && !holdsOpen { isExpanded = false }
@@ -56,6 +58,16 @@ public struct IslandStateMachine: Equatable, Sendable {
             if let tab = kind.clickTab, !hiddenTabs.contains(tab) { selectedTab = tab }
             isExpanded = true
         }
+    }
+
+    /// What an island on a display the pointer is not using follows (all displays, 2026-11-02): the same drag, never
+    /// open and never hovered, so it draws the collapsed form of the same primary with its child circle.
+    public var passive: IslandStateMachine {
+        var copy = self
+        copy.isExpanded = false
+        copy.isHovering = false
+        copy.holdsOpen = false
+        return copy
     }
 
     /// The tab bar's first visible tab, else any visible tab (Timer, Breaks).

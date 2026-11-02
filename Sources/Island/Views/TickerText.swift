@@ -5,7 +5,7 @@ import IslandCore
 /// `island.longTitles` setting. A title that fits renders exactly as a plain `Text` does.
 ///
 /// Scroll: static for a moment, then slides left until the end is visible, holds, fades out and back in at the start,
-/// and repeats (`TitleTicker` has the timing). It is clipped to its own frame, so it can never reach into the notch
+/// and repeats (`TitleTicker` has the timing), or with `cycles` rests at the start once they are done. It is clipped to its own frame, so it can never reach into the notch
 /// band, and the edges fade softly where text runs out. A single `TimelineView` exists only while there is something
 /// to scroll, so at rest nothing ticks. Icon only (and Reduce Motion): the title is dropped and the symbol beside it
 /// stays; with no symbol it is clipped with a soft edge instead of removed.
@@ -14,18 +14,23 @@ struct TickerText: View {
     var font: Font = .system(size: 12, weight: .semibold)
     /// False when no symbol stands beside the title, so it must never be removed.
     var canHide = true
+    /// Scroll this many cycles per appearance, then rest at the start; nil scrolls for as long as it shows (peeks).
+    var cycles: Int? = nil
     @AppStorage(PrefKey.longTitles.rawValue) private var rawMode = LongTitleMode.prefDefault.rawValue
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var natural: CGFloat = 0
     @State private var slot: CGFloat = 0
     @State private var started = Date()
     @State private var onScreen = false
+    /// Its cycles are done: the timeline goes away until the text changes or it appears again.
+    @State private var resting = false
 
     private var behavior: TitleOverflowBehavior {
         LongTitleMode(pref: rawMode).behavior(reduceMotion: reduceMotion, canHide: canHide)
     }
     private var overflows: Bool { TitleTicker.needsScrolling(textWidth: natural, frameWidth: slot) }
-    private var scrolls: Bool { behavior == .scroll && overflows }
+    private var wantsToScroll: Bool { behavior == .scroll && overflows }
+    private var scrolls: Bool { wantsToScroll && !resting }
 
     var body: some View {
         Group {
@@ -42,12 +47,20 @@ struct TickerText: View {
         .onAppear { started = Date(); onScreen = true }
         .onDisappear { onScreen = false }
         .onChange(of: text) { started = Date() }
-        .onChange(of: scrolls) { started = Date() }
+        .onChange(of: wantsToScroll) { started = Date() }
+        // Each start runs the cycles again, then rests.
+        .task(id: started) {
+            resting = false
+            guard wantsToScroll,
+                  let time = TitleTicker.scrollingTime(cycles: cycles, textWidth: natural, frameWidth: slot) else { return }
+            try? await Task.sleep(for: .seconds(time))
+            if !Task.isCancelled { resting = true }
+        }
         .accessibilityLabel(text)
     }
 
     private func strip(elapsed: Double) -> some View {
-        let frame = TitleTicker.frame(elapsed: elapsed, textWidth: natural, frameWidth: slot)
+        let frame = TitleTicker.frame(elapsed: elapsed, textWidth: natural, frameWidth: slot, cycles: cycles)
         let overflow = TitleTicker.overflow(textWidth: natural, frameWidth: slot)
         let fade = TitleTicker.edgeFade(offset: frame.offset, overflow: overflow)
         let fades = overflows && behavior != .hide

@@ -17,6 +17,8 @@ final class AnnotateModel: ObservableObject {
     @Published var zoom: CGFloat?
     @Published private(set) var cropDraft: CGRect?
     @Published var editingText: UUID?
+    /// Done is rendering and writing off the main thread: the button reads Saving and a second press waits.
+    @Published var isSaving = false
     /// Each tool's last colour, width and styles, shared by every editor and kept across launches.
     @Published private var styles = MarkToolStyle.restore(Prefs.string(.annotateStyles))
     private let saved: MarkDocument

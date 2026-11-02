@@ -168,14 +168,19 @@ final class CalendarFeature: ObservableObject, IslandFeature {
     }
 
     static func item(from event: EKEvent) -> CalendarItem {
-        CalendarItem(
+        let attendees = event.attendees ?? []
+        let me = attendees.first(where: \.isCurrentUser)
+        return CalendarItem(
             id: event.eventIdentifier ?? UUID().uuidString,
             title: event.title ?? "Untitled",
             start: event.startDate, end: event.endDate, isAllDay: event.isAllDay,
             colorHex: event.calendar.flatMap { legibleHex(for: $0.color) },
             meetingLink: MeetingLinkExtractor.firstLink(in: [event.url?.absoluteString, event.location, event.notes]),
             location: event.location,
-            declined: event.attendees?.first(where: \.isCurrentUser)?.participantStatus == .declined)
+            declined: me?.participantStatus == .declined,
+            // For the break pause: someone else is in it, and the user accepted it or organized it.
+            hasOtherAttendees: attendees.contains { !$0.isCurrentUser },
+            accepted: event.organizer?.isCurrentUser == true || me?.participantStatus == .accepted)
     }
 
     /// Calendar colors can be too dark to read on black; keep the hue, lift the brightness.

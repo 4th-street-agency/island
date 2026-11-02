@@ -66,11 +66,4 @@ enum CaptureEngine {
         let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
         return Shot(image: image, pointSize: filter.contentRect.size)
     }
-
-    /// PNG with the right point size, so a Retina capture opens at its real size.
-    static func png(_ shot: Shot) -> Data? {
-        let rep = NSBitmapImageRep(cgImage: shot.image)
-        rep.size = shot.pointSize
-        return rep.representation(using: .png, properties: [:])
-    }
 }

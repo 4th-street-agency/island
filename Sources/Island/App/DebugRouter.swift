@@ -5,6 +5,8 @@ import IslandCore
 /// current screen without waiting on a real screen-parameters or preferences change.
 extension Notification.Name {
     static let islandForceNotchChanged = Notification.Name("IslandForceNotchChanged")
+    /// `island://debug?displays=list`: the window manager logs its island windows (all displays, 2026-11-02).
+    static let islandListDisplays = Notification.Name("IslandListDisplays")
 }
 
 /// `island://debug?...` forces states so layouts can be checked without waiting for real events.
@@ -100,6 +102,9 @@ extension AppModel {
                                 rect: debugRect(query), microphone: query["mic"] != "0", systemAudio: query["audio"] != "0")
         }
         if let command = query["breaks"] { runBreaksDebug(command, seconds: query["seconds"].flatMap(Double.init), query: query) }
+        // `displays=list` logs each island window's display, frame, style and whether it is active (Logger subsystem
+        // com.4thstreet.island, category display).
+        if query["displays"] == "list" { NotificationCenter.default.post(name: .islandListDisplays, object: nil) }
         // Demos that change the drag state return that input, so it joins the batch below.
         var inputs: [IslandInput] = query["demo"].map { runDemo($0, query: query) } ?? []
         // Open or close first: opening reselects the primary activity's tab, so the requested tab must come after.
@@ -162,7 +167,7 @@ extension AppModel {
                                           subtitle: query["text"] ?? "12m", symbol: IslandSymbols.screenBreak,
                                           tintHex: query["text"]?.hasSuffix("s") == true ? BreaksFeature.tintHex : nil,
                                           progress: query["text"]?.hasSuffix("s") == true ? 0.97 : 0.4,
-                                          priority: BreaksFeature.livePriority, ongoing: true)))
+                                          priority: BreaksFeature.livePriority, ongoing: true, preferSideCircle: true)))
         default: break
         }
     }

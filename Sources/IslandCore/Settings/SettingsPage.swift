@@ -110,7 +110,7 @@ extension SettingsPage {
              .featureNowPlaying, .featureCalendar, .featureAgents, .featureBreaks, .featureTimer, .featureTray,
              .featureClipboard, .featureCapture, .featureHUD, .featurePower:
             return .control(.general)
-        case .onboardingCompleted, .heldPermissions:
+        case .onboardingCompleted, .heldPermissions, .displayName:
             return .stored(.general)
         case .expandOnHover, .hoverDelay, .contrastOutline, .glassPanel, .longTitles:
             return .control(.island)
@@ -118,14 +118,14 @@ extension SettingsPage {
             return .control(.nowPlaying)
         case .calendarEnabled, .calendarLeadMinutes, .calendarHidden:
             return .control(.calendar)
-        case .claudeEnabled, .codexEnabled, .cursorEnabled:
+        case .claudeEnabled, .codexEnabled, .cursorEnabled, .agentsDoneNotice:
             return .control(.agents)
         case .breaksEnabled, .breaksInterval, .breaksShortDuration, .breaksLongEnabled, .breaksLongEvery,
              .breaksLongDuration, .breaksEnforcement, .breaksSnoozesPerDay, .breaksDoubleEscapeSkips,
              .breaksWaitForTyping, .breaksSmartPauseMeetings, .breaksSmartPauseFullScreen, .breaksAwayMinutes,
              .breaksIdlePauseMinutes, .breaksSmartPauseCalendar, .breaksMusic,
              .breaksLiveActivity, .breaksCountdownLead, .breaksOvertimeNudge, .breaksSoundStart, .breaksSoundEnd,
-             .breaksMessage, .breaksBackground, .breaksArtZoom:
+             .breaksMessage, .breaksBackground, .breaksArtZoom, .breaksPointerCountdown:
             return .control(.breaks)
         case .breaksIdleStop, .breaksTypingQuiet, .breaksTypingMaxWait, .breaksSmartPauseCooldown,
              .breaksStateDay, .breaksStateSnoozes, .breaksStateSkipped, .breaksStatePausedUntil, .breaksStateFocus,

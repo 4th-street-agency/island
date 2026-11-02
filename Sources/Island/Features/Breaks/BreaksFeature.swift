@@ -38,9 +38,19 @@ final class BreaksFeature: ObservableObject, IslandFeature {
     private let hub: ActivityHub
     private let microphone = MicrophoneMonitor()
     private let camera = CameraMonitor()
+    /// The microphone and camera side of the call pause, held through a muted call (stress test 2026-10-30).
+    private var callHold = CallHold()
+    /// What `callHold` said on the last tick.
+    private var callHeld = false
+    /// The app on the call that holds the count, for "Paused · Zoom" in the island and on the Breaks page. nil when
+    /// not known (the camera alone, a calendar meeting).
+    @Published private(set) var callApp: String?
+    private var callAppCache: (pid: Int32, name: String?)?
     private var mediaPause = BreakMediaPause()
     /// The break muffle (2026-10-09). Wired to breaks in Task 4; the debug route drives it directly.
     let muffler = AudioMuffler()
+    /// The seconds to a break beside the pointer during the countdown (`breaks.pointerCountdown`).
+    private let pointerCountdown = PointerCountdown()
     private var pauseForMeetings = true
     private var pauseForCalendar = true
     private var pauseForFullScreen = true
@@ -80,6 +90,13 @@ final class BreaksFeature: ObservableObject, IslandFeature {
         sleepObservers.append(distributed.addObserver(forName: Self.screenUnlocked, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.act { $0.wake(now: $1) } }
         })
+        // A call app coming forward during a break: offer Answer call (stress test 2026-10-30).
+        sleepObservers.append(center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil,
+                                                 queue: .main) { [weak self] note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            let name = CallApps.knownName(bundleID: app?.bundleIdentifier)
+            MainActor.assumeIsolated { if let name { self?.offerAnswer(name) } }
+        })
     }
 
     func syncWithPrefs() {
@@ -107,6 +124,8 @@ final class BreaksFeature: ObservableObject, IslandFeature {
         } else {
             microphone.stop()
             camera.stop()
+            callHold = CallHold()
+            callHeld = false
         }
         publishLive(Date())
     }
@@ -141,15 +160,35 @@ final class BreaksFeature: ObservableObject, IslandFeature {
 
     func pauseUntilTomorrow() {
         act { scheduler, now in
-            let calendar = Calendar.autoupdatingCurrent
-            let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now))
-                ?? now.addingTimeInterval(86_400)
-            scheduler.pause(until: tomorrow, now: now)
+            scheduler.pause(until: BreakScheduler.morningAfter(now, calendar: .autoupdatingCurrent), now: now)
             return []
         }
     }
 
     func resume() { act { $0.resume(now: $1); return [] } }
+
+    /// A call app ringing during a break (it started playing, or came forward): the break screen's Answer call.
+    @Published private(set) var incomingCall: String?
+    /// The call apps playing when the break began; one that starts after is a ring.
+    private var callAppsAtBreakStart: Set<String> = []
+
+    /// Answer call: ends the break, not as a skip, in any enforcement, holds the call pause as if the microphone had
+    /// been used, and brings the call app forward.
+    func answerCall() {
+        let name = incomingCall
+        let now = Date()
+        callHold.answered(now: now)
+        if pauseForMeetings { callHeld = true }
+        act { $0.answerCall(now: $1) }
+        NSWorkspace.shared.runningApplications
+            .first { $0.activationPolicy == .regular && CallApps.knownName(bundleID: $0.bundleIdentifier) == name }?
+            .activate()
+    }
+
+    private func offerAnswer(_ name: String) {
+        guard scheduler.isOnBreak, incomingCall == nil else { return }
+        incomingCall = name
+    }
 
     // MARK: Debug (`island://debug?breaks=...`)
 
@@ -210,15 +249,38 @@ final class BreaksFeature: ObservableObject, IslandFeature {
 
     /// The muffle could not run: this break pauses the Now Playing app instead, as before.
     private func pauseInstead() {
-        if let command = mediaPause.breakStarted(isPlaying: mediaIsPlaying(), enabled: true) { sendMedia(command) }
+        if let command = mediaPause.breakStarted(isPlaying: mediaIsPlaying(), enabled: true,
+                                                 device: AudioMuffler.defaultOutputDevice()) {
+            sendMedia(command)
+        }
     }
 
-    /// Muffles for `seconds` without a break, going under and coming up as a break would.
-    func debugMuffle(for seconds: TimeInterval) {
-        guard muffler.goUnder() else { return }
+    /// What the break paused, at its end: played now, held for the next input, or kept paused (`BreakMediaPause`).
+    private func resumeMedia(onCall: Bool, now: Date) {
+        if let command = mediaPause.breakEnded(onCall: onCall, now: now, secondsSinceInput: InputSensing.secondsSinceInput(),
+                                               device: AudioMuffler.defaultOutputDevice()) {
+            sendMedia(command)
+        }
+    }
+
+    /// Muffles for `seconds` without a break, going under and coming up as a break would. False when nothing is
+    /// playing to muffle (or the tap could not be made).
+    @discardableResult
+    func debugMuffle(for seconds: TimeInterval) -> Bool {
+        guard muffler.goUnder() else { return false }
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
             MainActor.assumeIsolated { self?.muffler.comeUp() }
         }
+        return true
+    }
+
+    /// Settings' Test the muffle (stress test 2026-10-30): the first muffle brings up the macOS prompt for system
+    /// audio, which under a break screen could not be answered, so this lets it come up outside one. Muffles what is
+    /// playing for 5 s through the debug path; false when nothing is playing. Never during a break.
+    func testMuffle() -> Bool {
+        guard !scheduler.isOnBreak else { return false }
+        if muffler.isActive { return true }
+        return debugMuffle(for: BreakMusicPolicy.muffleTestSeconds)
     }
 
     /// Starts over completely, today's counts included.
@@ -229,7 +291,7 @@ final class BreaksFeature: ObservableObject, IslandFeature {
     private func reset(settings: BreakSettings, keepToday: Bool) {
         let now = Date()
         // Breaks turned off mid-break: what the break paused plays again, and a muffle comes up.
-        if let command = mediaPause.breakEnded(onCall: false) { sendMedia(command) }
+        resumeMedia(onCall: false, now: now)
         muffler.comeUp()
         var fresh = BreakScheduler(settings: settings, now: now)
         if keepToday { restoreSavedState(into: &fresh, now: now) }
@@ -268,6 +330,17 @@ final class BreaksFeature: ObservableObject, IslandFeature {
                 sinceInput = max(sinceInput, now.timeIntervalSince(since))
             }
         }
+        if pauseForMeetings {
+            callHeld = callHold.update(now: now, processes: microphone.processes, camera: camera.isInUse,
+                                       excluding: ProcessInfo.processInfo.processIdentifier)
+        }
+        let app = callHeld ? recorderName() : nil
+        if app != callApp { callApp = app }
+        // During a break, a call app that starts playing is a ring (read directly: only while a break shows).
+        if scheduler.isOnBreak, incomingCall == nil,
+           let ringing = CallApps.newlyPlaying(atStart: callAppsAtBreakStart, now: CallApps.playing(AudioProcessWatcher.snapshot())) {
+            offerAnswer(ringing)
+        }
         let input = BreakInput(secondsSinceInput: sinceInput,
                                secondsSinceTyping: InputSensing.secondsSinceTyping(),
                                pausedReason: smartPause())
@@ -275,13 +348,30 @@ final class BreaksFeature: ObservableObject, IslandFeature {
         let events = next.tick(now: now, input: input)
         if next != scheduler { scheduler = next }
         handle(events, now: now)
+        // A resume held at a break's end plays on the first input on the same output (reads CoreAudio only then).
+        if mediaPause.resumeBy != nil,
+           let command = mediaPause.tick(now: now, secondsSinceInput: InputSensing.secondsSinceInput(),
+                                         device: AudioMuffler.defaultOutputDevice()) {
+            sendMedia(command)
+        }
         if now.timeIntervalSince(lastProgressSave) >= Self.progressSaveInterval { saveProgress(now: now) }
+    }
+
+    /// The name of the app that last recorded (`CallHold.recorder`), looked up once per process.
+    private func recorderName() -> String? {
+        guard let pid = callHold.recorder else { return nil }
+        if let cache = callAppCache, cache.pid == pid { return cache.name }
+        let name = CallApps.displayName(bundleID: microphone.processes.first { $0.pid == pid }?.bundleID,
+                                        localizedName: NSRunningApplication(processIdentifier: pid)?.localizedName)
+        callAppCache = (pid, name)
+        return name
     }
 
     private func smartPause() -> BreakPauseReason {
         if screenRecording() { return .recording }
         if let until = debugCallUntil, Date() < until { return .meeting }
-        if pauseForMeetings && CallDetection.isOnCall(microphone: microphone.isInUse, camera: camera.isInUse,
+        // The microphone and camera come through the hold (`callHeld` already counts the camera).
+        if pauseForMeetings && CallDetection.isOnCall(microphone: callHeld, camera: camera.isInUse,
                                                       calendarCall: calendarCallInProgress(),
                                                       useCalendar: pauseForCalendar) {
             return .meeting
@@ -296,6 +386,7 @@ final class BreaksFeature: ObservableObject, IslandFeature {
             case .countdownStarted:
                 break
             case .breakStarted:
+                callAppsAtBreakStart = CallApps.playing(AudioProcessWatcher.snapshot())
                 if Prefs.bool(.breaksSoundStart) { NSSound(named: "Glass")?.play() }
                 switch BreakMusicPolicy.atBreakStart(musicSetting, othersPlaying: !AudioMuffler.playingProcesses().isEmpty,
                                                       nowPlayingIsPlaying: mediaIsPlaying()) {
@@ -314,7 +405,7 @@ final class BreaksFeature: ObservableObject, IslandFeature {
                 case .comeUp: muffler.comeUp()
                 case .nothing: break
                 }
-                if let command = mediaPause.breakEnded(onCall: onCall) { sendMedia(command) }
+                resumeMedia(onCall: onCall, now: now)
                 guard taken else { break }
                 if Prefs.bool(.breaksSoundEnd) { NSSound(named: "Hero")?.play() }
                 peek("Break done", for: 2.5, now: now)
@@ -341,6 +432,7 @@ final class BreaksFeature: ObservableObject, IslandFeature {
         var current: (kind: BreakKind, endsAt: Date)?
         if case .onBreak(let kind, let endsAt) = scheduler.phase { current = (kind, endsAt) }
         if current?.kind != onBreak?.kind || current?.endsAt != onBreak?.endsAt { onBreak = current }
+        if current == nil, incomingCall != nil { incomingCall = nil }
     }
 
     /// The compact "Break in N" capsule while the countdown runs (and "Break soon" while a due break waits for
@@ -359,6 +451,12 @@ final class BreaksFeature: ObservableObject, IslandFeature {
             text = nil
             startedAt = now
         }
+        // Beside the pointer too, during the countdown only (gone once the break starts or the countdown stops).
+        if case .countdown(let until) = scheduler.phase, isEnabled, Prefs.bool(.breaksPointerCountdown) {
+            pointerCountdown.show(seconds: PointerCountdownLayout.seconds(until: until, now: now))
+        } else {
+            pointerCountdown.hide()
+        }
         guard text != shownCountdown else { return }
         shownCountdown = text
         guard let text else {
@@ -376,12 +474,18 @@ final class BreaksFeature: ObservableObject, IslandFeature {
         var urgent: Bool
         var progress: Double
         var paused: Bool
+        /// A smart pause: grey, with the reason as the text.
+        var dimmed: Bool
     }
+
+    /// Grey for the live activity while a smart pause holds the count.
+    static let dimmedHex = "#8E8E93"
 
     /// The break live activity (spec 5.1): steaming cup symbol and "12m" ("45s" in the last minute, amber), with a ring of
     /// focus toward the next break for the child circle. Only while breaks are on, the setting is on and focus is
-    /// counting, or idle paused (then a pause symbol, never amber); other pauses hide it, and the pre-break countdown
-    /// and the break take over from it.
+    /// counting, or idle paused (then a pause symbol, never amber), or smart paused (a pause symbol, grey, and why:
+    /// "Paused · Zoom", stress test 2026-10-30); a manual pause hides it, and the pre-break countdown and the break
+    /// take over from it.
     private func publishLive(_ now: Date) {
         guard isEnabled, showLive, scheduler.showsLiveCountdown, liveHiddenUntil.map({ now >= $0 }) ?? true else {
             if shownLive != nil { hub.send(.remove(id: Self.liveID)) }
@@ -389,18 +493,21 @@ final class BreaksFeature: ObservableObject, IslandFeature {
             return
         }
         let left = scheduler.focusUntilBreak
-        let paused = scheduler.isIdlePaused
-        let snapshot = LiveSnapshot(text: BreakText.liveCountdown(left),
+        let reason = BreakText.livePaused(scheduler.phase, app: callApp)
+        let paused = scheduler.isIdlePaused || reason != nil
+        let snapshot = LiveSnapshot(text: reason ?? BreakText.liveCountdown(left),
                                     urgent: !paused && BreakText.liveCountdownIsUrgent(left),
-                                    progress: (scheduler.progressToBreak * 200).rounded() / 200, paused: paused)
+                                    progress: (scheduler.progressToBreak * 200).rounded() / 200, paused: paused,
+                                    dimmed: reason != nil)
         guard snapshot != shownLive else { return }
         if shownLive == nil { liveSince = now }
         shownLive = snapshot
         hub.send(.upsert(LiveActivity(id: Self.liveID, kind: .screenBreak, presentation: .compact, startedAt: liveSince,
                                       title: paused ? "Breaks paused" : "Next break", subtitle: snapshot.text,
                                       symbol: paused ? IslandSymbols.breaksPaused : IslandSymbols.screenBreak,
-                                      tintHex: snapshot.urgent ? Self.tintHex : nil, progress: snapshot.progress,
-                                      priority: Self.livePriority, ongoing: true)))
+                                      tintHex: snapshot.dimmed ? Self.dimmedHex : (snapshot.urgent ? Self.tintHex : nil),
+                                      progress: snapshot.progress,
+                                      priority: Self.livePriority, ongoing: true, preferSideCircle: true)))
     }
 
     // MARK: Saved state (breaks.state.*)
@@ -526,19 +633,20 @@ enum InputSensing {
     }
 }
 
-/// Whether another app is recording from any input (a call or meeting), kept current by CoreAudio listeners on
-/// the process list and on each process's `kAudioProcessPropertyIsRunningInput` (macOS 14+). The listeners run on
-/// a private queue; the tick only reads `isInUse`, so it makes no CoreAudio calls. Playing audio, even through a
-/// headset whose mic is the default input, does not count.
+/// The audio processes (each recording, playing, its bundle ID), for the call pause and its hold, kept current by
+/// CoreAudio listeners on the process list and on each process's `kAudioProcessPropertyIsRunningInput` and
+/// `kAudioProcessPropertyIsRunningOutput` (macOS 14+). The listeners run on a private queue; the tick only reads
+/// `processes`, so it makes no CoreAudio calls. Playing audio, even through a headset whose mic is the default
+/// input, does not count as recording.
 @MainActor
 final class MicrophoneMonitor {
-    private(set) var isInUse = false
+    private(set) var processes: [AudioProcessInput] = []
     private var watcher: AudioProcessWatcher?
 
     func start() {
         guard watcher == nil else { return }
-        let watcher = AudioProcessWatcher { [weak self] recording in
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.isInUse = recording } }
+        let watcher = AudioProcessWatcher { [weak self] processes in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.processes = processes } }
         }
         self.watcher = watcher
         watcher.start()
@@ -547,7 +655,7 @@ final class MicrophoneMonitor {
     func stop() {
         watcher?.stop()
         watcher = nil
-        isInUse = false
+        processes = []
     }
 }
 
@@ -606,21 +714,20 @@ final class CameraMonitor {
 /// The CoreAudio side of `MicrophoneMonitor`. Every call and listener runs on `queue`.
 final class AudioProcessWatcher: @unchecked Sendable {
     private let queue = DispatchQueue(label: "island.breaks.microphone")
-    private let onChange: @Sendable (Bool) -> Void
-    private let ownPID = ProcessInfo.processInfo.processIdentifier
+    private let onChange: @Sendable ([AudioProcessInput]) -> Void
     private var listListener: AudioObjectPropertyListenerBlock?
-    private var inputListeners: [AudioObjectID: AudioObjectPropertyListenerBlock] = [:]
+    /// One listener per process, on both its input and its output state.
+    private var listeners: [AudioObjectID: AudioObjectPropertyListenerBlock] = [:]
     private var pids: [AudioObjectID: pid_t] = [:]
-    private var last: Bool?
+    private var bundleIDs: [AudioObjectID: String] = [:]
+    private var last: [AudioProcessInput]?
 
     private static var listAddress = AudioObjectPropertyAddress(
         mSelector: kAudioHardwarePropertyProcessObjectList, mScope: kAudioObjectPropertyScopeGlobal,
         mElement: kAudioObjectPropertyElementMain)
-    private static var inputAddress = AudioObjectPropertyAddress(
-        mSelector: kAudioProcessPropertyIsRunningInput, mScope: kAudioObjectPropertyScopeGlobal,
-        mElement: kAudioObjectPropertyElementMain)
+    private static let watchedSelectors = [kAudioProcessPropertyIsRunningInput, kAudioProcessPropertyIsRunningOutput]
 
-    init(onChange: @escaping @Sendable (Bool) -> Void) {
+    init(onChange: @escaping @Sendable ([AudioProcessInput]) -> Void) {
         self.onChange = onChange
     }
 
@@ -641,47 +748,79 @@ final class AudioProcessWatcher: @unchecked Sendable {
                 AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, queue, listListener)
             }
             listListener = nil
-            for (process, listener) in inputListeners {
-                var address = Self.inputAddress
-                AudioObjectRemovePropertyListenerBlock(process, &address, queue, listener)
-            }
-            inputListeners = [:]
+            // A process that has gone has taken its listeners with it; removing them again only logs an error.
+            let alive = Set(Self.processObjects())
+            for (process, listener) in listeners where alive.contains(process) { removeListener(listener, from: process) }
+            listeners = [:]
             pids = [:]
+            bundleIDs = [:]
         }
     }
 
-    /// Re-reads the process list, listens to newcomers, drops the gone, and reports when the answer changes.
+    /// Re-reads the process list, listens to newcomers, drops the gone, and reports when anything changed.
     private func refresh() {
         guard listListener != nil else { return }
         let processes = Set(Self.processObjects())
-        for gone in Set(inputListeners.keys).subtracting(processes) {
-            var address = Self.inputAddress
-            if let listener = inputListeners[gone] {
-                AudioObjectRemovePropertyListenerBlock(gone, &address, queue, listener)
-            }
-            inputListeners[gone] = nil
+        // A process no longer in the list has no object to remove listeners from (CoreAudio logs "no object with
+        // given ID" for each try): only forget it.
+        for gone in Set(listeners.keys).subtracting(processes) {
+            listeners[gone] = nil
             pids[gone] = nil
+            bundleIDs[gone] = nil
         }
-        for process in processes where inputListeners[process] == nil {
+        for process in processes where listeners[process] == nil {
             let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.report() }
-            var address = Self.inputAddress
-            if AudioObjectAddPropertyListenerBlock(process, &address, queue, listener) == noErr {
-                inputListeners[process] = listener
+            var added = false
+            for selector in Self.watchedSelectors {
+                var address = Self.address(selector)
+                if AudioObjectAddPropertyListenerBlock(process, &address, queue, listener) == noErr { added = true }
             }
+            if added { listeners[process] = listener }
             pids[process] = Self.read(process, kAudioProcessPropertyPID, as: pid_t.self) ?? 0
+            bundleIDs[process] = Self.bundleID(of: process)
         }
         report()
     }
 
-    private func report() {
-        let states = pids.map { process, pid in
-            AudioProcessInput(pid: pid, isRunningInput: (Self.read(process, kAudioProcessPropertyIsRunningInput,
-                                                                   as: UInt32.self) ?? 0) != 0)
+    private func removeListener(_ listener: @escaping AudioObjectPropertyListenerBlock, from process: AudioObjectID) {
+        for selector in Self.watchedSelectors {
+            var address = Self.address(selector)
+            AudioObjectRemovePropertyListenerBlock(process, &address, queue, listener)
         }
-        let recording = MicrophoneUse.isRecording(states, excluding: ownPID)
-        guard recording != last else { return }
-        last = recording
-        onChange(recording)
+    }
+
+    private func report() {
+        let states = pids.keys.sorted().map { Self.state(of: $0, pid: pids[$0] ?? 0, bundleID: bundleIDs[$0]) }
+        guard states != last else { return }
+        last = states
+        onChange(states)
+    }
+
+    /// Every process with audio now, read directly (the break screen's check for a call app, once a second).
+    static func snapshot() -> [AudioProcessInput] {
+        processObjects().map { state(of: $0, pid: read($0, kAudioProcessPropertyPID, as: pid_t.self) ?? 0,
+                                     bundleID: bundleID(of: $0)) }
+    }
+
+    private static func state(of process: AudioObjectID, pid: pid_t, bundleID: String?) -> AudioProcessInput {
+        AudioProcessInput(pid: pid,
+                          isRunningInput: (read(process, kAudioProcessPropertyIsRunningInput, as: UInt32.self) ?? 0) != 0,
+                          isRunningOutput: (read(process, kAudioProcessPropertyIsRunningOutput, as: UInt32.self) ?? 0) != 0,
+                          bundleID: bundleID)
+    }
+
+    private static func address(_ selector: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
+        AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal,
+                                   mElement: kAudioObjectPropertyElementMain)
+    }
+
+    static func bundleID(of process: AudioObjectID) -> String? {
+        var address = address(kAudioProcessPropertyBundleID)
+        var id: Unmanaged<CFString>?
+        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        guard AudioObjectGetPropertyData(process, &address, 0, nil, &size, &id) == noErr, let id else { return nil }
+        let text = id.takeRetainedValue() as String
+        return text.isEmpty ? nil : text
     }
 
     static func processObjects() -> [AudioObjectID] {

@@ -2,18 +2,19 @@ import AppKit
 import SwiftUI
 import IslandCore
 
-/// Fades the island out while the frontmost app fills the island's screen, and tells the model whether it fills
-/// any screen (screen breaks pause for that).
+/// Fades an island out while the frontmost app fills that island's screen, each display on its own (all displays,
+/// 2026-11-02), and tells the model whether it fills any screen (screen breaks pause for that).
 @MainActor
 final class FullScreenWatcher {
     private let model: AppModel
-    private let screen: () -> NSScreen?
+    /// The screens that have an island.
+    private let screens: () -> [NSScreen]
     private var observers: [NSObjectProtocol] = []
     private var recheck: DispatchWorkItem?
 
-    init(model: AppModel, screen: @escaping () -> NSScreen?) {
+    init(model: AppModel, screens: @escaping () -> [NSScreen]) {
         self.model = model
-        self.screen = screen
+        self.screens = screens
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification] {
             observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
@@ -35,11 +36,15 @@ final class FullScreenWatcher {
 
     func check() {
         let sizes = Self.frontmostWindowSizes()
+        // On the notched display a full screen window sits below the notch (`FullScreenMatch`).
+        func filled(_ screen: NSScreen) -> Bool {
+            sizes.contains { FullScreenMatch.fills(window: $0, screen: screen.frame.size, topInset: screen.safeAreaInsets.top) }
+        }
         // Screen breaks pause for a full screen app on any display, whatever the hide setting.
-        model.frontmostIsFullScreen = NSScreen.screens.contains { sizes.contains($0.frame.size) }
-        let hide = Prefs.bool(.hideInFullScreen) && screen().map { sizes.contains($0.frame.size) } == true
-        guard model.isHiddenForFullScreen != hide else { return }
-        withAnimation(IslandMotion.contentOut.animation) { model.isHiddenForFullScreen = hide }
+        model.frontmostIsFullScreen = NSScreen.screens.contains(where: filled)
+        let hide = Prefs.bool(.hideInFullScreen) ? Set(screens().filter(filled).map(\.displayID)) : []
+        guard model.hiddenForFullScreen != hide else { return }
+        withAnimation(IslandMotion.contentOut.animation) { model.hiddenForFullScreen = hide }
     }
 
     /// The sizes of the frontmost app's normal (layer 0) windows on screen. A window as large as a screen means

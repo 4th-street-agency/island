@@ -11,6 +11,8 @@ struct GeneralSettings: View {
     @State private var launchAtLogin = LaunchAtLogin.isOn
     @State private var needsApproval = LaunchAtLogin.status == .requiresApproval
     @AppStorage(PrefKey.display.rawValue) private var display = "main"
+    @AppStorage(PrefKey.displayName.rawValue) private var displayName = ""
+    @State private var screens = NSScreen.screens.map(\.displayInfo)
     @AppStorage(PrefKey.hideInFullScreen.rawValue) private var hideInFullScreen = true
     @AppStorage(PrefKey.hideFromScreenCapture.rawValue) private var hideFromCapture = false
     @AppStorage(PrefKey.welcome.rawValue) private var welcome = true
@@ -41,12 +43,15 @@ struct GeneralSettings: View {
             }
             SettingsGroup(title: "Display") {
                 PickerRow(title: "Show the island on", selection: $display) {
-                    Text("Main display").tag("main")
-                    Text("Built-in display").tag("builtin")
-                    ForEach(NSScreen.screens, id: \.displayID) { screen in
-                        Text(screen.localizedName).tag(String(screen.displayID))
+                    ForEach(displayRows) { row in
+                        Text(row.title).tag(row.tag)
                     }
                 }
+                // The rows follow the displays as they connect and disconnect (stress test 2026-10-30, item 14).
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
+                    refreshDisplays()
+                }
+                .onChange(of: display) { _, _ in rememberDisplayName() }
                 ToggleRow(title: "Hide in full screen apps", isOn: $hideInFullScreen)
                 ToggleRow(title: "Hide from screenshots and screen sharing", isOn: $hideFromCapture)
             }
@@ -72,7 +77,29 @@ struct GeneralSettings: View {
                 }
             }
         }
-        .onAppear { refreshLaunchAtLogin() }
+        .onAppear {
+            refreshLaunchAtLogin()
+            refreshDisplays()
+        }
+    }
+
+    /// "Show the island on": Main, Built-in and All displays, each connected display (duplicate names numbered),
+    /// and the chosen display while it is unplugged (`DisplayPickerRows`).
+    private var displayRows: [DisplayPickerRow] {
+        DisplayPickerRows.rows(screens: screens, stored: display, storedName: displayName)
+    }
+
+    private func refreshDisplays() {
+        let now = NSScreen.screens.map(\.displayInfo)
+        if now != screens { screens = now }
+        rememberDisplayName()
+    }
+
+    /// Keeps the chosen display's name while it is connected, so its row can still say which one once it is not.
+    private func rememberDisplayName() {
+        guard let id = UInt32(display), screens.contains(where: { $0.id == id }),
+              let row = displayRows.first(where: { $0.tag == display }), row.title != displayName else { return }
+        displayName = row.title
     }
 
     private func refreshLaunchAtLogin() {
@@ -231,6 +258,7 @@ struct AgentsSettings: View {
     @AppStorage(PrefKey.claudeEnabled.rawValue) private var claude = true
     @AppStorage(PrefKey.codexEnabled.rawValue) private var codex = true
     @AppStorage(PrefKey.cursorEnabled.rawValue) private var cursor = true
+    @AppStorage(PrefKey.agentsDoneNotice.rawValue) private var doneNotice = true
 
     var body: some View {
         SettingsPageView(page: .agents) {
@@ -240,6 +268,9 @@ struct AgentsSettings: View {
                 ToggleRow(title: "Claude Code sessions", isOn: $claude)
                 ToggleRow(title: "Codex sessions and limits", isOn: $codex)
                 ToggleRow(title: "Cursor sessions", isOn: $cursor)
+                ToggleRow(title: "Show a notice when a session finishes",
+                          caption: "Only after it worked for at least a minute. Sessions that need you always show.",
+                          isOn: $doneNotice)
             }
             SettingsGroup(title: "Claude Code") {
                 SettingsRow(title: "Approval alerts and plan limits",
@@ -322,7 +353,9 @@ struct TraySettings: View {
                     .onChange(of: downloads) { _, on in if on { PermissionGate.release(.files) } }
             }
             SettingsGroup(title: "Clipboard history") {
-                ToggleRow(title: "Keep what I copy", caption: "Stored encrypted on this Mac.", isOn: $clipboard)
+                ToggleRow(title: "Keep what I copy",
+                          caption: "Stored encrypted on this Mac, up to \(ByteText.size(Int64(ClipboardStore.defaultMaxBytes))). When it fills up, the oldest images go first; pinned ones are kept. Very large images are kept at 2560 pixels on the long side.",
+                          isOn: $clipboard)
                 PickerRow(title: "Keep history for", selection: $retention) {
                     Text("1 day").tag(1)
                     Text("1 week").tag(7)

@@ -6,10 +6,12 @@ import IslandCore
 final class ThumbnailCache: ObservableObject {
     @Published private(set) var images: [UUID: NSImage] = [:]
     private var pending = Set<UUID>()
+    /// Items Quick Look could not draw: asked once, not on every render.
+    private var failed = Set<UUID>()
 
     func thumbnail(for item: TrayItem, url: URL?) -> NSImage? {
         if let image = images[item.id] { return image }
-        guard let url, !pending.contains(item.id) else { return nil }
+        guard let url, !pending.contains(item.id), !failed.contains(item.id) else { return nil }
         pending.insert(item.id)
         let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: 128, height: 128), scale: 2,
                                                    representationTypes: .thumbnail)
@@ -18,17 +20,18 @@ final class ThumbnailCache: ObservableObject {
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     self.pending.remove(item.id)
-                    if let image { self.images[item.id] = image }
+                    if let image { self.images[item.id] = image } else { self.failed.insert(item.id) }
                 }
             }
         }
         return nil
     }
 
-    /// The file changed (an edit was saved): the next request makes a new thumbnail.
+    /// The file changed (an edit was saved) or the item is gone: the next request makes a new thumbnail.
     func invalidate(_ id: UUID) {
         images[id] = nil
         pending.remove(id)
+        failed.remove(id)
     }
 }
 
@@ -45,18 +48,20 @@ struct TrayPage: View {
                               radii: IslandCorners(top: IslandMetrics.panelCardRadius, bottom: IslandMetrics.panelCardRadius))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             Group {
-                if tray.items.isEmpty && downloads.active.isEmpty {
+                if tray.items.isEmpty && downloads.active.isEmpty && tray.removals.isEmpty {
                     EmptyPanelState(symbol: "tray", title: "The tray is empty",
                                     detail: "Drag files, images or links here to keep them.")
                 } else {
                     VStack(alignment: .leading, spacing: 8) {
-                        // While selecting, the bar takes the download rows' place.
-                        if tray.selection.isEmpty {
+                        // While selecting, the bar takes the download rows' place; just after a Remove, Undo does.
+                        if !tray.selection.isEmpty {
+                            SelectionBar(tray: tray)
+                        } else if !tray.removals.isEmpty {
+                            RemovalBar(tray: tray)
+                        } else {
                             ForEach(downloads.active.prefix(2)) { progress in
                                 DownloadRow(progress: progress)
                             }
-                        } else {
-                            SelectionBar(tray: tray)
                         }
                         if !tray.items.isEmpty { TrayCardStrip(tray: tray) }
                         Spacer(minLength: 0)
@@ -65,6 +70,8 @@ struct TrayPage: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        // A click on empty space anywhere on the page clears the selection, not only within the card strip.
+        .background(Color.clear.contentShape(Rectangle()).onTapGesture { tray.clearSelection() })
     }
 }
 
@@ -104,8 +111,8 @@ struct TrayCardStrip: View {
                     case .single(let item):
                         TrayCard(item: item, tray: tray, thumbnails: tray.thumbnails)
                     case .stack(let items):
-                        if tray.openStacks.contains(entry.id) {
-                            StackPill(count: items.count) { tray.openStacks.remove(entry.id) }
+                        if tray.isOpen(entry) {
+                            StackPill(count: items.count) { tray.closeStack(entry) }
                             ForEach(items) { TrayCard(item: $0, tray: tray, thumbnails: tray.thumbnails) }
                         } else {
                             StackCard(entry: entry, tray: tray, thumbnails: tray.thumbnails)
@@ -129,7 +136,17 @@ struct TrayThumbnail: View {
         Group {
             switch item.kind {
             case .file, .image:
-                if let image = thumbnails.thumbnail(for: item, url: tray.store.fileURL(for: item)) {
+                if tray.isMissing(item) {
+                    // Moved or deleted outside Island: a distinct look, not the loading placeholder.
+                    placeholder("questionmark.folder")
+                        .overlay(alignment: .bottom) {
+                            Text("Missing")
+                                .font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
+                                .padding(.horizontal, 6).padding(.vertical, 2)
+                                .background(Capsule().fill(Color.black.opacity(0.7)))
+                                .padding(.bottom, 6)
+                        }
+                } else if let image = thumbnails.thumbnail(for: item, url: tray.store.fileURL(for: item)) {
                     Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
                 } else {
                     placeholder(item.kind == .image ? "photo" : "doc.fill")
@@ -192,6 +209,7 @@ struct TrayCard: View {
                 .lineLimit(1).truncationMode(.middle)
                 .frame(width: 84)
         }
+        .opacity(tray.isMissing(item) ? 0.5 : 1)
         .padding(6)
         .modifier(SelectionLook(state: tray.selection.state(of: [item.id]), hovering: hovering))
         .overlay(TrayCardInteraction(
@@ -219,22 +237,39 @@ struct TrayCard: View {
     /// The card's right-click menu; with a multi-selection that includes it, Copy and Remove act on all of it.
     private func cardMenu() -> NSMenu {
         let menu = NSMenu()
-        let many = tray.selection.contains(item.id) && tray.selection.count > 1
+        if tray.isMissing(item) {
+            // Nothing to open, copy or send: where it was, and a way out of the tray.
+            if tray.originalLocation(of: item) != nil {
+                menu.addItem(CaptureMenuItem(title: "Show Original Location") { tray.showOriginalLocation(of: item) })
+                menu.addItem(.separator())
+            }
+            addCopyAndRemove(to: menu, ids: [item.id], tray: tray, copy: false)
+            return menu
+        }
         menu.addItem(CaptureMenuItem(title: "Open") { tray.open(item) })
-        if item.kind == .image, FeatureSwitch.capture.isOn, let edit = tray.onEdit { menu.addItem(CaptureMenuItem(title: "Edit") { edit(item) }) }
+        if item.isImageFile, FeatureSwitch.capture.isOn, let edit = tray.onEdit { menu.addItem(CaptureMenuItem(title: "Edit") { edit(item) }) }
         if item.kind == .file || item.kind == .image {
             menu.addItem(CaptureMenuItem(title: "Reveal in Finder") { tray.reveal(item) })
         }
         menu.addItem(CaptureMenuItem(title: "AirDrop") { tray.airDrop(item) })
-        menu.addItem(CaptureMenuItem(title: many ? "Copy \(tray.selection.count) Items" : "Copy") {
-            many ? tray.copySelection() : tray.copy(item)
-        })
-        menu.addItem(.separator())
-        menu.addItem(CaptureMenuItem(title: many ? "Remove \(tray.selection.count) Items from Tray" : "Remove from Tray") {
-            many ? tray.removeSelection() : tray.remove(item)
-        })
+        addCopyAndRemove(to: menu, ids: [item.id], tray: tray)
         return menu
     }
+}
+
+/// Copy, a separator and Remove for a card's menu, the same on single and stack cards: they act on the whole
+/// selection when the card is fully selected, else on the card's own items (as a drag does).
+@MainActor
+private func addCopyAndRemove(to menu: NSMenu, ids: [UUID], tray: TrayFeature, copy: Bool = true) {
+    let targets = tray.dragItems(for: ids)
+    let many = targets.count > 1
+    if copy {
+        menu.addItem(CaptureMenuItem(title: many ? "Copy \(targets.count) Items" : "Copy") { tray.copy(items: targets) })
+        menu.addItem(.separator())
+    }
+    menu.addItem(CaptureMenuItem(title: many ? "Remove \(targets.count) Items from Tray" : "Remove from Tray") {
+        withAnimation(IslandMotion.contentOut.animation) { tray.remove(items: targets) }
+    })
 }
 
 /// A stack of screenshots (spec "Stacks"): the newest on top, two fanned behind, a count, "N captures".
@@ -275,16 +310,14 @@ struct StackCard: View {
                 if modifiers.contains(.command) || modifiers.contains(.shift) {
                     tray.click(entry.ids, modifiers: modifiers)
                 } else {
-                    tray.openStacks.insert(entry.id)
+                    tray.openStack(entry)
                 }
             },
             dragItems: { tray.dragItems(for: entry.ids) },
             menu: {
                 let menu = NSMenu()
-                menu.addItem(CaptureMenuItem(title: "Copy \(items.count) Captures") { tray.copy(items: items) })
-                menu.addItem(CaptureMenuItem(title: "Open Stack") { tray.openStacks.insert(entry.id) })
-                menu.addItem(.separator())
-                menu.addItem(CaptureMenuItem(title: "Remove \(items.count) from Tray") { tray.remove(items: items) })
+                menu.addItem(CaptureMenuItem(title: "Open Stack") { tray.openStack(entry) })
+                addCopyAndRemove(to: menu, ids: entry.ids, tray: tray)
                 return menu
             }))
         .scaleEffect(hovering ? 1.03 : 1)
@@ -310,6 +343,24 @@ struct StackPill: View {
         }
         .buttonStyle(.plain)
         .frame(maxHeight: .infinity)
+    }
+}
+
+/// Shown above the cards for a few seconds after a Remove: "Removed 6 items" and Undo.
+struct RemovalBar: View {
+    @ObservedObject var tray: TrayFeature
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "trash").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.6))
+            Text(tray.removals.title)
+                .font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                .lineLimit(1).fixedSize()
+            Spacer(minLength: 4)
+            Button("Undo") { withAnimation(IslandMotion.contentIn.animation) { tray.undoRemove() } }
+                .buttonStyle(TimerPillStyle(fill: .accentColor, foreground: .white, height: 22, font: 11))
+                .fixedSize()
+        }
     }
 }
 

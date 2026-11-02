@@ -61,6 +61,38 @@ public enum CaptureGeometry {
         return CGRect(x: x, y: y, width: side, height: side)
     }
 
+    /// Live mode's magnifier source (stress test item 5: a whole display every 0.5 s): a `side` square centred on
+    /// `point`, moved to stay on the display, in global points.
+    public static func liveRegion(around point: CGPoint, on display: CaptureDisplay, side: CGFloat = 160) -> CGRect {
+        let bounds = display.frame
+        let side = min(side, bounds.width, bounds.height)
+        let x = min(max(point.x - side / 2, bounds.minX), bounds.maxX - side)
+        let y = min(max(point.y - side / 2, bounds.minY), bounds.maxY - side)
+        return CGRect(x: x, y: y, width: side, height: side)
+    }
+
+    /// The pixels of `source` (local points, from `magnifierSource`) in a still of `stillArea` (local points: the whole
+    /// display, or a live region) at `scale`; nil when the still does not cover all of it.
+    public static func magnifierCrop(source: CGRect, stillArea: CGRect, scale: CGFloat) -> CGRect? {
+        guard stillArea.contains(source) else { return nil }
+        return CGRect(x: ((source.minX - stillArea.minX) * scale).rounded(),
+                      y: ((source.minY - stillArea.minY) * scale).rounded(),
+                      width: (source.width * scale).rounded(), height: (source.height * scale).rounded())
+    }
+
+    /// A thumbnail's pixel size: `size` (pixels) fitted inside `box` (points) at `scale`, never enlarged (stress test
+    /// item 3: the card decoded a full size capture for a 150 by 96 point box).
+    public static func thumbnailPixels(for size: CGSize, fitting box: CGSize, scale: CGFloat) -> CGSize {
+        guard size.width > 0, size.height > 0 else { return .zero }
+        let fit = min(1, box.width * scale / size.width, box.height * scale / size.height)
+        return CGSize(width: max(1, (size.width * fit).rounded()), height: max(1, (size.height * fit).rounded()))
+    }
+
+    /// The longest side, in pixels, of a thumbnail that fits `box` at `scale`, for decoders that take one number.
+    public static func thumbnailMaxPixel(fitting box: CGSize, scale: CGFloat) -> Int {
+        Int((max(box.width, box.height) * scale).rounded())
+    }
+
     /// `rect` moved by `dx`, `dy`, then moved back inside the display; its size never changes.
     public static func nudged(_ rect: CGRect, dx: CGFloat, dy: CGFloat, within display: CaptureDisplay) -> CGRect {
         let bounds = display.frame

@@ -48,14 +48,18 @@ final class AnnotateFeature {
         let controller = AnnotateWindowController(model: model, canvas: canvas)
         model.onClose = { [weak controller] in controller?.window?.performClose(nil) }
         model.onDone = { [weak self, weak controller, weak model] in
-            guard let self, let controller, let model else { return }
+            guard let self, let model, !model.isSaving else { return }
             model.commitPendingEdits()
-            if self.save(model) { controller.window?.close() }
+            let saving = model.document
+            Task { @MainActor in
+                // Marks added while it was saving stay open, unsaved, rather than being closed away.
+                if await self.save(model), model.document == saving { controller?.window?.close() }
+            }
         }
         model.onCopy = { [weak self, weak model] in
             guard let self, let model else { return }
             model.commitPendingEdits()
-            self.copy(model)
+            Task { @MainActor in await self.copy(model) }
         }
         controller.onClosed = { [weak self] in self?.closed(item.id) }
         if windows.isEmpty { previousApp = CaptureOverlayController.frontmostOtherApp() }
@@ -91,17 +95,24 @@ final class AnnotateFeature {
         }
     }
 
-    /// Done: renders, writes over the tray copy, copies when set, refreshes the card and the tray thumbnail. False
-    /// keeps the window open (writing failed, or the item was removed and not saved again).
-    func save(_ model: AnnotateModel) -> Bool {
+    /// Done: renders, writes over the tray copy, copies when set, refreshes the card and the tray thumbnail. The render,
+    /// the PNG and the write run off the main thread (stress test item 3), the Done button showing Saving meanwhile.
+    /// False keeps the window open (writing failed, or the item was removed and not saved again).
+    func save(_ model: AnnotateModel) async -> Bool {
         let item = model.item
         let target = AnnotateSave.target(for: item, hasChanges: model.hasChanges)
         if target == .skip { return true }
-        guard let png = rendered(model) else { return failed("Could not save the capture") }
+        guard !model.isSaving else { return false }
+        model.isSaving = true
+        defer { model.isSaving = false }
+        // The document as it is now, so the PNG and its point size agree even if an edit lands while it renders.
+        let document = model.document
+        guard let output = await rendered(model, document: document) else { return failed("Could not save the capture") }
+        let pointSize = document.renderedSize
         if case .newCopy(let name) = target {
             // A macOS screenshot or a non-PNG is never overwritten (final review I-3): the edit is a new tray copy.
-            guard let copy = tray.addCapture(png, name: name) else { return failed("Could not save the capture") }
-            finishSave(png, item: copy)
+            guard let copy = tray.addCapture(output.png, name: name) else { return failed("Could not save the capture") }
+            finishSave(output, pointSize: pointSize, item: copy)
             return true
         }
         guard tray.items.contains(where: { $0.id == item.id }), let url = tray.fileURL(for: item) else {
@@ -110,35 +121,38 @@ final class AnnotateFeature {
             alert.addButton(withTitle: "Save as New")
             alert.addButton(withTitle: "Cancel")
             guard alert.runModal() == .alertFirstButtonReturn,
-                  let copy = tray.addCapture(png, name: item.name) else { return false }
-            finishSave(png, item: copy)
+                  let copy = tray.addCapture(output.png, name: item.name) else { return false }
+            finishSave(output, pointSize: pointSize, item: copy)
             return true
         }
-        do {
-            try png.write(to: url, options: .atomic)
-        } catch {
-            return failed("Could not save the capture")
-        }
-        finishSave(png, item: item)
+        let png = output.png
+        let written = await Task.detached(priority: .userInitiated) {
+            (try? png.write(to: url, options: .atomic)) != nil
+        }.value
+        guard written else { return failed("Could not save the capture") }
+        finishSave(output, pointSize: pointSize, item: item)
         return true
     }
 
-    private func finishSave(_ png: Data, item: TrayItem) {
-        if Prefs.bool(.captureCopy) { CaptureFeature.copyToPasteboard(png) }
+    private func finishSave(_ output: (image: CGImage, png: Data), pointSize: CGSize, item: TrayItem) {
+        if Prefs.bool(.captureCopy) { Task { @MainActor in await CaptureFeature.copyToPasteboard(output.png) } }
         tray.thumbnails.invalidate(item.id)
         tray.objectWillChange.send()
-        capture.refreshCard(for: item)
+        capture.refreshCard(for: item, image: output.image, pointSize: pointSize)
     }
 
-    func copy(_ model: AnnotateModel) {
-        if let png = rendered(model) { CaptureFeature.copyToPasteboard(png) }
+    func copy(_ model: AnnotateModel) async {
+        if let output = await rendered(model) { await CaptureFeature.copyToPasteboard(output.png) }
     }
 
-    private func rendered(_ model: AnnotateModel) -> Data? {
-        guard let image = MarkRenderer.render(model.document, image: model.image, imageScale: model.imageScale) else {
-            return nil
-        }
-        return MarkRenderer.png(image, pointSize: model.document.renderedSize)
+    /// The document drawn at full size and its PNG, made off the main thread.
+    private func rendered(_ model: AnnotateModel, document: MarkDocument? = nil) async -> (image: CGImage, png: Data)? {
+        let document = document ?? model.document, image = model.image, scale = model.imageScale
+        return await Task.detached(priority: .userInitiated) { () -> (image: CGImage, png: Data)? in
+            guard let rendered = MarkRenderer.render(document, image: image, imageScale: scale),
+                  let png = MarkRenderer.png(rendered, pointSize: document.renderedSize) else { return nil }
+            return (rendered, png)
+        }.value
     }
 
     private func failed(_ message: String) -> Bool {
