@@ -8,11 +8,16 @@ final class PinnedCaptures {
     private var windows: [PinnedCaptureWindow] = []
     /// Set by `CaptureFeature`: the Capture page's save folder.
     var saveFolder: () -> URL = { FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop") }
+    /// Set by `CaptureFeature`: a peek for the pin menu's Save, with the saved file or nil when it failed (stress test
+    /// item 9: it failed silently).
+    var onSaved: (URL?) -> Void = { _ in }
 
     var hasLocked: Bool { windows.contains { $0.isLocked } }
 
-    func pin(image: NSImage, pointSize: CGSize) {
-        guard let screen = NSScreen.main else { return }
+    /// Opens on `screen`, the capture's own display (stress test item 9), or the main screen when it is gone. `source`
+    /// is the PNG the pin shows, which Save and Copy reuse while it still exists.
+    func pin(image: NSImage, pointSize: CGSize, source: URL? = nil, on screen: NSScreen? = nil) {
+        guard let screen = screen ?? NSScreen.main else { return }
         let limit = CGSize(width: screen.visibleFrame.width * 0.6, height: screen.visibleFrame.height * 0.6)
         let fit = min(1, limit.width / pointSize.width, limit.height / pointSize.height)
         let size = CGSize(width: (pointSize.width * fit).rounded(), height: (pointSize.height * fit).rounded())
@@ -20,6 +25,8 @@ final class PinnedCaptures {
         let window = PinnedCaptureWindow(image: image, frame: CGRect(origin: origin, size: size), fullSize: pointSize)
         window.onClose = { [weak self, weak window] in self?.windows.removeAll { $0 === window } }
         window.saveFolder = saveFolder
+        window.source = source
+        window.onSaved = { [weak self] url in self?.onSaved(url) }
         windows.append(window)
         window.makeKeyAndOrderFront(nil)
     }
@@ -34,6 +41,9 @@ final class PinnedCaptureWindow: NSPanel {
     private(set) var isLocked = false
     var onClose: () -> Void = {}
     var saveFolder: () -> URL = { FileManager.default.homeDirectoryForCurrentUser }
+    /// The PNG shown, if it came from one.
+    var source: URL?
+    var onSaved: (URL?) -> Void = { _ in }
     private let imageView: NSImageView
     private let closeButton: NSButton
 
@@ -139,19 +149,31 @@ final class PinnedCaptureWindow: NSPanel {
         return menu
     }
 
+    /// The pin's PNG, read or encoded off the main thread: the source file while it exists, else the image itself.
+    private func pngData() async -> Data? {
+        let source = source, image = imageView.image
+        return await Task.detached(priority: .userInitiated) { () -> Data? in
+            if let source, let data = try? Data(contentsOf: source) { return data }
+            return image?.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:))?.representation(using: .png, properties: [:])
+        }.value
+    }
+
     @objc private func copyImage() {
-        guard let png = imageView.image?.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:))?
-            .representation(using: .png, properties: [:]) else { return }
-        CaptureFeature.copyToPasteboard(png)
+        Task { @MainActor in
+            guard let png = await pngData() else { return }
+            await CaptureFeature.copyToPasteboard(png)
+        }
     }
 
     @objc private func saveImage() {
-        guard let png = imageView.image?.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:))?
-            .representation(using: .png, properties: [:]) else { return }
         let url = CaptureNaming.unique(CaptureNaming.savedName(at: Date()), in: saveFolder()) {
             FileManager.default.fileExists(atPath: $0.path)
         }
-        try? png.write(to: url)
+        Task { @MainActor in
+            guard let png = await pngData() else { return onSaved(nil) }
+            let saved = await Task.detached(priority: .userInitiated) { (try? png.write(to: url)) != nil }.value
+            onSaved(saved ? url : nil)
+        }
     }
 
     @objc private func setOpacity(_ sender: NSMenuItem) {
