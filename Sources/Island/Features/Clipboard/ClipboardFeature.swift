@@ -111,9 +111,10 @@ final class ClipboardFeature: ObservableObject, IslandFeature {
     private func poll() {
         let pasteboard = NSPasteboard.general
         let count = pasteboard.changeCount
-        guard count != lastChangeCount else { return }
+        // Not advanced while the store is still opening, so the copy then is recorded once it is open.
+        guard count != lastChangeCount, worker != nil else { return }
         lastChangeCount = count
-        guard count != ownWriteCount, worker != nil else { return }
+        guard count != ownWriteCount else { return }
         let types = pasteboard.types?.map(\.rawValue) ?? []
         let source = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         guard ClipboardFilter.shouldRecord(types: types, sourceApp: source, ignoredApps: ignoredApps) else { return }
