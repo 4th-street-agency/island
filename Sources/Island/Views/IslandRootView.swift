@@ -4,6 +4,7 @@ import IslandCore
 
 struct IslandRootView: View {
     @ObservedObject var model: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let size = model.metrics.size(for: model.shapeKind)
@@ -32,11 +33,22 @@ struct IslandRootView: View {
                 ZStack(alignment: .top) {
                     ZStack(alignment: .top) {
                         if let hex = model.glowHex, let glow = Color(hex: hex) {
-                            GlowPulse(shape: shape, color: glow)
+                            // Reduce Motion holds it still.
+                            GlowPulse(shape: shape, color: glow, paused: reduceMotion)
                         }
+                        // Both fills are layered and the glass fades on the panel opening or closing: switching the
+                        // fill with the target shape turned the still large, collapsing panel black for a moment.
+                        let shadow = Color.black.opacity(model.shapeKind == .expanded ? 0.4 : 0)
                         shape
-                            .fill(model.usesGlass ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(Color.black))
-                            .shadow(color: .black.opacity(model.shapeKind == .expanded ? 0.4 : 0), radius: 20, y: 10)
+                            .fill(Color.black)
+                            .shadow(color: shadow, radius: 20, y: 10)
+                            .animation(IslandMotion.contentOut.animation) { $0.opacity(model.showsGlass ? 0 : 1) }
+                        if model.glassPanel {
+                            shape
+                                .fill(.ultraThinMaterial)
+                                .shadow(color: shadow, radius: 20, y: 10)
+                                .animation(IslandMotion.contentOut.animation) { $0.opacity(model.showsGlass ? 1 : 0) }
+                        }
                         if model.showsOutline {
                             shape.stroke(Color.white.opacity(0.14), lineWidth: 1)
                         }
@@ -59,6 +71,12 @@ struct IslandRootView: View {
                 .contentShape(cutout)
                 .gesture(pressGesture, including: model.shapeKind == .expanded || model.shapeKind == .captureCard
                     ? .subviews : .all)
+                // The press gesture is invisible to VoiceOver. Collapsed, the island is one button that does what a
+                // click does; open, it is a group of the panel's own controls.
+                .accessibilityElement(children: collapsed ? .combine : .contain)
+                .accessibilityLabel(accessibilityLabel)
+                .accessibilityAddTraits(collapsed ? .isButton : [])
+                .accessibilityAction { model.send(.click) }
                 .scaleEffect(model.interactionScale, anchor: .top)
             }
             .frame(width: IslandMetrics.canvas.width, height: layerHeight, alignment: .topLeading)
@@ -69,6 +87,15 @@ struct IslandRootView: View {
         .opacity(model.isHidden ? 0 : 1)
         .environment(\.colorScheme, .dark)
         .environment(\.islandNotch, model.metrics.notch)
+    }
+
+    /// The capture card and the panel have buttons of their own.
+    private var collapsed: Bool { model.shapeKind != .expanded && model.shapeKind != .captureCard }
+
+    private var accessibilityLabel: String {
+        guard collapsed, let primary = model.primary else { return "Island" }
+        let title = primary.kind == .nowPlaying ? model.media.nowPlaying?.title : nil
+        return "Island, " + primary.spokenLabel(title: title)
     }
 
     private var pressGesture: some Gesture {

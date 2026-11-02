@@ -29,6 +29,9 @@ final class AppModel: ObservableObject {
     var isHidden: Bool { isUserHidden || isHiddenForFullScreen }
     /// Set by the window controller so the hit area updates the moment the island hides or shows.
     var onHiddenChange: (() -> Void)?
+    /// Set by the window controller so the hit area follows the shape (and the child circle) under a pointer that
+    /// has not moved: a peek growing under it, a panel shrinking away from it.
+    var onShapeChange: (() -> Void)?
     /// Debug-only, in-memory simulation of a physical notch (`island://debug?forceNotch=on|off`), so
     /// notch style can be checked on a Mac with no notch. Never persisted; the window controller mixes
     /// this into whatever `ScreenLocator` reports for the real screen.
@@ -61,6 +64,8 @@ final class AppModel: ObservableObject {
     private var exitWork: DispatchWorkItem?
     private var isPressed = false
     private var childHovering = false
+    /// The pointer is over the island right now, with no hover delay: it drives the hover scale.
+    private var pointerOver = false
     private var childPressed = false
     /// The collapsed shape the child last sat beside, so one merging back as the panel opens keeps its place.
     private var childBesideKind: IslandShapeKind = .compact
@@ -130,7 +135,10 @@ final class AppModel: ObservableObject {
         }
     }
 
-    var usesGlass: Bool { shapeKind == .expanded && Prefs.bool(.glassPanel) }
+    /// Settings > Island > Glass panel.
+    var glassPanel: Bool { Prefs.bool(.glassPanel) }
+    /// The glass shows while the panel is open; the root view fades it in and out on this, not on the shape.
+    var showsGlass: Bool { machine.isExpanded && glassPanel }
     var showsOutline: Bool { Prefs.bool(.contrastOutline) }
     /// Pink glow while an agent is waiting on the user.
     var glowHex: String? { primary?.kind == .agentWaiting && shapeKind != .expanded ? "#FF5FA2" : nil }
@@ -151,11 +159,7 @@ final class AppModel: ObservableObject {
         defaultsObserver = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                self.reloadPrefs()
-                for feature in self.features { feature.syncWithPrefs() }
-            }
+            MainActor.assumeIsolated { self?.prefsChanged() }
         }
         ticker = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -166,6 +170,26 @@ final class AppModel: ObservableObject {
             }
         }
     }
+
+    /// UserDefaults posts its change notification on the writing thread, at once, and AppKit writes defaults during
+    /// SwiftUI layout (the Settings window's split view and frame autosave). Reloading right there published the state
+    /// machine, `objectWillChange` and every feature's state from inside a view update: the bursts of 16 to 20
+    /// "Publishing changes from within view updates" warnings (2026-10-27, 10-29 and 10-30, one instant each). The
+    /// reload now runs on the next turn of the main run loop, once for any number of changes.
+    private func prefsChanged() {
+        guard !prefsReloadPending else { return }
+        prefsReloadPending = true
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.prefsReloadPending = false
+                self.reloadPrefs()
+                for feature in self.features { feature.syncWithPrefs() }
+            }
+        }
+    }
+
+    private var prefsReloadPending = false
 
     func reloadPrefs() {
         machine.expandOnHover = Prefs.bool(.expandOnHover)
@@ -190,7 +214,11 @@ final class AppModel: ObservableObject {
         // The screen's metrics never know the peek on show; keep its measured width.
         var next = newMetrics
         next.peekContentWidth = metrics.peekContentWidth
-        if next != metrics { metrics = next }
+        guard next != metrics else { return }
+        let styleChanged = next.isNotchStyle != metrics.isNotchStyle
+        metrics = next
+        // Moving between a notched and a floating display changes what may hold the pill.
+        if styleChanged { refresh() }
     }
 
     func apply(_ update: ActivityUpdate) {
@@ -233,7 +261,7 @@ final class AppModel: ObservableObject {
         guard !inputs.isEmpty else { return }
         let wasExpanded = machine.isExpanded
         var next = machine
-        for input in inputs { next.handle(input, primary: primary) }
+        for input in inputs { next.handle(input, primary: inputPrimary) }
         machine = next
         // The tray's selection and open stacks last only while the Tray tab is open.
         if !machine.isExpanded || machine.selectedTab != .tray {
@@ -244,7 +272,8 @@ final class AppModel: ObservableObject {
         refresh()
         if machine.isExpanded != wasExpanded {
             // A click (on the island or its child) or a swipe down (also what the menu bar item and debug URLs send)
-            // is explicit intent; opening on hover is not, so a hover-opened panel never takes the keyboard.
+            // is explicit intent; opening on hover is not, so a hover-opened panel takes the keyboard only once it is
+            // clicked or the tray has a selection (`IslandWindowController`).
             let explicit = inputs.contains { input in
                 if case .clickChild = input { return true }
                 return input == .click || input == .swipeDown
@@ -253,14 +282,30 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// The primary as the state machine sees it. The "Allow Screen Recording" peek opens System Settings on a click
+    /// (`send(_:)` above), so it is click actionable too: it comes from Capture's shared peek helper, which has no
+    /// flag of its own.
+    private var inputPrimary: LiveActivity? {
+        guard var current = primary, current.id == CaptureFeature.permissionID else { return primary }
+        current.clickActionable = true
+        return current
+    }
+
     /// Set by the window controller: the panel takes the keyboard (for Escape) only when opened on purpose,
     /// and gives it back as soon as it closes. Arguments: expanded, opened by explicit intent.
     var onExpandedChange: ((Bool, Bool) -> Void)?
+    /// Set by the window controller: makes the open panel key, for a tray selection made in a panel opened on hover.
+    var onWantsKeyboard: (() -> Void)?
 
     /// Recomputes the winning activity and shape; animates only when something visible changes.
     func refresh(now: Date = Date()) {
+        let oldKind = shapeKind
+        let hadChild = child != nil
+        defer { if shapeKind != oldKind || (child != nil) != hadChild { onShapeChange?() } }
         arbiter.prune(now: now)
-        let newPrimary = arbiter.primary(now: now)
+        // In notch style the break live activity keeps to the side circle (`LiveActivity.preferSideCircle`).
+        let notchStyle = metrics.isNotchStyle
+        let newPrimary = arbiter.primary(now: now, notchStyle: notchStyle)
         let newKind = machine.shapeKind(primary: newPrimary)
         let newKey = Self.contentKey(kind: newKind, primary: newPrimary)
         // The floating peek pill fits its text: measured here so the width springs with the shape change.
@@ -281,7 +326,7 @@ final class AppModel: ObservableObject {
         }
         // The child splits out of the island or merges back into it on its own spring; with the same id it only
         // updates (its ring, its artwork) in place.
-        let newChild = machine.child(arbiter.child(now: now))
+        let newChild = machine.child(arbiter.child(now: now, notchStyle: notchStyle))
         if newChild?.id != child?.id {
             let old = child
             child = newChild
@@ -359,6 +404,8 @@ final class AppModel: ObservableObject {
     /// (Done, or the last selected item removed), the panel closes as if the pointer had just left.
     func syncTrayHold() {
         let hold = machine.isExpanded && machine.selectedTab == .tray && !tray.selection.isEmpty
+        // A selection is for the keyboard too (Escape, Command-A, Command-C), even in a panel opened on hover.
+        if hold { onWantsKeyboard?() }
         guard hold != machine.holdsOpen else { return }
         var next = machine
         next.holdsOpen = hold
@@ -388,8 +435,11 @@ final class AppModel: ObservableObject {
             }
             if inside { hoverWork = work } else { exitWork = work }
             DispatchQueue.main.asyncAfter(deadline: .now() + (inside ? Prefs.double(.hoverDelay) : 0.6), execute: work)
+            setPointerOver(false)
             return
         }
+        // The hover scale answers at once; the hover delay only holds back opening the panel (stress test 2026-10-30).
+        setPointerOver(inside)
         hoverWork?.cancel()
         exitWork?.cancel()
         let delay = inside ? Prefs.double(.hoverDelay) : (machine.isExpanded ? 0.35 : 0)
@@ -398,6 +448,12 @@ final class AppModel: ObservableObject {
         }
         if inside { hoverWork = work } else { exitWork = work }
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    private func setPointerOver(_ over: Bool) {
+        guard pointerOver != over else { return }
+        pointerOver = over
+        updateScale()
     }
 
     /// The pointer is over the child circle (no delay: it only scales the circle, it never opens anything).
@@ -420,8 +476,9 @@ final class AppModel: ObservableObject {
     }
 
     private func updateChildScale() {
+        // Reduce Motion skips the hover scale; the press still answers.
         let target: CGFloat = childPressed ? CGFloat(IslandMotion.pressScale)
-            : childHovering ? CGFloat(IslandMotion.hoverScale) : 1
+            : childHovering && !ReduceMotion.isOn ? CGFloat(IslandMotion.hoverScale) : 1
         guard target != childScale else { return }
         let spring = childPressed ? IslandMotion.pressRelease
             : target > childScale ? IslandMotion.hoverIn : IslandMotion.hoverOut
@@ -437,8 +494,10 @@ final class AppModel: ObservableObject {
         let target: CGFloat
         if machine.isExpanded || shapeKind == .captureCard { target = 1 }
         else if isPressed { target = CGFloat(IslandMotion.pressScale) }
-        // Beside a child the hover stops short of the circle (IslandMetrics.hoverScale).
-        else if machine.isHovering { target = CGFloat(metrics.hoverScale(for: shapeKind, besideChild: child != nil)) }
+        // Beside a child the hover stops short of the circle (IslandMetrics.hoverScale). Reduce Motion skips it.
+        else if pointerOver, !ReduceMotion.isOn {
+            target = CGFloat(metrics.hoverScale(for: shapeKind, besideChild: child != nil))
+        }
         else { target = 1 }
         guard target != interactionScale else { return }
         let spring: SpringSpec

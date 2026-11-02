@@ -38,7 +38,8 @@ struct GenericCompactView: View {
                         .frame(width: height - 7, height: height - 7)
                 }
                 if activity.presentation == .compactWide, let title = activity.title {
-                    TickerText(text: title, canHide: activity.symbol != nil)
+                    // Two cycles, then it rests: a meeting title shows for minutes (stress test 2026-10-30).
+                    TickerText(text: title, canHide: activity.symbol != nil, cycles: 2)
                 }
             }
         } right: {

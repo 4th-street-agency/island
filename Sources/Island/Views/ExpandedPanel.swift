@@ -34,10 +34,17 @@ struct ExpandedPanel: View {
         let size = model.metrics.size(for: .expanded)
         VStack(spacing: 10) {
             PanelHeader(model: model)
-            // Only when every feature with a page is switched off is the selected tab hidden.
+            // Only when every feature with a page is switched off is the selected tab hidden: say so, rather than
+            // open on a blank page.
             Group {
                 if !model.machine.hiddenTabs.contains(model.machine.selectedTab) {
                     PanelPage(model: model, tab: model.machine.selectedTab)
+                } else {
+                    EmptyPanelState(symbol: "square.dashed", title: "Nothing to show",
+                                    detail: "Every feature with a page is off.",
+                                    action: (title: "Open Settings", run: {
+                                        NotificationCenter.default.post(name: .islandOpenSettings, object: nil)
+                                    }))
                 }
             }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -72,6 +79,7 @@ struct PanelHeader: View {
                 }
                 .buttonStyle(.plain)
                 .help(tab.title)
+                .accessibilityLabel(tab.title)
             }
             Spacer()
             HeaderAccessories(model: model)
@@ -79,13 +87,28 @@ struct PanelHeader: View {
     }
 }
 
-/// Keep awake, timer and settings controls on the right of the panel header.
+/// Keep awake, timer, capture and settings controls on the right of the panel header.
 struct HeaderAccessories: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
         HStack(spacing: 2) {
             UtilityControls(model: model)
+            // Capture had no way in from the panel (stress test 2026-10-30). The panel closes first, so the menu drops
+            // from the island and the panel is never in the shot.
+            if model.enabledFeatures.contains(.capture) {
+                Button {
+                    model.send(.escape)
+                    DispatchQueue.main.async { model.capture.showMenu() }
+                } label: {
+                    HeaderIcon(symbol: "camera.viewfinder")
+                }
+                .buttonStyle(PressScaleStyle())
+                // The menu's own shortcut, ⌥⇧5 unless changed in Settings; none when it is off.
+                .help(CaptureShortcut(stored: Prefs.string(.captureShortcutMenu))
+                    .map { "Capture and record (\($0.display))" } ?? "Capture and record")
+                .accessibilityLabel("Capture and record")
+            }
             HeaderBattery()
             Button {
                 NotificationCenter.default.post(name: .islandOpenSettings, object: nil)

@@ -62,6 +62,27 @@ extension ActivityKind {
     }
 }
 
+extension ActivityKind {
+    /// What VoiceOver calls an activity of this kind, before its own title and value.
+    public var spokenName: String {
+        switch self {
+        case .hud: return "Level"
+        case .trayDrop: return "Tray"
+        case .agentWaiting, .agentDone: return "Agent"
+        case .screenBreak: return "Breaks"
+        case .meeting: return "Meeting"
+        case .notice: return "Notice"
+        case .charging: return "Battery"
+        case .accessory: return "Accessory"
+        case .screenshot: return "Capture"
+        case .timer: return "Timer"
+        case .download: return "Download"
+        case .nowPlaying: return "Now Playing"
+        case .keepAwake: return "Keep Awake"
+        }
+    }
+}
+
 public struct LiveActivity: Identifiable, Equatable, Sendable {
     public enum Presentation: String, Sendable {
         case compact, compactWide, peek, card
@@ -83,11 +104,18 @@ public struct LiveActivity: Identifiable, Equatable, Sendable {
     public var videoName: String?
     /// Whether it may show as the island's child circle beside another activity. A peek never does.
     public var isOngoing: Bool
+    /// In notch style it never takes the island's pill: it shows as the child circle beside whatever the island shows,
+    /// or beside the bare notch when nothing else is live (the break live activity, Isaac 2026-10-30).
+    public var preferSideCircle: Bool
+    /// A click on the collapsed island does something of its own for it (jump to the agent, cancel the countdown,
+    /// open System Settings), so hovering never opens the panel over it (`IslandStateMachine`).
+    public var clickActionable: Bool
 
     public init(id: String, kind: ActivityKind, presentation: Presentation, startedAt: Date,
                 expiresAt: Date? = nil, title: String? = nil, subtitle: String? = nil,
                 symbol: String? = nil, tintHex: String? = nil, progress: Double? = nil,
-                priority: Int? = nil, videoName: String? = nil, ongoing: Bool? = nil) {
+                priority: Int? = nil, videoName: String? = nil, ongoing: Bool? = nil,
+                preferSideCircle: Bool = false, clickActionable: Bool = false) {
         self.id = id
         self.kind = kind
         self.presentation = presentation
@@ -101,6 +129,8 @@ public struct LiveActivity: Identifiable, Equatable, Sendable {
         self.progress = progress
         self.videoName = videoName
         self.isOngoing = presentation != .peek && presentation != .card && (ongoing ?? kind.isOngoingByDefault)
+        self.preferSideCircle = preferSideCircle
+        self.clickActionable = clickActionable
     }
 
     public var shapeKind: IslandShapeKind {
@@ -110,6 +140,22 @@ public struct LiveActivity: Identifiable, Equatable, Sendable {
         case .peek: return .peek
         case .card: return .captureCard
         }
+    }
+
+    /// A notice that shows for a moment: a peek, or a timed compact such as a headset connecting. Not the HUD, which
+    /// is live feedback, and not the capture card. The arbiter ranks notices above ongoing activities and lets them
+    /// wait their turn behind higher ones (`ActivityArbiter.noticePriority`).
+    public var isNotice: Bool {
+        expiresAt != nil && !isOngoing && presentation != .card && kind != .hud
+    }
+
+    /// The VoiceOver label: the kind, then the title and the value ("Timer, 12:34", "Now Playing, Song"). `title`
+    /// stands in for an activity that keeps its title elsewhere (Now Playing's track).
+    public func spokenLabel(title override: String? = nil) -> String {
+        [kind.spokenName, override ?? title, subtitle]
+            .compactMap { $0 }
+            .filter { !$0.isEmpty }
+            .joined(separator: ", ")
     }
 
     public func isExpired(at now: Date) -> Bool {

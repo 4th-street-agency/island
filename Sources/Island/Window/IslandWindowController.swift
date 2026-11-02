@@ -10,6 +10,8 @@ final class IslandWindowController {
     private var scroll: ScrollGestureMonitor?
     private var dragWatcher: DragWatcher?
     private var keyMonitor: Any?
+    private var clickMonitor: Any?
+    private var escapeMonitor: Any?
     private var observers: [NSObjectProtocol] = []
 
     init(model: AppModel) {
@@ -48,6 +50,10 @@ final class IslandWindowController {
         ) { [weak self] _ in MainActor.assumeIsolated { self?.reposition() } })
         applyPrefs()
         model.onHiddenChange = { [weak self] in self?.tracker?.update() }
+        // On the next turn of the run loop: a hover change can publish to the hub, which refreshes the model again.
+        model.onShapeChange = { [weak self] in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.tracker?.update() } }
+        }
         model.onExpandedChange = { [weak self] expanded, explicit in self?.expandedChanged(expanded, explicit: explicit) }
         model.capture.menuAnchor = { [weak self] in
             guard let self else { return nil }
@@ -62,9 +68,8 @@ final class IslandWindowController {
                 guard let self, event.window === self.panel, self.model.machine.isExpanded else { return false }
                 let tray = self.model.tray
                 let onTray = self.model.machine.selectedTab == .tray
-                if keyCode == 53 {
-                    // The first Escape clears a tray selection; the next closes the panel.
-                    if onTray, !tray.selection.isEmpty { tray.clearSelection() } else { self.model.send(.escape) }
+                if keyCode == Self.escapeKey {
+                    self.escapePressed()
                     return true
                 }
                 guard onTray, command else { return false }
@@ -81,6 +86,20 @@ final class IslandWindowController {
                 }
             }
             return handled ? nil : event
+        }
+        // A panel opened on hover is not key, so its keys went to the app behind (stress test 2026-10-30). A click
+        // anywhere in the open panel makes it key, so Escape, Command-A and Command-C reach it from then on.
+        clickMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+            MainActor.assumeIsolated {
+                guard let self, event.window === self.panel, self.model.machine.isExpanded,
+                      !self.panel.isKeyWindow else { return }
+                self.panel.makeKey()
+            }
+            return event
+        }
+        model.onWantsKeyboard = { [weak self] in
+            guard let self, !self.panel.isKeyWindow else { return }
+            self.panel.makeKey()
         }
         dragWatcher = DragWatcher(
             onChange: { [weak self] dragging in
@@ -100,11 +119,38 @@ final class IslandWindowController {
     private func expandedChanged(_ expanded: Bool, explicit: Bool) {
         // A click on the child opens the panel under a pointer that has not moved: it is over the panel now.
         tracker?.update()
+        watchEscapeWhileOpen(expanded)
         if expanded {
             if explicit { panel.makeKey() }
         } else if panel.isKeyWindow {
             panel.orderOut(nil)
             panel.orderFrontRegardless()
+        }
+    }
+
+    private static let escapeKey: UInt16 = 53
+
+    /// The first Escape clears a tray selection; the next closes the panel.
+    private func escapePressed() {
+        let tray = model.tray
+        if model.machine.selectedTab == .tray, !tray.selection.isEmpty { tray.clearSelection() } else { model.send(.escape) }
+    }
+
+    /// While the panel is open and not key (opened on hover, nothing clicked yet), Escape still closes it, through a
+    /// global monitor that exists only while the panel is open. It sees the key without taking it from the app in
+    /// front, and needs the Accessibility permission (the one the volume HUD asks for); without it, it never fires.
+    private func watchEscapeWhileOpen(_ open: Bool) {
+        if open, escapeMonitor == nil {
+            escapeMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard event.keyCode == Self.escapeKey else { return }
+                MainActor.assumeIsolated {
+                    guard let self, self.model.machine.isExpanded, !self.panel.isKeyWindow else { return }
+                    self.escapePressed()
+                }
+            }
+        } else if !open, let monitor = escapeMonitor {
+            NSEvent.removeMonitor(monitor)
+            escapeMonitor = nil
         }
     }
 

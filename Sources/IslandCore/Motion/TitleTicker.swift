@@ -58,10 +58,19 @@ public enum TitleTicker {
         return startHold + overflow / speed + endHold + fadeOut + fadeIn
     }
 
-    /// Offset and opacity `elapsed` seconds after the ticker started (time before that counts as the start).
-    public static func frame(elapsed: Double, textWidth: Double, frameWidth: Double) -> Frame {
+    /// How long a ticker limited to `cycles` scrolls before it rests at the start; nil when it never stops.
+    public static func scrollingTime(cycles: Int?, textWidth: Double, frameWidth: Double) -> Double? {
+        cycles.map { Double(max(0, $0)) * cycleLength(textWidth: textWidth, frameWidth: frameWidth) }
+    }
+
+    /// Offset and opacity `elapsed` seconds after the ticker started (time before that counts as the start). With
+    /// `cycles` it runs that many and then rests at the start (the compact title, 2026-10-30); nil repeats forever.
+    public static func frame(elapsed: Double, textWidth: Double, frameWidth: Double, cycles: Int? = nil) -> Frame {
         let overflow = overflow(textWidth: textWidth, frameWidth: frameWidth)
         guard overflow > 0, elapsed > 0 else { return Frame(offset: 0, opacity: 1) }
+        if let limit = scrollingTime(cycles: cycles, textWidth: textWidth, frameWidth: frameWidth), elapsed >= limit {
+            return Frame(offset: 0, opacity: 1)
+        }
         let cycle = cycleLength(textWidth: textWidth, frameWidth: frameWidth)
         var t = elapsed.truncatingRemainder(dividingBy: cycle)
         if t <= startHold { return Frame(offset: 0, opacity: 1) }

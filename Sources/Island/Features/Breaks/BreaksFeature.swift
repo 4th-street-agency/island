@@ -400,7 +400,7 @@ final class BreaksFeature: ObservableObject, IslandFeature {
                                       title: paused ? "Breaks paused" : "Next break", subtitle: snapshot.text,
                                       symbol: paused ? IslandSymbols.breaksPaused : IslandSymbols.screenBreak,
                                       tintHex: snapshot.urgent ? Self.tintHex : nil, progress: snapshot.progress,
-                                      priority: Self.livePriority, ongoing: true)))
+                                      priority: Self.livePriority, ongoing: true, preferSideCircle: true)))
     }
 
     // MARK: Saved state (breaks.state.*)

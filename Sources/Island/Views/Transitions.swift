@@ -28,8 +28,13 @@ struct IslandExitModifier: ViewModifier {
 }
 
 extension AnyTransition {
+    /// With Reduce Motion on, content only fades: no scale, slide or blur.
     static func islandContent(height: CGFloat) -> AnyTransition {
-        .asymmetric(
+        if ReduceMotion.isOn {
+            return .asymmetric(insertion: AnyTransition.opacity.animation(IslandMotion.contentIn.animation),
+                               removal: AnyTransition.opacity.animation(IslandMotion.contentOut.animation))
+        }
+        return .asymmetric(
             insertion: AnyTransition.modifier(active: IslandEnterModifier(shown: false, height: height),
                                               identity: IslandEnterModifier(shown: true, height: height))
                 .animation(IslandMotion.contentIn.animation),

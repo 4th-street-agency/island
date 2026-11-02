@@ -230,6 +230,7 @@ final class RecordingFlow: ObservableObject {
         }
         hub.send(.upsert(LiveActivity(id: Self.activityID, kind: .screenshot,
                                       presentation: controlsShown ? .card : .compact, startedAt: now,
-                                      subtitle: subtitle, symbol: symbol, tintHex: Self.tintHex, priority: 97)))
+                                      subtitle: subtitle, symbol: symbol, tintHex: Self.tintHex, priority: 97,
+                                      clickActionable: true)))
     }
 }

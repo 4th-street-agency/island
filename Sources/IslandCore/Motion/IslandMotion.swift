@@ -26,6 +26,8 @@ public enum IslandMotion {
     public static let hoverScale: Double = 1.06
     public static let pressScale: Double = 0.94
     public static let peekContentDelay: Double = 0.05
+    /// With Reduce Motion on, every spring becomes an ease this long: no overshoot, no bounce.
+    public static let reducedMotionDuration: Double = 0.2
 
     /// Which spring carries a change of child: a new child (or a swap) splits out, no child merges back.
     public static func childSpring(from old: String?, to new: String?) -> SpringSpec {
