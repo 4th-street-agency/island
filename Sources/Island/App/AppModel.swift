@@ -161,6 +161,15 @@ final class AppModel: ObservableObject {
         activeChanged(closingPanel: true)
     }
 
+    /// A shortcut that drops something from the island (the capture menu) uses the display under the pointer, as
+    /// opening does. A panel open on another display closes first.
+    func activateDisplayUnderPointer() {
+        guard active.opening(underPointer: ScreenLocator.displayUnderPointer(), islands: scenes.map(\.displayID)) else {
+            return
+        }
+        activeChanged(closingPanel: true)
+    }
+
     /// A scene's screen metrics changed: the Settings previews follow the active one, and a change of style changes
     /// what may hold the pill.
     func sceneMetricsChanged(styleChanged: Bool) {

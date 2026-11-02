@@ -81,6 +81,7 @@ final class IslandWindowManager {
         }
         model.onWantsKeyboard = { [weak self] in self?.activeController?.takeKeyboard() }
         model.capture.menuAnchor = { [weak self] in self?.activeController?.menuAnchor() }
+        model.capture.activateDisplayUnderPointer = { [weak self] in self?.model.activateDisplayUnderPointer() }
         model.capture.pointerIsOverIsland = { [weak self] in
             self?.activeController?.hover(at: NSEvent.mouseLocation) == .island
         }

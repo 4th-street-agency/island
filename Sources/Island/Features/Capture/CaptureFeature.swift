@@ -290,6 +290,9 @@ final class CaptureFeature: ObservableObject, IslandFeature {
     @Published private(set) var failedShortcuts: Set<CaptureAction> = []
     /// Set by the window controller: the island's bottom centre in AppKit screen points, where the menu drops from.
     var menuAnchor: () -> NSPoint? = { nil }
+    /// Set by the window manager: makes the island on the display under the pointer the active one, so the shortcut's
+    /// menu drops from the island you are looking at (all displays).
+    var activateDisplayUnderPointer: () -> Void = {}
     private var timerEnd: Date?
 
     /// Call once from `init` (after the stored properties are set).
@@ -314,7 +317,7 @@ final class CaptureFeature: ObservableObject, IslandFeature {
         switch action {
         case .fullscreen: captureFullscreen()
         case .area: startArea()
-        case .menu: timerEnd == nil ? showMenu() : cancelTimer()
+        case .menu: timerEnd == nil ? showMenu(fromShortcut: true) : cancelTimer()
         case .retake: retake()
         case .record: toggleRecording()
         }
@@ -442,7 +445,10 @@ final class CaptureFeature: ObservableObject, IslandFeature {
 
     // MARK: Menu (⌥⇧5)
 
-    func showMenu() {
+    /// `fromShortcut`: ⌥⇧5, so the menu drops from the island under the pointer. From the panel's button it drops
+    /// from the active island, where the panel was.
+    func showMenu(fromShortcut: Bool = false) {
+        if fromShortcut { activateDisplayUnderPointer() }
         let menu = NSMenu()
         menu.autoenablesItems = false
         func item(_ title: String, _ handler: @escaping () -> Void) -> NSMenuItem {
