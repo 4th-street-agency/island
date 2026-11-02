@@ -105,8 +105,10 @@ final class AnnotateFeature {
         guard !model.isSaving else { return false }
         model.isSaving = true
         defer { model.isSaving = false }
-        guard let output = await rendered(model) else { return failed("Could not save the capture") }
-        let pointSize = model.document.renderedSize
+        // The document as it is now, so the PNG and its point size agree even if an edit lands while it renders.
+        let document = model.document
+        guard let output = await rendered(model, document: document) else { return failed("Could not save the capture") }
+        let pointSize = document.renderedSize
         if case .newCopy(let name) = target {
             // A macOS screenshot or a non-PNG is never overwritten (final review I-3): the edit is a new tray copy.
             guard let copy = tray.addCapture(output.png, name: name) else { return failed("Could not save the capture") }
@@ -144,8 +146,8 @@ final class AnnotateFeature {
     }
 
     /// The document drawn at full size and its PNG, made off the main thread.
-    private func rendered(_ model: AnnotateModel) async -> (image: CGImage, png: Data)? {
-        let document = model.document, image = model.image, scale = model.imageScale
+    private func rendered(_ model: AnnotateModel, document: MarkDocument? = nil) async -> (image: CGImage, png: Data)? {
+        let document = document ?? model.document, image = model.image, scale = model.imageScale
         return await Task.detached(priority: .userInitiated) { () -> (image: CGImage, png: Data)? in
             guard let rendered = MarkRenderer.render(document, image: image, imageScale: scale),
                   let png = MarkRenderer.png(rendered, pointSize: document.renderedSize) else { return nil }
