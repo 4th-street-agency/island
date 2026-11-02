@@ -5,6 +5,8 @@ public enum PrefKey: String, CaseIterable, Sendable {
     case expandOnHover = "island.expandOnHover"
     case hoverDelay = "island.hoverDelay"
     case display = "island.display"
+    /// The name of the display chosen in "Show the island on", so its row can still say which one while it is unplugged.
+    case displayName = "island.displayName"
     case hideInFullScreen = "island.hideInFullScreen"
     case hideFromScreenCapture = "island.hideFromScreenCapture"
     case contrastOutline = "island.contrastOutline"
