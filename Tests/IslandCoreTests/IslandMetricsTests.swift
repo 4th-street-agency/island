@@ -274,4 +274,15 @@ import Testing
         #expect(FullScreenMatch.isFullScreen(spaceIsFullScreen: nil, sharedSpaces: false, windowFills: true))
         #expect(!FullScreenMatch.isFullScreen(spaceIsFullScreen: nil, sharedSpaces: false, windowFills: false))
     }
+
+    /// Isaac 2026-11-03: a full screen app left on the MacBook paused breaks while he worked on the LG. Breaks pause
+    /// only when the app in front is the full screen one, so its window must fill that display too.
+    @Test func breaksPauseOnlyForTheFullScreenAppInFront() {
+        // Another app is full screen on this display; the app in front is elsewhere.
+        #expect(!FullScreenMatch.frontmostIsFullScreen(spaceIsFullScreen: true, sharedSpaces: false, windowFills: false))
+        #expect(FullScreenMatch.frontmostIsFullScreen(spaceIsFullScreen: true, sharedSpaces: false, windowFills: true))
+        // A window filling a desktop is still not full screen.
+        #expect(!FullScreenMatch.frontmostIsFullScreen(spaceIsFullScreen: false, sharedSpaces: false, windowFills: true))
+        #expect(FullScreenMatch.frontmostIsFullScreen(spaceIsFullScreen: nil, sharedSpaces: false, windowFills: true))
+    }
 }

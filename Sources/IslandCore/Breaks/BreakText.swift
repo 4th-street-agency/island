@@ -53,6 +53,15 @@ public enum BreakText {
         return ChildValue(number: number, unit: String(text.dropFirst(number.count)))
     }
 
+    /// What the break live activity's child circle shows as text: its countdown, or nil for the pause sign while
+    /// idle or smart paused ("Paused · full screen" has no number to draw, Isaac 2026-11-03).
+    public static func childValue(of activity: LiveActivity) -> ChildValue? {
+        guard activity.kind == .screenBreak, activity.symbol != IslandSymbols.breaksPaused,
+              let text = activity.subtitle else { return nil }
+        let value = childValue(text)
+        return value.number.isEmpty ? nil : value
+    }
+
     /// The live activity turns amber once it shows seconds.
     public static func liveCountdownIsUrgent(_ seconds: TimeInterval) -> Bool {
         Int(max(0, seconds).rounded(.up)) < 60
