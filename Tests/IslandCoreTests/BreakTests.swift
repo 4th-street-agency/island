@@ -462,7 +462,7 @@ private struct Rig {
         // Nobody touches the Mac through the call or after it: the idle pause counts from when the call ended.
         let quietSince = rig.now
         rig.run(10 * 60, idleSince: quietSince, paused: .meeting)
-        rig.run(179, idleSince: quietSince)
+        rig.run(119, idleSince: quietSince)
         #expect(rig.scheduler.phase == .focusing)
         #expect(rig.run(1, idleSince: quietSince) == [.pausedForIdle])
         #expect(rig.scheduler.phase == .paused(.idle))
@@ -1174,21 +1174,24 @@ private struct Rig {
 /// Idle with the screen on pauses the count (and says so once); input resumes it where it was. Only sleep, a stalled
 /// tick or a relaunch gap (time away) starts it over or counts as a break.
 @Suite struct BreakIdlePauseTests {
-    @Test func idlePauseDefaultsToThreeMinutes() {
-        #expect(BreakSettings().idlePause == 180)
+    /// Isaac 2026-11-03: two minutes, when the idle stop holds the count, so a number that stops moving always
+    /// comes with the pause sign.
+    @Test func idlePauseDefaultsToTwoMinutesWithTheIdleStop() {
+        #expect(BreakSettings().idlePause == 120)
+        #expect(BreakSettings().idlePause == BreakSettings().idleStop)
     }
 
-    @Test func threeMinutesWithNoInputPausesOnceAndHoldsTheCount() {
+    @Test func twoMinutesWithNoInputPausesOnceAndHoldsTheCount() {
         var rig = Rig()
         rig.run(300)
         let away = rig.now
-        #expect(rig.run(179, idleSince: away).isEmpty)
+        #expect(rig.run(119, idleSince: away).isEmpty)
         #expect(rig.scheduler.phase == .focusing)
         #expect(!rig.scheduler.isIdlePaused)
         #expect(rig.run(1, idleSince: away) == [.pausedForIdle])
         #expect(rig.scheduler.phase == .paused(.idle))
         #expect(rig.scheduler.isIdlePaused)
-        // The idle stop already held focus after 2 minutes: 300 + 119.
+        // The idle stop holds focus from the same moment: 300 + 119.
         #expect(rig.scheduler.focusSeconds == 419)
         // The notification is once per absence (and at ten minutes the absence is time away).
         #expect(rig.run(6 * 60, idleSince: away).isEmpty)
@@ -1235,13 +1238,13 @@ private struct Rig {
     }
 
     @Test func idleFromBeforeABreakEndsDoesNotPauseRightAway() {
-        // Nobody touches the Mac through the break: the 3 minutes count from when it ended, not from before it.
+        // Nobody touches the Mac through the break: the 2 minutes count from when it ended, not from before it.
         var rig = Rig()
         rig.runToBreak()
         let away = rig.now
         rig.run(45, idleSince: away)
         #expect(rig.scheduler.breakNumber == 2)
-        #expect(rig.run(179, idleSince: away).isEmpty)
+        #expect(rig.run(119, idleSince: away).isEmpty)
         #expect(rig.scheduler.phase == .focusing)
         #expect(rig.run(1, idleSince: away) == [.pausedForIdle])
     }

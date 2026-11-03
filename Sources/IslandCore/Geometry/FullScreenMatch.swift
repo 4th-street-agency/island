@@ -13,6 +13,34 @@ public enum FullScreenMatch {
         return matches(window, CGSize(width: screen.width, height: screen.height - topInset))
     }
 
+    /// The window server's Space type for a full screen app (Split View included); a desktop is 0.
+    public static let fullScreenSpaceType = 4
+    /// The display identifier `CGSCopyManagedDisplaySpaces` gives when displays share one set of Spaces.
+    public static let sharedSpacesIdentifier = "MAIN"
+
+    /// Whether each display's current Space is a full screen app's, from `CGSCopyManagedDisplaySpaces`. Keyed by the
+    /// display's UUID uppercased (`sharedSpacesIdentifier` when displays share Spaces); a display with no current
+    /// Space is left out.
+    public static func currentSpaces(_ displays: [[String: Any]]) -> [String: Bool] {
+        var spaces: [String: Bool] = [:]
+        for display in displays {
+            guard let identifier = display["Display Identifier"] as? String,
+                  let current = display["Current Space"] as? [String: Any],
+                  let type = current["type"] as? Int else { continue }
+            spaces[identifier.uppercased()] = type == fullScreenSpaceType
+        }
+        return spaces
+    }
+
+    /// A display is full screen when its current Space is a full screen app's (2026-11-03: with the Dock hidden, a
+    /// window filling the MacBook's desktop is the size of a full screen window below the notch). Displays sharing
+    /// one set of Spaces share its type too, so the size says which one the app fills. With no Space known, the
+    /// size decides on its own.
+    public static func isFullScreen(spaceIsFullScreen: Bool?, sharedSpaces: Bool, windowFills: Bool) -> Bool {
+        guard let spaceIsFullScreen else { return windowFills }
+        return spaceIsFullScreen && (!sharedSpaces || windowFills)
+    }
+
     private static func matches(_ a: CGSize, _ b: CGSize) -> Bool {
         abs(a.width - b.width) < tolerance && abs(a.height - b.height) < tolerance
     }

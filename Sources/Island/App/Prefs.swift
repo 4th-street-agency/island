@@ -17,7 +17,7 @@ enum Prefs {
             .breaksEnabled: true, .breaksInterval: 1200, .breaksShortDuration: 45, .breaksLongEnabled: true,
             .breaksLongEvery: 4, .breaksLongDuration: 180, .breaksEnforcement: BreakEnforcement.balanced.rawValue,
             .breaksSnoozesPerDay: 0, .breaksCountdownLead: 10, .breaksIdleStop: 120, .breaksWaitForTyping: true,
-            .breaksAwayMinutes: 5, .breaksIdlePauseMinutes: 3, .breaksTypingQuiet: 2, .breaksTypingMaxWait: 60, .breaksSmartPauseCooldown: 60,
+            .breaksAwayMinutes: 5, .breaksIdlePauseMinutes: 2, .breaksTypingQuiet: 2, .breaksTypingMaxWait: 60, .breaksSmartPauseCooldown: 60,
             .breaksSmartPauseMeetings: true, .breaksSmartPauseFullScreen: true, .breaksSmartPauseCalendar: true,
             .breaksPauseMedia: true,
             .breaksMessage: "Look at something far away", .breaksSoundStart: false, .breaksSoundEnd: false,

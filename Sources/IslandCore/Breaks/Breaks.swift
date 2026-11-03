@@ -52,7 +52,7 @@ public struct BreakSettings: Equatable, Sendable {
                 longEvery: Int = 4, longDuration: TimeInterval = 180, enforcement: BreakEnforcement = .balanced,
                 snoozesPerDay: Int? = nil, countdownLead: TimeInterval = 10, idleStop: TimeInterval = 120,
                 waitForTyping: Bool = true, typingQuiet: TimeInterval = 2, typingMaxWait: TimeInterval = 60,
-                smartPauseCooldown: TimeInterval = 60, awayThreshold: TimeInterval = 300, idlePause: TimeInterval = 180,
+                smartPauseCooldown: TimeInterval = 60, awayThreshold: TimeInterval = 300, idlePause: TimeInterval = 120,
                 idleAway: TimeInterval = 600) {
         self.interval = interval
         self.shortDuration = shortDuration
