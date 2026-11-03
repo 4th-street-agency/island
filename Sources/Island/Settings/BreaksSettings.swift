@@ -15,7 +15,7 @@ struct BreaksSettings: View {
     @AppStorage(PrefKey.breaksDoubleEscapeSkips.rawValue) private var doubleEscape = true
     @AppStorage(PrefKey.breaksWaitForTyping.rawValue) private var waitForTyping = true
     @AppStorage(PrefKey.breaksSmartPauseMeetings.rawValue) private var meetings = true
-    @AppStorage(PrefKey.breaksSmartPauseFullScreen.rawValue) private var fullScreen = true
+    @AppStorage(PrefKey.breaksSmartPauseFullScreen.rawValue) private var fullScreen = false
     @AppStorage(PrefKey.breaksSmartPauseCalendar.rawValue) private var calendarCalls = true
     @AppStorage(PrefKey.breaksMusic.rawValue) private var music = ""
     @AppStorage(PrefKey.breaksMufflePermission.rawValue) private var mufflePermission = ""

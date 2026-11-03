@@ -53,7 +53,7 @@ final class BreaksFeature: ObservableObject, IslandFeature {
     private let pointerCountdown = PointerCountdown()
     private var pauseForMeetings = true
     private var pauseForCalendar = true
-    private var pauseForFullScreen = true
+    private var pauseForFullScreen = false
     private var shownCountdown: String?
     private var showLive = true
     private var shownLive: LiveSnapshot?
