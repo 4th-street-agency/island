@@ -29,7 +29,7 @@ public struct BreakSettings: Equatable, Sendable {
     /// nil is unlimited.
     public var snoozesPerDay: Int?
     public var countdownLead: TimeInterval
-    /// No input for this long stops the focus count.
+    /// No input for this long stops the focus count, or for `idlePause` when that is longer.
     public var idleStop: TimeInterval
     public var waitForTyping: Bool
     /// A due break starts once this long passes with no key or drag input...
@@ -363,7 +363,9 @@ public struct BreakScheduler: Equatable, Sendable {
         // Idle time that ran through a break or a smart pause never stops the count.
         let idleSince = now.addingTimeInterval(-input.secondsSinceInput)
         let freshIdle = idleSince >= max(focusResetAt, smartPausedAt)
-        if freshIdle && input.secondsSinceInput < settings.idleStop { focusSeconds += 1 }
+        // The count runs until the idle pause when that is longer, so it never stops without the pause sign (Isaac
+        // 2026-11-03).
+        if freshIdle && input.secondsSinceInput < max(settings.idleStop, settings.idlePause) { focusSeconds += 1 }
 
         let lead = settings.countdownLead
         switch phase {

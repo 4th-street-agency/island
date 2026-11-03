@@ -1237,6 +1237,21 @@ private struct Rig {
         #expect(rig.run(1, idleSince: away) == [.pausedForIdle])
     }
 
+    /// Isaac 2026-11-03: a longer idle pause keeps the count going until the pause, so the number never sits still
+    /// without the pause sign.
+    @Test func aLongerIdlePauseKeepsCountingUntilThePause() {
+        var settings = BreakSettings()
+        settings.idlePause = 300
+        var rig = Rig(settings)
+        rig.run(60)
+        let away = rig.now
+        #expect(rig.run(299, idleSince: away).isEmpty)
+        #expect(rig.scheduler.focusSeconds == 359)
+        #expect(rig.run(1, idleSince: away) == [.pausedForIdle])
+        rig.run(60, idleSince: away)
+        #expect(rig.scheduler.focusSeconds == 359)
+    }
+
     @Test func idleFromBeforeABreakEndsDoesNotPauseRightAway() {
         // Nobody touches the Mac through the break: the 2 minutes count from when it ended, not from before it.
         var rig = Rig()
