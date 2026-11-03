@@ -248,4 +248,30 @@ import Testing
         #expect(FullScreenMatch.fills(window: studio, screen: studio, topInset: 0))
         #expect(!FullScreenMatch.fills(window: CGSize(width: 2560, height: 1415), screen: studio, topInset: 0))
     }
+
+    /// 2026-11-03: with the Dock hidden, a window filling the MacBook's desktop (below the menu bar, to the bottom) is
+    /// the size of a full screen window below the notch, so the island hid on the desktop. The display's current
+    /// Space decides instead: type 4 is a full screen app's, 0 a desktop.
+    @Test func theCurrentSpaceSaysWhetherADisplayIsFullScreen() {
+        let spaces = FullScreenMatch.currentSpaces([
+            ["Display Identifier": "37d8832a-2d66-02ca-b9f7-8f30a301b230",
+             "Current Space": ["ManagedSpaceID": 302, "type": 4]],
+            ["Display Identifier": "AAAA-BBBB", "Current Space": ["ManagedSpaceID": 1, "type": 0]],
+            ["Display Identifier": "NO-CURRENT"],
+        ])
+        #expect(spaces == ["37D8832A-2D66-02CA-B9F7-8F30A301B230": true, "AAAA-BBBB": false])
+    }
+
+    @Test func aWindowTheScreensSizeOnADesktopIsNotFullScreen() {
+        // A filled window on a desktop Space.
+        #expect(!FullScreenMatch.isFullScreen(spaceIsFullScreen: false, sharedSpaces: false, windowFills: true))
+        // A full screen app's Space, whatever its windows measure (Split View).
+        #expect(FullScreenMatch.isFullScreen(spaceIsFullScreen: true, sharedSpaces: false, windowFills: false))
+        // Displays sharing one set of Spaces: the Space is the same everywhere, so the size says which display.
+        #expect(FullScreenMatch.isFullScreen(spaceIsFullScreen: true, sharedSpaces: true, windowFills: true))
+        #expect(!FullScreenMatch.isFullScreen(spaceIsFullScreen: true, sharedSpaces: true, windowFills: false))
+        // No Space known for the display: the size decides, as before.
+        #expect(FullScreenMatch.isFullScreen(spaceIsFullScreen: nil, sharedSpaces: false, windowFills: true))
+        #expect(!FullScreenMatch.isFullScreen(spaceIsFullScreen: nil, sharedSpaces: false, windowFills: false))
+    }
 }

@@ -2,8 +2,9 @@ import AppKit
 import SwiftUI
 import IslandCore
 
-/// Fades an island out while the frontmost app fills that island's screen, each display on its own (all displays,
-/// 2026-11-02), and tells the model whether it fills any screen (screen breaks pause for that).
+/// Fades an island out while its display shows a full screen app, each display on its own (all displays,
+/// 2026-11-02), and tells the model whether any display does (screen breaks pause for that). The display's current
+/// Space decides (`FullScreenMatch.isFullScreen`); the frontmost app's window size only when the Space is unknown.
 @MainActor
 final class FullScreenWatcher {
     private let model: AppModel
@@ -36,9 +37,16 @@ final class FullScreenWatcher {
 
     func check() {
         let sizes = Self.frontmostWindowSizes()
-        // On the notched display a full screen window sits below the notch (`FullScreenMatch`).
+        let spaces = DisplaySpaces.current()
+        let shared = spaces[FullScreenMatch.sharedSpacesIdentifier]
         func filled(_ screen: NSScreen) -> Bool {
-            sizes.contains { FullScreenMatch.fills(window: $0, screen: screen.frame.size, topInset: screen.safeAreaInsets.top) }
+            // On the notched display a full screen window sits below the notch (`FullScreenMatch`).
+            let fills = sizes.contains {
+                FullScreenMatch.fills(window: $0, screen: screen.frame.size, topInset: screen.safeAreaInsets.top)
+            }
+            let own = DisplaySpaces.uuid(of: screen.displayID).flatMap { spaces[$0] }
+            return FullScreenMatch.isFullScreen(spaceIsFullScreen: own ?? shared, sharedSpaces: own == nil && shared != nil,
+                                                windowFills: fills)
         }
         // Screen breaks pause for a full screen app on any display, whatever the hide setting.
         model.frontmostIsFullScreen = NSScreen.screens.contains(where: filled)
@@ -60,5 +68,33 @@ final class FullScreenWatcher {
                   let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { return nil }
             return rect.size
         }
+    }
+}
+
+/// Each display's current Space from the window server (`CGSCopyManagedDisplaySpaces`, private, looked up at run time so
+/// a macOS without it falls back to the window size rather than failing to launch).
+private enum DisplaySpaces {
+    private typealias ConnectionID = @convention(c) () -> Int32
+    private typealias CopySpaces = @convention(c) (Int32) -> Unmanaged<CFArray>?
+
+    private static let functions: (ConnectionID, CopySpaces)? = {
+        let handle = UnsafeMutableRawPointer(bitPattern: -2) // RTLD_DEFAULT
+        guard let connection = dlsym(handle, "CGSMainConnectionID"),
+              let copy = dlsym(handle, "CGSCopyManagedDisplaySpaces") else { return nil }
+        return (unsafeBitCast(connection, to: ConnectionID.self), unsafeBitCast(copy, to: CopySpaces.self))
+    }()
+
+    /// Whether each display's current Space is a full screen app's, keyed as `FullScreenMatch.currentSpaces` says.
+    /// Empty when the call is missing.
+    static func current() -> [String: Bool] {
+        guard let (connection, copy) = functions,
+              let displays = copy(connection())?.takeRetainedValue() as? [[String: Any]] else { return [:] }
+        return FullScreenMatch.currentSpaces(displays)
+    }
+
+    static func uuid(of displayID: CGDirectDisplayID) -> String? {
+        guard let uuid = CGDisplayCreateUUIDFromDisplayID(displayID)?.takeRetainedValue(),
+              let text = CFUUIDCreateString(nil, uuid) as String? else { return nil }
+        return text.uppercased()
     }
 }
