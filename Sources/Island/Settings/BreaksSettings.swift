@@ -24,7 +24,7 @@ struct BreaksSettings: View {
     @AppStorage(PrefKey.breaksLiveActivity.rawValue) private var live = true
     @AppStorage(PrefKey.breaksPointerCountdown.rawValue) private var pointerCountdown = true
     @AppStorage(PrefKey.breaksAwayMinutes.rawValue) private var awayMinutes = 5
-    @AppStorage(PrefKey.breaksIdlePauseMinutes.rawValue) private var idleMinutes = 3
+    @AppStorage(PrefKey.breaksIdlePauseMinutes.rawValue) private var idleMinutes = 2
     @AppStorage(PrefKey.breaksSoundStart.rawValue) private var soundStart = false
     @AppStorage(PrefKey.breaksSoundEnd.rawValue) private var soundEnd = false
     @AppStorage(PrefKey.breaksMessage.rawValue) private var message = "Look at something far away"
