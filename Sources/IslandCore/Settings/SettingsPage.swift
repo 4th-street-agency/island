@@ -144,7 +144,7 @@ extension SettingsPage {
             return .control(.capture)
         case .captureLastArea, .annotateLastTool, .annotateStyles, .captureBubbleOrigin:
             return .stored(.capture)
-        case .hudEnabled, .hudHideSystem:
+        case .hudEnabled, .hudHideSystem, .hudShowFocus:
             return .control(.hud)
         case .powerAlerts, .lowBatteryThreshold, .accessoriesEnabled, .airPodsMaxColor:
             return .control(.power)

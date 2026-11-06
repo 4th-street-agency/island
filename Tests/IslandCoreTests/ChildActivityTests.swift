@@ -370,6 +370,22 @@ import Testing
         #expect(BreakText.childValue(BreakText.liveCountdown(719)) == BreakText.ChildValue(number: "12", unit: "m"))
     }
 
+    /// Isaac 2026-11-03: paused, the circle drew "Paused · full screen" as a number and showed nothing. It shows the
+    /// pause sign instead, idle or smart paused.
+    @Test func aPausedBreakShowsThePauseSignNotANumber() {
+        func live(_ subtitle: String, _ symbol: String) -> LiveActivity {
+            LiveActivity(id: "breaks.live", kind: .screenBreak, presentation: .compact, startedAt: Date(),
+                         subtitle: subtitle, symbol: symbol)
+        }
+        #expect(BreakText.childValue(of: live("12m", IslandSymbols.screenBreak))
+            == BreakText.ChildValue(number: "12", unit: "m"))
+        #expect(BreakText.childValue(of: live("Paused · full screen", IslandSymbols.breaksPaused)) == nil)
+        #expect(BreakText.childValue(of: live("12m", IslandSymbols.breaksPaused)) == nil)
+        #expect(BreakText.childValue(of: live("Paused · Zoom", IslandSymbols.screenBreak)) == nil)
+        #expect(BreakText.childValue(of: LiveActivity(id: "t", kind: .hud, presentation: .compact, startedAt: Date(),
+                                                      subtitle: "12m")) == nil)
+    }
+
     @Test func liveCountdownTurnsAmberInTheLastMinute() {
         #expect(!BreakText.liveCountdownIsUrgent(60))
         #expect(!BreakText.liveCountdownIsUrgent(59.2))

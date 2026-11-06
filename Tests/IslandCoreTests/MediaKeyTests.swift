@@ -205,4 +205,24 @@ import Testing
         #expect(presses.handle(down(.volumeUp, repeating: true), fine: false, context: active) { _ in false } == false)
         #expect(presses.handle(up(.volumeUp), fine: false, context: active) { _ in true } == false)
     }
+
+    /// Measured 2026-11-06: the brightness keys arrive as plain key events (codes 144 and 145, or F15 and F14), not
+    /// as media keys, so the tap never saw them and macOS showed its overlay beside Island's.
+    @Test func brightnessKeysArriveAsKeyEvents() {
+        #expect(MediaKeyEvent(keyCode: 144, isDown: true, isRepeat: false, commandOrControl: false)
+            == MediaKeyEvent(key: .brightnessUp, isDown: true, isRepeat: false))
+        #expect(MediaKeyEvent(keyCode: 113, isDown: true, isRepeat: true, commandOrControl: false)
+            == MediaKeyEvent(key: .brightnessUp, isDown: true, isRepeat: true))
+        #expect(MediaKeyEvent(keyCode: 145, isDown: false, isRepeat: false, commandOrControl: false)
+            == MediaKeyEvent(key: .brightnessDown, isDown: false, isRepeat: false))
+        #expect(MediaKeyEvent(keyCode: 107, isDown: true, isRepeat: false, commandOrControl: false)
+            == MediaKeyEvent(key: .brightnessDown, isDown: true, isRepeat: false))
+    }
+
+    @Test func typingAndShortcutsAreNotBrightnessKeys() {
+        #expect(MediaKeyEvent(keyCode: 0, isDown: true, isRepeat: false, commandOrControl: false) == nil)
+        #expect(MediaKeyEvent(keyCode: 122, isDown: true, isRepeat: false, commandOrControl: false) == nil)
+        // ⌘F14 is somebody's shortcut.
+        #expect(MediaKeyEvent(keyCode: 107, isDown: true, isRepeat: false, commandOrControl: true) == nil)
+    }
 }

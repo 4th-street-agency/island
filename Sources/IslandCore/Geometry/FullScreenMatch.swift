@@ -41,6 +41,12 @@ public enum FullScreenMatch {
         return spaceIsFullScreen && (!sharedSpaces || windowFills)
     }
 
+    /// Whether the app in front is the one full screen on a display, which pauses breaks. A full screen app left on
+    /// another display while you work elsewhere does not (Isaac 2026-11-03), so its window must fill the display too.
+    public static func frontmostIsFullScreen(spaceIsFullScreen: Bool?, sharedSpaces: Bool, windowFills: Bool) -> Bool {
+        windowFills && isFullScreen(spaceIsFullScreen: spaceIsFullScreen, sharedSpaces: sharedSpaces, windowFills: true)
+    }
+
     private static func matches(_ a: CGSize, _ b: CGSize) -> Bool {
         abs(a.width - b.width) < tolerance && abs(a.height - b.height) < tolerance
     }

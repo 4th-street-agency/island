@@ -79,8 +79,8 @@ struct ChildGlyph: View {
                     ProgressRing(progress: progress, tint: tint, lineWidth: Self.ringWidth)
                         .frame(width: diameter - Self.ringWidth, height: diameter - Self.ringWidth)
                 }
-                if activity.kind == .screenBreak, let text = activity.subtitle {
-                    BreakValue(value: BreakText.childValue(text), tint: tint, diameter: diameter)
+                if let value = BreakText.childValue(of: activity) {
+                    BreakValue(value: value, tint: tint, diameter: diameter)
                 } else if let symbol = activity.symbol {
                     Image(systemName: symbol)
                         .font(.system(size: diameter * (activity.progress == nil ? 0.46 : 0.42), weight: .semibold))

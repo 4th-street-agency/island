@@ -39,18 +39,22 @@ final class FullScreenWatcher {
         let sizes = Self.frontmostWindowSizes()
         let spaces = DisplaySpaces.current()
         let shared = spaces[FullScreenMatch.sharedSpacesIdentifier]
-        func filled(_ screen: NSScreen) -> Bool {
+        func filled(_ screen: NSScreen, byFrontmost: Bool = false) -> Bool {
             // On the notched display a full screen window sits below the notch (`FullScreenMatch`).
             let fills = sizes.contains {
                 FullScreenMatch.fills(window: $0, screen: screen.frame.size, topInset: screen.safeAreaInsets.top)
             }
             let own = DisplaySpaces.uuid(of: screen.displayID).flatMap { spaces[$0] }
-            return FullScreenMatch.isFullScreen(spaceIsFullScreen: own ?? shared, sharedSpaces: own == nil && shared != nil,
-                                                windowFills: fills)
+            let sharedSpaces = own == nil && shared != nil
+            return byFrontmost
+                ? FullScreenMatch.frontmostIsFullScreen(spaceIsFullScreen: own ?? shared, sharedSpaces: sharedSpaces,
+                                                        windowFills: fills)
+                : FullScreenMatch.isFullScreen(spaceIsFullScreen: own ?? shared, sharedSpaces: sharedSpaces,
+                                               windowFills: fills)
         }
-        // Screen breaks pause for a full screen app on any display, whatever the hide setting.
-        model.frontmostIsFullScreen = NSScreen.screens.contains(where: filled)
-        let hide = Prefs.bool(.hideInFullScreen) ? Set(screens().filter(filled).map(\.displayID)) : []
+        // Screen breaks pause while the app in front is full screen on any display, whatever the hide setting.
+        model.frontmostIsFullScreen = NSScreen.screens.contains { filled($0, byFrontmost: true) }
+        let hide = Prefs.bool(.hideInFullScreen) ? Set(screens().filter { filled($0) }.map(\.displayID)) : []
         guard model.hiddenForFullScreen != hide else { return }
         withAnimation(IslandMotion.contentOut.animation) { model.hiddenForFullScreen = hide }
     }

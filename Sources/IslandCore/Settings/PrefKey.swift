@@ -51,6 +51,7 @@ public enum PrefKey: String, CaseIterable, Sendable {
     case captureLastArea = "capture.lastArea"
     case hudEnabled = "hud.enabled"
     case hudHideSystem = "hud.hideSystem"
+    case hudShowFocus = "hud.showFocus"
     case powerAlerts = "power.alerts"
     case lowBatteryThreshold = "power.lowThreshold"
     case accessoriesEnabled = "accessories.enabled"
