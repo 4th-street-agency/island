@@ -33,6 +33,17 @@ public struct MediaKeyEvent: Equatable, Sendable {
         guard let key = MediaKey(rawValue: (data1 & 0xFFFF_0000) >> 16), state == 0x0A || state == 0x0B else { return nil }
         self.init(key: key, isDown: state == 0x0A, isRepeat: flags & 0x1 != 0)
     }
+
+    /// The brightness keys as plain key events: Apple keyboards send codes 144 and 145 or F15 and F14 rather than
+    /// media keys (measured 2026-11-06). Nil for everything else, and for a shortcut held with ⌘ or ⌃.
+    public init?(keyCode: Int, isDown: Bool, isRepeat: Bool, commandOrControl: Bool) {
+        guard !commandOrControl else { return nil }
+        switch keyCode {
+        case 144, 113: self.init(key: .brightnessUp, isDown: isDown, isRepeat: isRepeat)
+        case 145, 107: self.init(key: .brightnessDown, isDown: isDown, isRepeat: isRepeat)
+        default: return nil
+        }
+    }
 }
 
 public enum MediaKeyAction: Equatable, Sendable {

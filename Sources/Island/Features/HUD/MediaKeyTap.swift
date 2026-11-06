@@ -6,6 +6,7 @@ import IslandCore
 
 /// Takes the volume, mute and brightness keys and sets the levels itself, so the macOS overlay never appears.
 /// On macOS 26+ Control Center draws that overlay, so this is the only way to hide it. Needs Accessibility.
+/// Volume and mute arrive as media keys; brightness arrives either way, so the tap sees key events too.
 /// The tap lives on its own thread with its own run loop; the callback decides synchronously and only hops to main
 /// to show Island's HUD. If Island quits or crashes the tap dies with the process and the keys work as before.
 final class MediaKeyTap: @unchecked Sendable {
@@ -78,7 +79,9 @@ final class MediaKeyTap: @unchecked Sendable {
             }
             guard let port = CGEvent.tapCreate(
                 tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
-                eventsOfInterest: CGEventMask(1) << CGEventMask(Self.systemDefinedType),
+                eventsOfInterest: CGEventMask(1) << CGEventMask(Self.systemDefinedType)
+                    | CGEventMask(1) << CGEventMask(CGEventType.keyDown.rawValue)
+                    | CGEventMask(1) << CGEventMask(CGEventType.keyUp.rawValue),
                 callback: callback, userInfo: Unmanaged.passUnretained(run).toOpaque())
             else { ready.signal(); return }
             guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, port, 0) else {
@@ -129,16 +132,15 @@ final class MediaKeyTap: @unchecked Sendable {
             }
             return Unmanaged.passUnretained(event)
         }
-        guard type.rawValue == Self.systemDefinedType,
-              let nsEvent = NSEvent(cgEvent: event),
-              let key = MediaKeyEvent(subtype: Int(nsEvent.subtype.rawValue), data1: nsEvent.data1)
-        else { return Unmanaged.passUnretained(event) }
+        let flags = event.flags
+        guard let key = Self.mediaKey(type: type, event: event, flags: flags) else {
+            return Unmanaged.passUnretained(event)
+        }
 
         if key.isDown, key.key == .brightnessUp || key.key == .brightnessDown {
             lock.withLock { lastBrightnessKey = Date() }
         }
 
-        let flags = event.flags
         let fine = flags.contains(.maskAlternate) && flags.contains(.maskShift)
         let device = key.key.isVolume ? AudioOutput.defaultDevice() : nil
         let display = key.key.isVolume ? nil : Self.display(at: event.location)
@@ -155,6 +157,18 @@ final class MediaKeyTap: @unchecked Sendable {
             return true
         }
         return consume ? nil : Unmanaged.passUnretained(event)
+    }
+
+    /// The key this event is, if it is one Island takes. Every keystroke passes through here, so a key event is
+    /// decided from its key code alone and nothing about it is kept.
+    private static func mediaKey(type: CGEventType, event: CGEvent, flags: CGEventFlags) -> MediaKeyEvent? {
+        if type == .keyDown || type == .keyUp {
+            return MediaKeyEvent(keyCode: Int(event.getIntegerValueField(.keyboardEventKeycode)), isDown: type == .keyDown,
+                                 isRepeat: event.getIntegerValueField(.keyboardEventAutorepeat) != 0,
+                                 commandOrControl: flags.contains(.maskCommand) || flags.contains(.maskControl))
+        }
+        guard type.rawValue == systemDefinedType, let nsEvent = NSEvent(cgEvent: event) else { return nil }
+        return MediaKeyEvent(subtype: Int(nsEvent.subtype.rawValue), data1: nsEvent.data1)
     }
 
     /// False for a run that was stopped (or replaced) while one of its callbacks was still finishing.
