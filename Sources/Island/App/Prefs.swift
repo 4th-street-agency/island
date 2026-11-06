@@ -11,7 +11,7 @@ enum Prefs {
             .claudeEnabled: true, .codexEnabled: true, .cursorEnabled: true, .agentsDoneNotice: true,
             .screenshotsToTray: true, .downloadsEnabled: true, .dropWhileDragging: true,
             .clipboardEnabled: true, .clipboardRetentionDays: 30, .clipboardIgnoredApps: "",
-            .hudEnabled: false, .hudHideSystem: false,
+            .hudEnabled: false, .hudHideSystem: false, .hudShowFocus: true,
             .powerAlerts: true, .lowBatteryThreshold: 20, .accessoriesEnabled: true,
             .timerDefaultMinutes: 25, .airPodsMaxColor: "midnight", .menuBarIcon: false, .calendarHidden: "",
             .breaksEnabled: true, .breaksInterval: 1200, .breaksShortDuration: 45, .breaksLongEnabled: true,

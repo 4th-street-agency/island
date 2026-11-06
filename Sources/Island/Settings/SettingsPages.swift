@@ -412,6 +412,7 @@ struct HUDSettings: View {
     let model: AppModel
     @AppStorage(PrefKey.hudEnabled.rawValue) private var hud = false
     @AppStorage(PrefKey.hudHideSystem.rawValue) private var hideSystem = false
+    @AppStorage(PrefKey.hudShowFocus.rawValue) private var showFocus = true
     @State private var trusted = AXIsProcessTrusted()
 
     var body: some View {
@@ -430,6 +431,10 @@ struct HUDSettings: View {
                             AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary)
                         }
                     }
+                ToggleRow(title: "Show Focus changes in the island",
+                          caption: "Which Focus turned on or off. macOS still shows its own banner, which cannot be hidden. Needs Accessibility.",
+                          isOn: $showFocus)
+                    .disabled(!hud)
             }
             SettingsGroup(title: "Permission") {
                 SettingsRow(title: "Accessibility",

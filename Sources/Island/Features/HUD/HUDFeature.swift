@@ -131,6 +131,7 @@ final class HUDFeature: IslandFeature {
     private var muteListener: AudioObjectPropertyListenerBlock?
     private var deviceListener: AudioObjectPropertyListenerBlock?
     private var keyTap: MediaKeyTap?
+    private lazy var focusWatcher = FocusBannerWatcher { [weak self] change in self?.showFocus(change) }
     private var trustTimer: Timer?
     private var revokeTimer: Timer?
     private var launchObserver: NSObjectProtocol?
@@ -138,6 +139,8 @@ final class HUDFeature: IslandFeature {
 
     /// Apps whose own active media key tap would sit ahead of Island's if they launch after it.
     private static let keyRivals: Set<String> = ["pro.betterdisplay.BetterDisplay"]
+    private static let focusTintHex = "#7D7AFF"
+    private static let focusOffTintHex = "#8E8E93"
     /// How long the CoreAudio listener and the brightness poll ignore the value the tap just set.
     private static let echoWindow: TimeInterval = 0.2
 
@@ -167,8 +170,10 @@ final class HUDFeature: IslandFeature {
         }
         if hiding != .keyTap { keyTap?.stop() }
         if hiding == .pauseHelper { SystemHUDSuppressor.shared.enable() } else { SystemHUDSuppressor.shared.disable() }
-        watchForTrust(running && hideSystem && !trusted)
-        watchForRevocation(hiding == .keyTap)
+        let showFocus = running && Prefs.bool(.hudShowFocus)
+        if showFocus, trusted { focusWatcher.start() } else { focusWatcher.stop() }
+        watchForTrust(running && (hideSystem || showFocus) && !trusted)
+        watchForRevocation(hiding == .keyTap || focusWatcher.isRunning)
     }
 
     private func startKeyTap() -> Bool {
@@ -320,6 +325,15 @@ final class HUDFeature: IslandFeature {
             show(title: "Brightness", level: Double(level), symbol: HUDSymbols.brightness(level: Double(level)), muted: false)
             return
         }
+    }
+
+    /// A Focus turning on or off, a moment in the island (`FocusBannerWatcher`).
+    func showFocus(_ change: FocusChange) {
+        let now = Date()
+        hub.send(.upsert(LiveActivity(
+            id: "focus", kind: .notice, presentation: .compactWide, startedAt: now, expiresAt: now.addingTimeInterval(2.5),
+            title: change.name, subtitle: change.isOn ? "On" : "Off", symbol: change.symbol ?? FocusBanner.fallbackSymbol,
+            tintHex: change.isOn ? Self.focusTintHex : Self.focusOffTintHex)))
     }
 
     private func show(title: String, level: Double, symbol: String, muted: Bool) {

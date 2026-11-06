@@ -72,7 +72,7 @@ import Testing
                        .captureFreeze, .captureWindowShadow, .captureHideDesktopIcons, .captureCopy, .captureCardSeconds,
                        .captureSaveFolder, .captureShortcutRecord, .captureRecordMicrophone,
                        .captureRecordSystemAudio, .captureRecordCamera],
-            .hud: [.hudEnabled, .hudHideSystem],
+            .hud: [.hudEnabled, .hudHideSystem, .hudShowFocus],
             .power: [.powerAlerts, .lowBatteryThreshold, .accessoriesEnabled, .airPodsMaxColor],
             .about: [],
         ]

@@ -101,6 +101,10 @@ extension AppModel {
             capture.debugRecord(seconds: min(120, max(1, query["seconds"].flatMap(Double.init) ?? 5)),
                                 rect: debugRect(query), microphone: query["mic"] != "0", systemAudio: query["audio"] != "0")
         }
+        // `focus=Work&state=off&symbol=briefcase.fill` shows a Focus change as if the macOS banner had said it.
+        if let name = query["focus"] {
+            hud.showFocus(FocusChange(name: name, isOn: query["state"] != "off", symbol: query["symbol"]))
+        }
         if let command = query["breaks"] { runBreaksDebug(command, seconds: query["seconds"].flatMap(Double.init), query: query) }
         // `displays=list` logs each island window's display, frame, style and whether it is active (Logger subsystem
         // com.4thstreet.island, category display).
