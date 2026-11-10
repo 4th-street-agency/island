@@ -7,6 +7,8 @@ extension Notification.Name {
     static let islandForceNotchChanged = Notification.Name("IslandForceNotchChanged")
     /// `island://debug?displays=list`: the window manager logs its island windows (all displays, 2026-11-02).
     static let islandListDisplays = Notification.Name("IslandListDisplays")
+    /// `island://debug?rail=open|close`: every edge rail opens (object: the tool to select, or nil) or closes.
+    static let islandRailDebug = Notification.Name("IslandRailDebug")
 }
 
 /// `island://debug?...` forces states so layouts can be checked without waiting for real events.
@@ -109,6 +111,11 @@ extension AppModel {
         // `displays=list` logs each island window's display, frame, style and whether it is active (Logger subsystem
         // com.4thstreet.island, category display).
         if query["displays"] == "list" { NotificationCenter.default.post(name: .islandListDisplays, object: nil) }
+        // `rail=open` opens the Right edge rail (on `tool=<EdgeRailTool raw value>` if given, else the first tool) and
+        // holds it open against the real pointer; `rail=close` closes it (for captures without moving the pointer).
+        if let rail = query["rail"], rail == "open" || rail == "close" {
+            NotificationCenter.default.post(name: .islandRailDebug, object: rail == "open" ? (query["tool"] ?? "") : nil)
+        }
         // Demos that change the drag state return that input, so it joins the batch below.
         var inputs: [IslandInput] = query["demo"].map { runDemo($0, query: query) } ?? []
         // Open or close first: opening reselects the primary activity's tab, so the requested tab must come after.

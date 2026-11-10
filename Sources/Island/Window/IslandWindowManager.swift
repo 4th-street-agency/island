@@ -66,6 +66,14 @@ final class IslandWindowManager {
         observers.append(NotificationCenter.default.addObserver(
             forName: .islandListDisplays, object: nil, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.logWindows() } })
+        observers.append(NotificationCenter.default.addObserver(
+            forName: .islandRailDebug, object: nil, queue: .main
+        ) { [weak self] note in
+            let tool = note.object as? String
+            MainActor.assumeIsolated {
+                for rail in self?.rails ?? [] { rail.debugSetOpen(tool != nil, tool: tool.flatMap(EdgeRailTool.init(rawValue:))) }
+            }
+        })
 
         model.onHiddenChange = { [weak self] in self?.tracker?.update() }
         // On the next turn of the run loop: a hover change can publish to the hub, which refreshes the model again.
