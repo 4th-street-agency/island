@@ -68,6 +68,8 @@ The window is one borderless, non activating panel at the island's level, 380 pt
 3. **Card.** A click on a tool, or a scroll step while its card is open, shows that tool's card with `IslandMotion.expand` (200, 22). Clicking another tool swaps the card's content with `contentIn` and `contentOut`.
 4. Leaving the rail, label and card for 0.3 s, Escape, or a click elsewhere closes everything with `IslandMotion.collapse` (250, 28).
 
+The label (Isaac 2026-11-10) slides out from its icon toward the screen and scales in on `hoverIn`, glides between tools on `peekOpen` with its width following the name and the names cross-fading, and slides back into the rail on `collapse`; with Reduce Motion it only fades.
+
 Selection: on the open rail the pointer's tool is selected. Scrolling moves the selection one tool per 24 points of scroll delta (one notch of a wheel), stops at the ends without wrapping, and plays `NSHapticFeedbackManager.defaultPerformer.perform(.alignment, ...)` per step. While a card with a level is open, scrolling adjusts the level instead (see Rulers).
 
 Tools, top to bottom, each with the symbol the panel header uses today: Now Playing (`music.note`), Timer (`timer`), Breaks (`cup.and.heat.waves.fill`), Calendar (`calendar`), Agents (`sparkles`), Tray (`tray.full`), Clipboard (`doc.on.clipboard`), Capture (`camera.viewfinder`). Tools whose feature is switched off in General, Features are left out.

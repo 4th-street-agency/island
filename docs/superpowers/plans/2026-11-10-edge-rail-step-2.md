@@ -233,6 +233,23 @@ Isaac 2026-11-10: "can you round out the ends of the side tab and slope them?"
 - [ ] **Step 2: Verify.** `swift test` passes; `bash scripts/install.sh`; crop the handle at rest with `screencapture -x -R1660,520,76,140 <scratchpad file>` and look at it: rounded left end, the top and bottom curving into the edge. Then `open -g "island://debug?rail=open&tool=breaks"`, check the rail still draws as before, `rail=close`.
 - [ ] **Step 3: Commit** `feat(edge-rail): the side tab's ends slope into the screen edge`.
 
+### Task 9: Label entry animation
+
+Isaac 2026-11-10: "can you polish the entry animation for the tab titles when hovering over the icons?"
+
+**Files:**
+- Modify: `Sources/Island/Views/EdgeRail/EdgeRailView.swift`
+
+**Interfaces:**
+- Consumes: `IslandMotion.hoverIn` (250, 14), `.peekOpen` (250, 21), `.collapse` (250, 28), `SpringSpec.animation`; the label's place from `metrics.labelCenter(for:)`; the Task 6 rule that no label shows while a card is open.
+
+- [ ] **Step 1: Appear.** When the label first shows (the rail opens, or a card closes with the pointer on a tool), it starts at opacity 0, 10 pt toward the rail and scaled 0.92 from its trailing edge, and springs to rest on `hoverIn`.
+- [ ] **Step 2: Move.** Hovering another tool glides the label's backing to the new tool's center on `peekOpen`; the backing's width follows the new name; the old name fades out over 0.08 s while the new one fades in, so two names never sit on top of each other at full opacity.
+- [ ] **Step 3: Leave.** When the rail closes, the label fades and slides 10 pt back toward the rail on `collapse`, together with the rail, instead of vanishing at once.
+- [ ] **Step 4: Reduced motion.** With Reduce Motion on (`accessibilityReduceMotion`), opacity changes only, no slide, scale or glide.
+- [ ] **Step 5: Verify.** `swift test` passes; `bash scripts/install.sh`. Without moving the pointer, record the label region while stepping the selection with the debug route: start `screencapture -v -V 4 -R1540,400,196,380 <scratchpad>/label.mov` in the background, then `open -g "island://debug?rail=open&tool=media"`, and every 0.5 s `rail=open&tool=` timer, breaks, calendar, then `rail=close`. Extract frames with `ffmpeg -i label.mov -vf fps=30 frame_%03d.png` and look at the frames around each change: the slide and scale on appear, the glide and cross-fade between tools, the slide back on close. If the debug route does not animate between tools (it may set state without animation), make it go through the same path hovering uses.
+- [ ] **Step 6: Commit** `feat(edge-rail): the tool label slides out, glides between tools and tucks back`.
+
 ---
 
 ## After the last task
