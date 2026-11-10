@@ -7,6 +7,8 @@ public enum PrefKey: String, CaseIterable, Sendable {
     case display = "island.display"
     /// The name of the display chosen in "Show the island on", so its row can still say which one while it is unplugged.
     case displayName = "island.displayName"
+    /// Where the island sits on each display, `PlacementStore` ("UUID=right,UUID=top"); "" is every display's default.
+    case placements = "island.placements"
     case hideInFullScreen = "island.hideInFullScreen"
     case hideFromScreenCapture = "island.hideFromScreenCapture"
     case contrastOutline = "island.contrastOutline"
