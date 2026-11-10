@@ -8,8 +8,9 @@ struct EdgeRailCard: View {
     @ObservedObject var model: AppModel
     let tool: EdgeRailTool
 
-    /// 220, or 380 for Now Playing, which stacks the player over the utilities.
-    static func height(for tool: EdgeRailTool) -> CGFloat { tool == .media ? 380 : 220 }
+    /// 220, or 380 for the two column pages, which stack into one column at this width: Now Playing (the player over
+    /// the utilities) and Breaks (the countdown over the facts, final review 2026-11-10).
+    static func height(for tool: EdgeRailTool) -> CGFloat { tool == .media || tool == .breaks ? 380 : 220 }
 
     private static let padding: CGFloat = 14
 

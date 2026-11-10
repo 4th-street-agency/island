@@ -16,18 +16,33 @@ struct BreaksPage: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let usable = proxy.size.width - 10
-            HStack(spacing: 10) {
-                // Ticks every second for the time left in a pause or a break; the scheduler's own changes arrive
-                // through `breaks`. A fixed anchor, so a re-render does not restart the schedule.
-                TimelineView(.periodic(from: Date(timeIntervalSinceReferenceDate: 0), by: 1)) { context in
-                    BreakCountdownCard(breaks: breaks, now: context.date, choosingPause: $choosingPause)
+            // Ticks every second for the time left in a pause or a break; the scheduler's own changes arrive
+            // through `breaks`. A fixed anchor, so a re-render does not restart the schedule.
+            let countdown = TimelineView(.periodic(from: Date(timeIntervalSinceReferenceDate: 0), by: 1)) { context in
+                BreakCountdownCard(breaks: breaks, now: context.date, choosingPause: $choosingPause)
+            }
+            if proxy.size.width < MediaPage.singleColumnBelow {
+                // The edge rail's card is 300 wide: the countdown above the facts, as the Media page stacks (final
+                // review 2026-11-10; side by side the facts ran out of their column and the title clipped).
+                let usable = proxy.size.height - 10
+                VStack(spacing: 10) {
+                    countdown
+                        .frame(width: proxy.size.width, height: usable * 0.5)
+                        .modifier(CardBackground())
+                    BreakFactsCard(breaks: breaks)
+                        .frame(width: proxy.size.width, height: usable * 0.5)
+                        .modifier(CardBackground())
                 }
-                .frame(width: usable * 0.52, height: proxy.size.height)
-                .modifier(CardBackground())
-                BreakFactsCard(breaks: breaks)
-                    .frame(width: usable * 0.48, height: proxy.size.height)
-                    .modifier(CardBackground())
+            } else {
+                let usable = proxy.size.width - 10
+                HStack(spacing: 10) {
+                    countdown
+                        .frame(width: usable * 0.52, height: proxy.size.height)
+                        .modifier(CardBackground())
+                    BreakFactsCard(breaks: breaks)
+                        .frame(width: usable * 0.48, height: proxy.size.height)
+                        .modifier(CardBackground())
+                }
             }
         }
     }
@@ -114,22 +129,32 @@ private struct BreakCountdownCard: View {
             .frame(height: 28)
             .disabled(!enabled || onBreak)
         } else {
-            let idle = !enabled || onBreak
-            // Only a due break uses a snooze; moving the next one while focusing is always allowed.
-            let snooze = idle || !scheduler.canPostponeNow
-            HStack(spacing: 6) {
-                Button("Start break") { breaks.startNow() }
-                    .buttonStyle(TimerPillStyle(fill: amber.opacity(0.28), foreground: amber, height: 28, font: 12, padding: 10))
-                    .disabled(idle).opacity(idle ? 0.4 : 1)
-                ForEach([1, 5, 15], id: \.self) { minutes in
-                    Button("+\(minutes)m") { breaks.postpone(Double(minutes) * 60) }
-                        .buttonStyle(grey(height: 28))
-                        .disabled(snooze).opacity(snooze ? 0.4 : 1)
-                        .help(!idle && snooze ? "No snoozes left today" : "")
-                }
+            // The edge rail's 300 wide card has no room for the panel's padding: "Start break" truncated there, so
+            // the pills tighten rather than cut their labels (final review 2026-11-10).
+            ViewThatFits(in: .horizontal) {
+                actionRow(padding: 10)
+                actionRow(padding: 6)
             }
             .frame(height: 28)
         }
+    }
+
+    private func actionRow(padding: CGFloat) -> some View {
+        let idle = !enabled || onBreak
+        // Only a due break uses a snooze; moving the next one while focusing is always allowed.
+        let snooze = idle || !scheduler.canPostponeNow
+        return HStack(spacing: 6) {
+            Button("Start break") { breaks.startNow() }
+                .buttonStyle(TimerPillStyle(fill: amber.opacity(0.28), foreground: amber, height: 28, font: 12, padding: padding))
+                .disabled(idle).opacity(idle ? 0.4 : 1)
+            ForEach([1, 5, 15], id: \.self) { minutes in
+                Button("+\(minutes)m") { breaks.postpone(Double(minutes) * 60) }
+                    .buttonStyle(grey(height: 28, padding: padding))
+                    .disabled(snooze).opacity(snooze ? 0.4 : 1)
+                    .help(!idle && snooze ? "No snoozes left today" : "")
+            }
+        }
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     private func pauseChoice(_ label: String, _ action: @escaping () -> Void) -> some View {
@@ -140,9 +165,9 @@ private struct BreakCountdownCard: View {
         .buttonStyle(grey(height: 28))
     }
 
-    private func grey(height: CGFloat) -> TimerPillStyle {
+    private func grey(height: CGFloat, padding: CGFloat? = nil) -> TimerPillStyle {
         TimerPillStyle(fill: .white.opacity(0.12), foreground: .white.opacity(0.85), height: height, font: 12,
-                       padding: height > 24 ? 10 : 12)
+                       padding: padding ?? (height > 24 ? 10 : 12))
     }
 
     // MARK: Text
