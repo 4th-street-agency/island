@@ -17,8 +17,10 @@ final class EdgeRailController {
     private var escapeMonitor: Any?
     private var dwellTimer: Timer?
     private var closeTimer: Timer?
-    /// Set by `island://debug?rail=open` so a real pointer elsewhere does not close the rail under a capture.
-    private var pinnedOpen = false
+    /// Whether the pointer has been over the rail, its label or its card since the rail opened. A rail opened by
+    /// dwelling starts entered; one opened by `open(_:)` (menu bar item, debug route) waits for the pointer, and the
+    /// close delay arms only after that first entry. Reset when the rail returns to rest.
+    private var enteredSinceOpen = false
     private static let escapeKey: UInt16 = 53
 
     init(model: AppModel, displayID: CGDirectDisplayID) {
@@ -46,7 +48,7 @@ final class EdgeRailController {
         // A click anywhere off the rail closes it at once.
         if let m = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown, handler: { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, self.railModel.state.isOpen, !self.pinnedOpen, !self.pointerIsOverRail else { return }
+                guard let self, self.railModel.state.isOpen, !self.pointerIsOverRail else { return }
                 self.send(.escape)
             }
         }) { monitors.append(m) }
@@ -95,15 +97,16 @@ final class EdgeRailController {
     private func isOverRail(_ p: CGPoint) -> Bool {
         let metrics = railModel.metrics
         if Self.contains(metrics.rail.insetBy(dx: -10, dy: 0), p) { return true }
-        if let tool = railModel.state.selected, let index = railModel.state.tools.firstIndex(of: tool) {
+        let tools = railModel.state.tools
+        if let tool = railModel.state.selected, let index = tools.firstIndex(of: tool) {
             // The label is a non-interactive pill left of the rail; about 9 pt a letter plus its padding.
             let anchor = metrics.labelCenter(for: index)
             let width = CGFloat(tool.title.count) * 9 + 16
             if Self.contains(CGRect(x: anchor.x - width, y: anchor.y - 12, width: width, height: 24), p) { return true }
-            if case .card = railModel.state.phase {
-                if Self.contains(metrics.card(for: index, height: railModel.cardHeight), p) { return true }
-            }
         }
+        // The card belongs to the tool that opened it, not to the one hovered on the way to it.
+        if case .card(let cardTool) = railModel.state.phase, let index = tools.firstIndex(of: cardTool),
+           Self.contains(metrics.card(for: index, height: railModel.cardHeight), p) { return true }
         return false
     }
 
@@ -123,14 +126,15 @@ final class EdgeRailController {
             } else {
                 cancelDwell()
             }
-        } else if !pinnedOpen {
+        } else {
+            if isOverRail(p) || inHotZone(p) { enteredSinceOpen = true }
             if let index = railModel.metrics.toolIndex(at: p), index < state.tools.count {
                 send(.hovered(state.tools[index]))
             }
             if inHotZone(p) || isOverRail(p) {
                 closeTimer?.invalidate()
                 closeTimer = nil
-            } else if closeTimer == nil {
+            } else if enteredSinceOpen, closeTimer == nil {
                 closeTimer = Timer.scheduledTimer(withTimeInterval: EdgeRailMetrics.closeDelay, repeats: false) { [weak self] _ in
                     MainActor.assumeIsolated { self?.closeDelayPassed() }
                 }
@@ -143,12 +147,14 @@ final class EdgeRailController {
         dwellTimer = nil
         guard !railModel.state.isOpen, inHotZone(localPointer) else { return }
         send(.dwelled(buttonsDown: NSEvent.pressedMouseButtons != 0))
+        // Opened by resting on the handle, so the pointer is already there.
+        if railModel.state.isOpen { enteredSinceOpen = true }
     }
 
     private func closeDelayPassed() {
         closeTimer = nil
         let p = localPointer
-        guard railModel.state.isOpen, !pinnedOpen, !inHotZone(p), !isOverRail(p) else { return }
+        guard railModel.state.isOpen, enteredSinceOpen, !inHotZone(p), !isOverRail(p) else { return }
         send(.left)
     }
 
@@ -175,7 +181,7 @@ final class EdgeRailController {
         if open { cancelDwell() } else {
             closeTimer?.invalidate()
             closeTimer = nil
-            pinnedOpen = false
+            enteredSinceOpen = false
         }
         refreshMouse()
     }
@@ -204,18 +210,22 @@ final class EdgeRailController {
 
     /// Opens the card for `tool`; added with the hover work.
     func open(_ tool: EdgeRailTool) {
+        let wasOpen = railModel.state.isOpen
         send(.open(tool))
+        // Opened from elsewhere (not by the pointer): it stays until the pointer has come and gone.
+        if !wasOpen { enteredSinceOpen = false }
     }
 
     /// `island://debug?rail=open[&tool=...]` opens the rail with `tool` selected (the first when nil) and holds it
-    /// open against the real pointer; `rail=close` lets go. For captures without moving the pointer.
+    /// open until the pointer has entered and left it (as `open(_:)` leaves a rail opened from elsewhere);
+    /// `rail=close` closes it. For captures without moving the pointer.
     func debugSetOpen(_ open: Bool, tool: EdgeRailTool?) {
         if open {
+            let wasOpen = railModel.state.isOpen
             send(.dwelled(buttonsDown: false))
             if let tool { send(.hovered(tool)) }
-            pinnedOpen = true
+            if !wasOpen { enteredSinceOpen = false }
         } else {
-            pinnedOpen = false
             send(.left)
         }
     }

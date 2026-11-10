@@ -112,7 +112,7 @@ extension AppModel {
         // com.4thstreet.island, category display).
         if query["displays"] == "list" { NotificationCenter.default.post(name: .islandListDisplays, object: nil) }
         // `rail=open` opens the Right edge rail (on `tool=<EdgeRailTool raw value>` if given, else the first tool) and
-        // holds it open against the real pointer; `rail=close` closes it (for captures without moving the pointer).
+        // holds it open until the pointer has entered and left it; `rail=close` closes it (for captures without moving the pointer).
         if let rail = query["rail"], rail == "open" || rail == "close" {
             NotificationCenter.default.post(name: .islandRailDebug, object: rail == "open" ? (query["tool"] ?? "") : nil)
         }
