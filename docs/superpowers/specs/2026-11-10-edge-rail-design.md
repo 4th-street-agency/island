@@ -25,7 +25,8 @@ So on this display Island moves out of the native island's way, to the right edg
 - Scrolling on the open rail moves the selection one tool per step, with a haptic tick on a Force Touch trackpad.
 - Clicking a tool opens its card beside the rail, built from the panel pages Island already has, so every feature works from day one.
 - A tool with a level adjusts it with a Camera Control style ruler in its card, by scrolling: the timer's length in the Timer card, the volume in the Now Playing card.
-- Notices slide out sideways from the handle and tuck back in. Volume and brightness show as a vertical level on the edge.
+- Nothing pops out into the screen (Isaac 2026-11-10). Notices and live indicators are chips on the edge itself, stacked above and below the handle. Only the rail's label and an open card reach into the screen.
+- Anything the native Dynamic Island already shows is left to it (Isaac 2026-11-10): volume and brightness, Focus changes, Bluetooth and AirPods connections, and the Now Playing indicator. See "Left to the native island".
 - Dragging files to the handle opens the rail as the Tray's drop target.
 
 ## Non-goals
@@ -50,9 +51,9 @@ So on this display Island moves out of the native island's way, to the right edg
 | Handle | 5 x 56, fully rounded | flush with the right edge, centered on `anchorY` |
 | Hot zone | 6 x 120 | the screen's last 6 points, the handle's height plus 32 above and below |
 | Rail | 44 wide, 40 per tool plus 12 top and bottom | 8 in from the edge, centered on `anchorY`, clamped inside the visible frame |
-| Label | text, 11 pt semibold, tracked 1.2, uppercase, #FFD60A | 10 left of the rail, centered on the selected tool |
+| Label | text, 11 pt semibold, tracked 1.2, uppercase, #FFD60A, on a faint backing (black at 42%, radius 6, padding 3 by 8; Isaac 2026-11-10) | 10 left of the rail, centered on the selected tool |
 | Card | 300 x up to 420 | 12 left of the rail, top aligned with the selected tool, clamped inside the visible frame |
-| Indicators | 14 pt circle or chip | 6 left of the handle |
+| Edge chips | 40 wide, 40 tall (a notice 52), left corners rounded 14, right edge square | flush with the edge, 6 apart: notices stacked upward from 6 above the handle, live indicators downward from 6 below it |
 
 `anchorY` defaults to the middle of the visible frame and is stored per display after the handle is dragged vertically (`island.edgeAnchor.<display UUID>`, a 0 to 1 fraction).
 
@@ -77,16 +78,29 @@ A card is the existing panel page for that tool (`PanelTab` pages, Capture's too
 
 ### Rulers
 
-The Timer card's length and the Now Playing card's volume get a ruler: a horizontal strip of ticks under a fixed yellow needle, the value large above it. One scroll step moves one tick (1 minute, or 1/16 of the volume, 1/64 with Option and Shift as the keys do today). The value applies as it changes, with the same haptic tick. Brightness has no tool, so it keeps its keys and the vertical level below.
+The Timer card's length and the Now Playing card's volume get a ruler: a horizontal strip of ticks under a fixed yellow needle, the value large above it. One scroll step moves one tick (1 minute, or 1/16 of the volume, 1/64 with Option and Shift as the keys do today). The value applies as it changes, with the same haptic tick. Setting the volume this way shows no macOS overlay (measured 2026-11-06: only a key press does), so the card's own number is the feedback.
 
 ### Live activities
 
 The arbiter is unchanged; only the drawing differs.
 
-- **Indicators at rest:** the primary activity's compact form becomes an indicator left of the handle: the break ring (with its minutes when under 10), the timer's ring, a three bar waveform while music plays, a dot for an agent waiting. The child circle's activity, if any, stacks below it.
-- **Notices:** a peek slides out of the handle as a pill (the existing compact view, laid out horizontally), holds for its time and tucks back in with `peekOpen` and `peekClose`.
-- **Volume and brightness:** a vertical level, 8 x 140, 10 pt in from the edge at the handle's height, with the percent above it, for 1.5 s.
+- **Live indicators** stack below the handle, one chip each: the primary activity first, then the child circle's. A chip holds the activity's symbol or ring and a short value under it: the break ring with its minutes ("12m"), the timer's ring with its time left, a dot for an agent waiting.
+- **Notices** stack above the handle, the newest nearest it. A peek becomes a chip with its symbol and a short value ("30s"), slides in from the screen edge with `peekOpen`, holds for its time and slides back out with `peekClose`. Its full text shows in the label when the pointer rests on it.
+- Hovering a chip shows its full text in the label; clicking it opens its tool's card. While the rail is open the chips fade out under it.
 - **Drop zone:** a file drag reaching the hot zone opens the rail with the Tray tool selected and its card as the drop target.
+
+### Left to the native island
+
+While a display with a native Dynamic Island is connected and awake, Island leaves to macOS everything that island shows (Isaac 2026-11-10), on every display:
+
+| Activity | Today | With a native island |
+|---|---|---|
+| Volume and brightness | Island takes the keys and shows its HUD (`hud.hideSystem`) | The key tap lets the keys through and Island shows no HUD, so macOS shows its own |
+| Focus changes | Island shows the Focus, and covers the macOS banner on `feat/cover-focus-banner` | Not shown, nothing covered |
+| Bluetooth and AirPods connections | The accessory connect card | Not shown |
+| Now Playing | The compact pill and the child circle | No indicator; Now Playing stays on the rail as a tool for its controls and the volume ruler |
+
+`NativeIslandPolicy` (IslandCore, tested) answers `covers(_ kind: ActivityKind) -> Bool` and `lets keys through` from one input, whether such a display is active, and the arbiter drops covered activities before ranking. The settings for these features keep their values and show a line: "Shown by the Dynamic Island on this Mac." With the lid closed (clamshell on the Studio Display) no native island is showing, so Island's top island shows all of them as today.
 
 ### Displays, full screen and Spaces
 
@@ -97,11 +111,12 @@ Everything the top island does for these carries over: one window per placed dis
 IslandCore, Swift Testing:
 
 - `IslandPlacement.default`: built in display with a 59 pt gap gives Right edge; a 180 pt notch, an external display and a display with no gap give Top.
-- `EdgeRailMetrics`: every frame in the table for the MacBook's 1736 x 1133 screen and the Studio Display's 2560 x 1440; clamping at the top and bottom of the visible frame; the anchor fraction round trip.
+- `EdgeRailMetrics`: every frame in the table for the MacBook's 1736 x 1133 screen and the Studio Display's 2560 x 1440; clamping at the top and bottom of the visible frame; the anchor fraction round trip; chip stacks growing up and down from the handle and stopping at the visible frame (extra chips are dropped oldest first).
 - `EdgeRailState`: rest to open only after the delay; scroll stops at both ends; a scroll with a level card open changes the level and not the selection; leaving for 0.3 s closes; Escape closes.
 - Rulers: step sizes and clamping, the volume ruler sharing `MediaKeyStep` with the volume keys.
+- `NativeIslandPolicy`: each covered kind is dropped and each other kind kept while a native island display is active; nothing is dropped with it off; the key tap passes the keys through only while it is active.
 
-By hand on the MacBook Pro: no overlap with the native island; the rail never opens while scrolling a web page at the right edge or dragging a window's right border; the handle survives a display change and a Space change; full screen hides it.
+By hand on the MacBook Pro: no overlap with the native island; volume, brightness, Focus and AirPods show once, in the native island; closing the lid brings them back to the Studio Display's island; the rail never opens while scrolling a web page at the right edge or dragging a window's right border; the handle survives a display change and a Space change; full screen hides it.
 
 ## Risks
 
@@ -114,5 +129,5 @@ By hand on the MacBook Pro: no overlap with the native island; the rail never op
 
 1. This spec and the prototype, for Isaac's sign off.
 2. Placement setting, `EdgeRailMetrics`, the window on the right edge, rest and open states, tool icons and labels, cards from the existing pages. Fixes the clash.
-3. Indicators, sideways notices, the vertical volume and brightness level, full screen.
+3. Edge chips for live indicators and notices, `NativeIslandPolicy`, full screen.
 4. Scroll selection and haptics, rulers, the drop zone, dragging the handle, Settings and the welcome tour's copy, a DMG.
