@@ -58,14 +58,15 @@ final class EdgeRailController {
             let command = event.modifierFlags.contains(.command)
             let character = event.charactersIgnoringModifiers?.lowercased()
             let handled = MainActor.assumeIsolated { () -> Bool in
-                guard let self, self.railModel.state.isOpen else { return false }
+                // Escape typed in another of Island's windows (Settings) belongs to that window.
+                guard let self, self.railModel.state.isOpen, event.window === self.panel else { return false }
                 if keyCode == Self.escapeKey {
                     self.escapePressed()
                     return true
                 }
                 // The Tray card takes the island panel's select all and copy (the panel's own monitor needs an expanded
                 // model, which the rail route never has).
-                guard event.window === self.panel, command, self.railModel.state.phase == .card(.tray) else { return false }
+                guard command, self.railModel.state.phase == .card(.tray) else { return false }
                 let tray = self.model.tray
                 switch character {
                 case "a":
@@ -177,7 +178,8 @@ final class EdgeRailController {
             }
         } else {
             if isOverRail(p) || inHotZone(p) { enteredSinceOpen = true }
-            if let index = railModel.metrics.toolIndex(at: p), index < state.tools.count {
+            // Only a change of tool is sent: the same tool again would republish the state on every move.
+            if let index = railModel.metrics.toolIndex(at: p), index < state.tools.count, state.selected != state.tools[index] {
                 send(.hovered(state.tools[index]))
             }
             if inHotZone(p) || isOverRail(p) {
@@ -192,12 +194,23 @@ final class EdgeRailController {
         refreshMouse()
     }
 
+    /// Opens on the tool under the pointer, as the spec has it (final review 2026-11-10): `.dwelled` selects the first
+    /// tool, and the pointer's own row is sent in the same turn, so the label appears on it without a glide (it has
+    /// not settled yet). Beside the rail but off its rows, the row nearest the pointer's height.
     private func dwelled() {
         dwellTimer = nil
-        guard !railModel.state.isOpen, inHotZone(localPointer) else { return }
+        let p = localPointer
+        guard !railModel.state.isOpen, inHotZone(p) else { return }
         send(.dwelled(buttonsDown: NSEvent.pressedMouseButtons != 0))
+        guard railModel.state.isOpen else { return }
         // Opened by resting on the handle, so the pointer is already there.
-        if railModel.state.isOpen { enteredSinceOpen = true }
+        enteredSinceOpen = true
+        let metrics = railModel.metrics
+        let tools = railModel.state.tools
+        if let index = metrics.toolIndex(at: p) ?? metrics.toolIndex(nearestY: p.y), index < tools.count,
+           railModel.state.selected != tools[index] {
+            send(.hovered(tools[index]))
+        }
     }
 
     private func closeDelayPassed() {
