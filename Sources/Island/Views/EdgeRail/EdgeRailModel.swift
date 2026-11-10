@@ -1,0 +1,17 @@
+import SwiftUI
+import IslandCore
+
+/// What the rail window draws (Edge Rail step 2, 2026-11-10): the interaction state, the frames for the current tool
+/// count and screen height, and the height the open card measured. The controller owns it and updates it on a change.
+@MainActor
+final class EdgeRailModel: ObservableObject {
+    @Published var state: EdgeRailState
+    @Published var metrics: EdgeRailMetrics
+    @Published var cardHeight: CGFloat
+
+    init(tools: [EdgeRailTool], metrics: EdgeRailMetrics, cardHeight: CGFloat = 0) {
+        self.state = EdgeRailState(tools: tools)
+        self.metrics = metrics
+        self.cardHeight = cardHeight
+    }
+}

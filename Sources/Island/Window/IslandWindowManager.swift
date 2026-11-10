@@ -11,6 +11,8 @@ final class IslandWindowManager {
     private let model: AppModel
     /// In island order (screen order, the menu bar display first).
     private(set) var controllers: [IslandWindowController] = []
+    /// One rail window per right edge display (Edge Rail step 2, 2026-11-10), kept by display ID.
+    private(set) var rails: [EdgeRailController] = []
     private var tracker: MouseTracker?
     private var dragWatcher: DragWatcher?
     private var fullScreenWatcher: FullScreenWatcher?
@@ -110,9 +112,12 @@ final class IslandWindowManager {
 
     /// Makes the windows match the display choice and the connected screens, and places each on its screen.
     func sync() {
-        let screens = ScreenLocator.screens(for: Prefs.string(.display))
+        let chosen = ScreenLocator.screens(for: Prefs.string(.display))
         // With no screen at all, keep the windows where they are; the next screen change places them.
-        guard !screens.isEmpty else { return }
+        guard !chosen.isEmpty else { return }
+        // A Right edge display gets the rail instead of the island; the island logic below sees the Top screens only.
+        let screens = chosen.filter { $0.placement == .top }
+        syncRails(on: chosen.filter { $0.placement == .rightEdge })
         let wanted = screens.map(\.displayID)
         var kept: [IslandWindowController] = []
         var spare = controllers.filter { !wanted.contains($0.displayID) }
@@ -136,12 +141,30 @@ final class IslandWindowManager {
             styleChanged = controller.reposition(on: screen) || styleChanged
             controller.applySharing()
         }
+        // With every chosen display on the rail there are no scenes, so `setScenes` gets an empty list and the active
+        // display is none until a Top display returns.
         if changed {
             model.setScenes(kept.map(\.scene), underPointer: ScreenLocator.displayUnderPointer())
             fullScreenWatcher?.check()
             tracker?.update()
         }
         model.sceneMetricsChanged(styleChanged: styleChanged)
+    }
+
+    /// Makes the rail windows match the Right edge screens: one per display, created and closed as displays and
+    /// placements change.
+    private func syncRails(on screens: [NSScreen]) {
+        let wanted = Set(screens.map(\.displayID))
+        for rail in rails where !wanted.contains(rail.displayID) { rail.close() }
+        var kept: [EdgeRailController] = []
+        for screen in screens {
+            let rail = rails.first { $0.displayID == screen.displayID }
+                ?? EdgeRailController(model: model, displayID: screen.displayID)
+            rail.reposition(on: screen)
+            rail.applySharing()
+            kept.append(rail)
+        }
+        rails = kept
     }
 
     // MARK: Debug
@@ -156,6 +179,10 @@ final class IslandWindowManager {
             let frame = controller.panel.frame
             let style = controller.scene.metrics.isNotchStyle ? "notch" : "floating"
             log.notice("display=\(controller.displayID) name=\(screen?.localizedName ?? "?", privacy: .public) frame=\(Int(frame.minX)),\(Int(frame.minY)),\(Int(frame.width))x\(Int(frame.height)) style=\(style, privacy: .public) shape=\(controller.scene.shapeKind.rawValue, privacy: .public) active=\(controller.scene.isActive) hidden=\(self.model.isHidden(on: controller.displayID))")
+        }
+        for rail in rails {
+            let frame = rail.panel.frame
+            log.notice("display=\(rail.displayID) placement=right frame=\(Int(frame.minX)),\(Int(frame.minY)),\(Int(frame.width))x\(Int(frame.height))")
         }
     }
 }
