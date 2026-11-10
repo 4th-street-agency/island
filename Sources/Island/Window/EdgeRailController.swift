@@ -164,6 +164,11 @@ final class EdgeRailController {
 
     /// One pass over the pointer for every move: the dwell, the hovered tool, the close delay and the mouse switch.
     private func update() {
+        guard !railModel.hidden else {
+            cancelDwell()
+            refreshMouse()
+            return
+        }
         let p = localPointer
         let state = railModel.state
         if !state.isOpen {
@@ -200,7 +205,7 @@ final class EdgeRailController {
     private func dwelled() {
         dwellTimer = nil
         let p = localPointer
-        guard !railModel.state.isOpen, inHotZone(p) else { return }
+        guard !railModel.hidden, !railModel.state.isOpen, inHotZone(p) else { return }
         send(.dwelled(buttonsDown: NSEvent.pressedMouseButtons != 0))
         guard railModel.state.isOpen else { return }
         // Opened by resting on the handle, so the pointer is already there.
@@ -289,6 +294,20 @@ final class EdgeRailController {
         let metrics = EdgeRailMetrics(height: visible.height, toolCount: tools.count, anchor: railModel.metrics.anchor)
         if railModel.metrics != metrics { railModel.metrics = metrics }
         stateChanged()
+        hiddenChanged()
+    }
+
+    /// Hide Island in the menu bar item hides the rail as it does the island (final review 2026-11-10): the handle fades,
+    /// an open rail or card closes and nothing opens until it shows again. Full screen hiding is step 3; this reads
+    /// `isHidden(on:)` so it applies here once the full screen watcher covers rail displays.
+    func hiddenChanged() {
+        let hidden = model.isHidden(on: displayID)
+        if railModel.hidden != hidden { railModel.hidden = hidden }
+        if hidden {
+            cancelDwell()
+            if railModel.state.isOpen { send(.escape) }
+        }
+        refreshMouse()
     }
 
     func applySharing() {
@@ -298,6 +317,7 @@ final class EdgeRailController {
 
     /// Opens the card for `tool`.
     func open(_ tool: EdgeRailTool) {
+        guard !railModel.hidden else { return }
         let wasOpen = railModel.state.isOpen
         send(.open(tool))
         // Opened from elsewhere (not by the pointer): it stays until the pointer has come and gone.
@@ -318,6 +338,7 @@ final class EdgeRailController {
     /// `rail=close` closes it. For captures without moving the pointer.
     func debugSetOpen(_ open: Bool, tool: EdgeRailTool?) {
         if open {
+            guard !railModel.hidden else { return }
             let wasOpen = railModel.state.isOpen
             send(.dwelled(buttonsDown: false))
             if let tool { send(.hovered(tool)) }

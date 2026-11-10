@@ -26,6 +26,8 @@ struct EdgeRailView: View {
             EdgeRailLabel(model: model, shown: open && cardTool == nil)
         }
         .frame(width: EdgeRailMetrics.width, height: model.metrics.height, alignment: .topLeading)
+        // Hidden as the island is (`IslandRootView`); the controller has already closed the rail and stops the dwell.
+        .opacity(model.hidden ? 0 : 1)
     }
 
     private static let yellow = Color(hex: "#FFD60A") ?? .yellow

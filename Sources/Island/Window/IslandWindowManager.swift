@@ -85,7 +85,10 @@ final class IslandWindowManager {
             }
         })
 
-        model.onHiddenChange = { [weak self] in self?.tracker?.update() }
+        model.onHiddenChange = { [weak self] in
+            self?.tracker?.update()
+            for rail in self?.rails ?? [] { rail.hiddenChanged() }
+        }
         // On the next turn of the run loop: a hover change can publish to the hub, which refreshes the model again.
         model.onShapeChange = { [weak self] in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.tracker?.update() } }

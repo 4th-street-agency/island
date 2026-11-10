@@ -8,6 +8,8 @@ final class EdgeRailModel: ObservableObject {
     @Published var state: EdgeRailState
     @Published var metrics: EdgeRailMetrics
     @Published var cardHeight: CGFloat
+    /// The user hid Island from the menu bar item: the handle fades out with the island (final review 2026-11-10).
+    @Published var hidden = false
     /// A click on a tool icon; set by the controller, which decides between a card and the capture menu.
     var onToolClick: ((EdgeRailTool) -> Void)?
 
