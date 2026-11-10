@@ -72,7 +72,7 @@ The label (Isaac 2026-11-10) slides out from its icon toward the screen and scal
 
 Selection: on the open rail the pointer's tool is selected. Scrolling moves the selection one tool per 24 points of scroll delta (one notch of a wheel), stops at the ends without wrapping, and plays `NSHapticFeedbackManager.defaultPerformer.perform(.alignment, ...)` per step. While a card with a level is open, scrolling adjusts the level instead (see Rulers).
 
-Tools, top to bottom, each with the symbol the panel header uses today: Now Playing (`music.note`), Timer (`timer`), Breaks (`cup.and.heat.waves.fill`), Calendar (`calendar`), Agents (`sparkles`), Tray (`tray.full`), Clipboard (`doc.on.clipboard`), Capture (`camera.viewfinder`). Tools whose feature is switched off in General, Features are left out.
+Tools, top to bottom, each with the symbol the panel header uses today: Now Playing (`music.note`), Timer (`timer`), Breaks (`cup.and.heat.waves.fill`), Calendar (`calendar`), Agents (`sparkles`), Tray (`tray.full`), Clipboard (`doc.on.clipboard`), Capture (`camera.viewfinder`), Settings (`gearshape`). Tools whose feature is switched off in General, Features are left out. Settings is always there and opens the Settings window, as the panel header's gear does, so a Mac with only the rail and no menu bar icon can reach Settings (controller ruling, final review 2026-11-10).
 
 ### Cards
 

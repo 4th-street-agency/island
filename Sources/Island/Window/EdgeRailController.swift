@@ -26,7 +26,7 @@ final class EdgeRailController {
     init(model: AppModel, displayID: CGDirectDisplayID) {
         self.model = model
         self.displayID = displayID
-        let tools = Self.tools(for: model)
+        let tools = Self.currentTools
         railModel = EdgeRailModel(tools: tools, metrics: EdgeRailMetrics(height: 0, toolCount: tools.count))
         let host = FirstMouseHostingView(rootView: EdgeRailView(model: railModel, app: model))
         host.frame = NSRect(x: 0, y: 0, width: EdgeRailMetrics.width, height: 0)
@@ -225,14 +225,19 @@ final class EdgeRailController {
     }
 
     /// A click on a tool icon: its card opens beside the rail; Capture has no page, so the rail closes and the capture
-    /// menu drops (from the island when there is one, as the panel's own capture button does).
+    /// menu drops (from the island when there is one, as the panel's own capture button does). Settings closes the rail
+    /// and opens Settings, as the panel header's gear does.
     private func toolClicked(_ tool: EdgeRailTool) {
-        guard tool != .capture else {
+        switch tool {
+        case .capture:
             send(.escape)
             DispatchQueue.main.async { [model] in model.capture.showMenu() }
-            return
+        case .settings:
+            send(.escape)
+            NotificationCenter.default.post(name: .islandOpenSettings, object: nil)
+        default:
+            send(.clicked(tool))
         }
-        send(.clicked(tool))
     }
 
     private func stateChanged() {
@@ -255,9 +260,9 @@ final class EdgeRailController {
         refreshMouse()
     }
 
-    private static func tools(for model: AppModel) -> [EdgeRailTool] {
-        EdgeRailTool.visible(hiddenTabs: model.machine.hiddenTabs, captureEnabled: model.enabledFeatures.contains(.capture))
-    }
+    /// Read from the switches in the preferences, not from `AppModel`'s copy: the model reloads its copy on the turn
+    /// after a defaults change, which can come after the manager's own sync (final review 2026-11-10).
+    private static var currentTools: [EdgeRailTool] { EdgeRailTool.visible(enabled: FeatureSwitch.enabledNow) }
 
     /// Places the window flush right on `screen`'s visible frame and refreshes the tools and the frames.
     func reposition(on screen: NSScreen) {
@@ -265,7 +270,7 @@ final class EdgeRailController {
         let frame = NSRect(x: visible.maxX - EdgeRailMetrics.width, y: visible.minY,
                            width: EdgeRailMetrics.width, height: visible.height)
         if panel.frame != frame { panel.setFrame(frame, display: true) }
-        let tools = Self.tools(for: model)
+        let tools = Self.currentTools
         if railModel.state.tools != tools { railModel.state.tools = tools }
         let metrics = EdgeRailMetrics(height: visible.height, toolCount: tools.count, anchor: railModel.metrics.anchor)
         if railModel.metrics != metrics { railModel.metrics = metrics }

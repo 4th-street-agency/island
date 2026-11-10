@@ -1,9 +1,10 @@
 import CoreGraphics
 import Foundation
 
-/// The tools on the right-edge rail, top to bottom (Edge Rail step 2, 2026-11-10).
+/// The tools on the right-edge rail, top to bottom (Edge Rail step 2, 2026-11-10). Settings is last and always there, so
+/// a Mac with only the rail and no menu bar icon can still reach Settings (controller ruling, final review 2026-11-10).
 public enum EdgeRailTool: String, CaseIterable, Sendable {
-    case media, timer, breaks, calendar, agents, tray, clipboard, capture
+    case media, timer, breaks, calendar, agents, tray, clipboard, capture, settings
 
     public var symbol: String {
         switch self {
@@ -15,6 +16,7 @@ public enum EdgeRailTool: String, CaseIterable, Sendable {
         case .tray: "tray.full"
         case .clipboard: "doc.on.clipboard"
         case .capture: "camera.viewfinder"
+        case .settings: "gearshape"
         }
     }
 
@@ -28,10 +30,11 @@ public enum EdgeRailTool: String, CaseIterable, Sendable {
         case .tray: "Tray"
         case .clipboard: "Clipboard"
         case .capture: "Capture"
+        case .settings: "Settings"
         }
     }
 
-    /// The panel tab this tool opens; Capture is not a tab.
+    /// The panel tab this tool opens; Capture and Settings are not tabs.
     public var tab: PanelTab? {
         switch self {
         case .media: .media
@@ -41,16 +44,22 @@ public enum EdgeRailTool: String, CaseIterable, Sendable {
         case .agents: .agents
         case .tray: .tray
         case .clipboard: .clipboard
-        case .capture: nil
+        case .capture, .settings: nil
         }
     }
 
-    /// The tools to draw: a tool whose feature is switched off in General, Features is left out.
+    /// The tools to draw: a tool whose feature is switched off in General, Features is left out; Settings always stays.
     public static func visible(hiddenTabs: Set<PanelTab>, captureEnabled: Bool) -> [EdgeRailTool] {
         allCases.filter { tool in
             if let tab = tool.tab { return !hiddenTabs.contains(tab) }
-            return captureEnabled
+            return tool == .settings || captureEnabled
         }
+    }
+
+    /// The tools for the switches in General, Features that are on. The rail reads this from the preferences
+    /// themselves rather than from the model's copy, which updates a turn later (final review 2026-11-10).
+    public static func visible(enabled: Set<FeatureSwitch>) -> [EdgeRailTool] {
+        visible(hiddenTabs: FeatureSwitch.hiddenTabs(enabled: enabled), captureEnabled: enabled.contains(.capture))
     }
 }
 
@@ -133,6 +142,15 @@ public struct EdgeRailMetrics: Equatable, Sendable {
         guard point.x >= r.minX - Self.pointerSlop, point.x <= r.maxX + Self.pointerSlop,
               point.y >= r.minY, point.y <= r.maxY else { return nil }
         let raw = Int(((point.y - r.minY - Self.railPadding) / Self.toolHeight).rounded(.down))
+        return min(max(raw, 0), toolCount - 1)
+    }
+
+    /// The row nearest a height, whatever the x: rows inside the rail as `toolIndex(at:)` counts them, and the first
+    /// or last tool above or below the rail. What a dwell selects, since the hot zone reaches past the rail's ends on a
+    /// short rail (final review 2026-11-10). Nil on an empty rail.
+    public func toolIndex(nearestY y: CGFloat) -> Int? {
+        guard toolCount > 0 else { return nil }
+        let raw = Int(((y - rail.minY - Self.railPadding) / Self.toolHeight).rounded(.down))
         return min(max(raw, 0), toolCount - 1)
     }
 

@@ -67,7 +67,7 @@ struct GeneralSettings: View {
             }
             SettingsGroup(title: "Menu bar") {
                 ToggleRow(title: "Show Island in the menu bar",
-                          caption: "Without the icon, open Settings from the gear in the island, or by opening Island again from Spotlight or Applications.",
+                          caption: "Without the icon, open Settings from the gear in the island or on the rail, or by opening Island again from Spotlight or Applications.",
                           isOn: $menuBarIcon)
             }
             SettingsGroup(title: "Features",
