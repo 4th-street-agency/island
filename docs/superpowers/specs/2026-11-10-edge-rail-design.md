@@ -57,14 +57,14 @@ So on this display Island moves out of the native island's way, to the right edg
 
 `anchorY` defaults to the middle of the visible frame and is stored per display after the handle is dragged vertically (`island.edgeAnchor.<display UUID>`, a 0 to 1 fraction).
 
-The window is one borderless, non activating panel at the status bar level, 360 pt wide and the visible frame's height, flush with the right edge. It is click through everywhere except the handle, the rail, the label and the card, through the `hitTest` the window manager already supports.
+The window is one borderless, non activating panel at the island's level, 380 pt wide (the card's 300 plus its 12 gap, the rail's 44 and its 8 inset make 364, and the rest leaves room for the card's shadow) and the visible frame's height, flush with the right edge. It is click through everywhere except the handle, the rail, the label and the card, through the `hitTest` the window manager already supports.
 
 ### States
 
 `EdgeRailState` (IslandCore, tested), driven by the same `IslandInput`s the top island uses plus `scroll(steps)`:
 
 1. **Rest.** Handle and indicators only.
-2. **Open.** The pointer has stayed in the hot zone for the hover delay (the `hoverDelay` setting, 0.15 s by default on the rail). The rail slides in from the edge with `IslandMotion.hoverIn` (stiffness 250, damping 14). The tool under the pointer is selected and its label shows.
+2. **Open.** The pointer has stayed in the hot zone for 0.15 s (`EdgeRailMetrics.hoverDelay`, its own value: the island's `hoverDelay` setting stays the island's) with no mouse button down, so a drag never opens it. The rail slides in from the edge with `IslandMotion.hoverIn` (stiffness 250, damping 14). The tool under the pointer is selected and its label shows.
 3. **Card.** A click on a tool, or a scroll step while its card is open, shows that tool's card with `IslandMotion.expand` (200, 22). Clicking another tool swaps the card's content with `contentIn` and `contentOut`.
 4. Leaving the rail, label and card for 0.3 s, Escape, or a click elsewhere closes everything with `IslandMotion.collapse` (250, 28).
 
