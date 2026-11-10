@@ -5,7 +5,7 @@ import IslandCore
 /// The rail window on one right edge display (Edge Rail step 2, 2026-11-10): 380 wide, as tall as the visible frame,
 /// flush right. At rest it draws the handle and ignores the mouse. Resting the pointer on the hot zone for 0.15 s
 /// (no button down) opens the rail, moving along it names the tool under the pointer, and leaving it for 0.3 s closes
-/// it; the cards come with the next task. The pointer is read from global and local move monitors, the same way
+/// it; a click on a tool opens its card. The pointer is read from global and local move monitors, the same way
 /// `MouseTracker` does for the islands. Kept by display ID by `IslandWindowManager`.
 @MainActor
 final class EdgeRailController {
@@ -28,9 +28,10 @@ final class EdgeRailController {
         self.displayID = displayID
         let tools = Self.tools(for: model)
         railModel = EdgeRailModel(tools: tools, metrics: EdgeRailMetrics(height: 0, toolCount: tools.count))
-        let host = FirstMouseHostingView(rootView: EdgeRailView(model: railModel))
+        let host = FirstMouseHostingView(rootView: EdgeRailView(model: railModel, app: model))
         host.frame = NSRect(x: 0, y: 0, width: EdgeRailMetrics.width, height: 0)
         panel.contentView = host
+        railModel.onToolClick = { [weak self] tool in self?.toolClicked(tool) }
         panel.ignoresMouseEvents = true
         panel.orderFrontRegardless()
         startMonitors()
@@ -175,7 +176,22 @@ final class EdgeRailController {
         stateChanged()
     }
 
+    /// A click on a tool icon: its card opens beside the rail; Capture has no page, so the rail closes and the capture
+    /// menu drops (from the island when there is one, as the panel's own capture button does).
+    private func toolClicked(_ tool: EdgeRailTool) {
+        guard tool != .capture else {
+            send(.escape)
+            DispatchQueue.main.async { [model] in model.capture.showMenu() }
+            return
+        }
+        send(.clicked(tool))
+    }
+
     private func stateChanged() {
+        if case .card(let tool) = railModel.state.phase {
+            let height = EdgeRailCard.height(for: tool)
+            if railModel.cardHeight != height { railModel.cardHeight = height }
+        }
         let open = railModel.state.isOpen
         watchEscapeWhileOpen(open)
         if open { cancelDwell() } else {
@@ -208,12 +224,21 @@ final class EdgeRailController {
         if panel.sharingType != sharing { panel.sharingType = sharing }
     }
 
-    /// Opens the card for `tool`; added with the hover work.
+    /// Opens the card for `tool`.
     func open(_ tool: EdgeRailTool) {
         let wasOpen = railModel.state.isOpen
         send(.open(tool))
         // Opened from elsewhere (not by the pointer): it stays until the pointer has come and gone.
         if !wasOpen { enteredSinceOpen = false }
+    }
+
+    /// The panel was asked to open with no top island to show it (Right edge on every chosen display): the card of the
+    /// tool for `tab` opens instead, Now Playing when `tab` has no tool on this rail.
+    func openForPanel(tab: PanelTab) {
+        let tools = railModel.state.tools
+        guard let tool = EdgeRailTool.allCases.first(where: { $0.tab == tab && tools.contains($0) })
+            ?? (tools.contains(.media) ? .media : tools.first(where: { $0.tab != nil })) else { return }
+        open(tool)
     }
 
     /// `island://debug?rail=open[&tool=...]` opens the rail with `tool` selected (the first when nil) and holds it

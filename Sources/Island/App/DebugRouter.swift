@@ -9,6 +9,8 @@ extension Notification.Name {
     static let islandListDisplays = Notification.Name("IslandListDisplays")
     /// `island://debug?rail=open|close`: every edge rail opens (object: the tool to select, or nil) or closes.
     static let islandRailDebug = Notification.Name("IslandRailDebug")
+    /// `island://debug?rail=card&tool=<raw value>`: every edge rail opens that tool's card (object: the tool).
+    static let islandRailCardDebug = Notification.Name("IslandRailCardDebug")
 }
 
 /// `island://debug?...` forces states so layouts can be checked without waiting for real events.
@@ -115,6 +117,11 @@ extension AppModel {
         // holds it open until the pointer has entered and left it; `rail=close` closes it (for captures without moving the pointer).
         if let rail = query["rail"], rail == "open" || rail == "close" {
             NotificationCenter.default.post(name: .islandRailDebug, object: rail == "open" ? (query["tool"] ?? "") : nil)
+        }
+        // `rail=card&tool=media` opens that tool's card through the same path a menu command takes (the rail then waits
+        // for the pointer before it closes).
+        if query["rail"] == "card", let tool = query["tool"] {
+            NotificationCenter.default.post(name: .islandRailCardDebug, object: tool)
         }
         // Demos that change the drag state return that input, so it joins the batch below.
         var inputs: [IslandInput] = query["demo"].map { runDemo($0, query: query) } ?? []

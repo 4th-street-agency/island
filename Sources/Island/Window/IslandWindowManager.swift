@@ -75,6 +75,16 @@ final class IslandWindowManager {
             }
         })
 
+        observers.append(NotificationCenter.default.addObserver(
+            forName: .islandRailCardDebug, object: nil, queue: .main
+        ) { [weak self] note in
+            let tool = (note.object as? String).flatMap(EdgeRailTool.init(rawValue:))
+            MainActor.assumeIsolated {
+                guard let tool else { return }
+                for rail in self?.rails ?? [] { rail.open(tool) }
+            }
+        })
+
         model.onHiddenChange = { [weak self] in self?.tracker?.update() }
         // On the next turn of the run loop: a hover change can publish to the hub, which refreshes the model again.
         model.onShapeChange = { [weak self] in
@@ -82,6 +92,14 @@ final class IslandWindowManager {
         }
         model.onExpandedChange = { [weak self] expanded, explicit in
             guard let self else { return }
+            // No top island to show the panel (every chosen display is a Right edge one): the rail's card opens for
+            // the selected tab instead, and the model is closed on the next turn so nothing stays "expanded" without
+            // a window.
+            if expanded, self.controllers.isEmpty, let rail = self.rails.first {
+                rail.openForPanel(tab: self.model.machine.selectedTab)
+                DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.model.send(.escape) } }
+                return
+            }
             // A click on the child opens the panel under a pointer that has not moved: it is over the panel now.
             self.tracker?.update()
             // The panel opens on the active display only; closing reaches every window, so whichever was key lets go.

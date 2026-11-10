@@ -7,6 +7,7 @@ import IslandCore
 /// yellow label. Everything is placed in window local, top left origin points.
 struct EdgeRailView: View {
     @ObservedObject var model: EdgeRailModel
+    @ObservedObject var app: AppModel
 
     var body: some View {
         let handle = model.metrics.handle
@@ -22,6 +23,7 @@ struct EdgeRailView: View {
                 .frame(width: handle.width, height: handle.height)
                 .offset(x: handle.minX, y: handle.minY)
             rail(open: open)
+            card
             label(open: open)
                 .animation(IslandMotion.contentIn.animation, value: model.state.selected)
         }
@@ -36,10 +38,15 @@ struct EdgeRailView: View {
         let tools = model.state.tools
         return VStack(spacing: 0) {
             ForEach(tools, id: \.self) { tool in
-                Image(systemName: tool.symbol)
-                    .font(.system(size: 19))
-                    .foregroundStyle(tool == model.state.selected ? Self.yellow : Color.white.opacity(0.86))
-                    .frame(width: rail.width, height: 40)
+                Button { model.onToolClick?(tool) } label: {
+                    Image(systemName: tool.symbol)
+                        .font(.system(size: 19))
+                        .foregroundStyle(tool == model.state.selected ? Self.yellow : Color.white.opacity(0.86))
+                        .frame(width: rail.width, height: 40)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(tool.title)
             }
         }
         .padding(.vertical, 12)
@@ -50,6 +57,33 @@ struct EdgeRailView: View {
         .offset(x: rail.minX + (open ? 0 : 64), y: rail.minY)
         .opacity(open ? 1 : 0)
         .animation(open ? IslandMotion.hoverIn.animation : IslandMotion.collapse.animation, value: open)
+    }
+
+    /// The open card, 12 left of the rail beside its tool. It grows in from the rail with `expand`, swaps its page with
+    /// `contentIn` / `contentOut` when another tool is clicked, and leaves with `collapse`.
+    @ViewBuilder
+    private var card: some View {
+        let cardTool = cardTool
+        ZStack(alignment: .topLeading) {
+            if let tool = cardTool, let index = model.state.tools.firstIndex(of: tool) {
+                let frame = model.metrics.card(for: index, height: model.cardHeight)
+                EdgeRailCard(model: app, tool: tool)
+                    .id(tool)
+                    .frame(width: frame.width, height: frame.height)
+                    .transition(.asymmetric(insertion: .opacity.animation(IslandMotion.contentIn.animation),
+                                            removal: .opacity.animation(IslandMotion.contentOut.animation)))
+                    .offset(x: frame.minX, y: frame.minY)
+            }
+        }
+        .frame(width: EdgeRailMetrics.width, height: model.metrics.height, alignment: .topLeading)
+        .scaleEffect(cardTool == nil ? 0.9 : 1, anchor: .trailing)
+        .opacity(cardTool == nil ? 0 : 1)
+        .animation(cardTool == nil ? IslandMotion.collapse.animation : IslandMotion.expand.animation, value: cardTool)
+    }
+
+    private var cardTool: EdgeRailTool? {
+        if case .card(let tool) = model.state.phase { return tool }
+        return nil
     }
 
     /// The selected tool's name, trailing edge 10 pt left of the rail, centered on the tool; absent with no selection.

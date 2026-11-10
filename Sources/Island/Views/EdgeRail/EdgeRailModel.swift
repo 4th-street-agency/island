@@ -8,6 +8,8 @@ final class EdgeRailModel: ObservableObject {
     @Published var state: EdgeRailState
     @Published var metrics: EdgeRailMetrics
     @Published var cardHeight: CGFloat
+    /// A click on a tool icon; set by the controller, which decides between a card and the capture menu.
+    var onToolClick: ((EdgeRailTool) -> Void)?
 
     init(tools: [EdgeRailTool], metrics: EdgeRailMetrics, cardHeight: CGFloat = 0) {
         self.state = EdgeRailState(tools: tools)
