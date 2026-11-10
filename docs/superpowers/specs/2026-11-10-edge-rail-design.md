@@ -26,7 +26,7 @@ So on this display Island moves out of the native island's way, to the right edg
 - Clicking a tool opens its card beside the rail, built from the panel pages Island already has, so every feature works from day one.
 - A tool with a level adjusts it with a Camera Control style ruler in its card, by scrolling: the timer's length in the Timer card, the volume in the Now Playing card.
 - Nothing pops out into the screen (Isaac 2026-11-10). Notices and live indicators are chips on the edge itself, stacked above and below the handle. Only the rail's label and an open card reach into the screen.
-- Anything the native Dynamic Island already shows is left to it (Isaac 2026-11-10): volume and brightness, Focus changes, Bluetooth and AirPods connections, and the Now Playing indicator. See "Left to the native island".
+- Anything the native Dynamic Island already shows is left to it (Isaac 2026-11-10): volume and brightness, Focus changes, Bluetooth and AirPods connections, charging and low battery, and the Now Playing indicator. See "Left to the native island".
 - Dragging files to the handle opens the rail as the Tray's drop target.
 
 ## Non-goals
@@ -98,6 +98,7 @@ While a display with a native Dynamic Island is connected and awake, Island leav
 | Volume and brightness | Island takes the keys and shows its HUD (`hud.hideSystem`) | The key tap lets the keys through and Island shows no HUD, so macOS shows its own |
 | Focus changes | Island shows the Focus, and covers the macOS banner on `feat/cover-focus-banner` | Not shown, nothing covered |
 | Bluetooth and AirPods connections | The accessory connect card | Not shown |
+| Charging and low battery | The charging peek and the low battery notice (`powerAlerts`) | Not shown |
 | Now Playing | The compact pill and the child circle | No indicator; Now Playing stays on the rail as a tool for its controls and the volume ruler |
 
 `NativeIslandPolicy` (IslandCore, tested) answers `covers(_ kind: ActivityKind) -> Bool` and `lets keys through` from one input, whether such a display is active, and the arbiter drops covered activities before ranking. The settings for these features keep their values and show a line: "Shown by the Dynamic Island on this Mac." With the lid closed (clamshell on the Studio Display) no native island is showing, so Island's top island shows all of them as today.
@@ -116,7 +117,7 @@ IslandCore, Swift Testing:
 - Rulers: step sizes and clamping, the volume ruler sharing `MediaKeyStep` with the volume keys.
 - `NativeIslandPolicy`: each covered kind is dropped and each other kind kept while a native island display is active; nothing is dropped with it off; the key tap passes the keys through only while it is active.
 
-By hand on the MacBook Pro: no overlap with the native island; volume, brightness, Focus and AirPods show once, in the native island; closing the lid brings them back to the Studio Display's island; the rail never opens while scrolling a web page at the right edge or dragging a window's right border; the handle survives a display change and a Space change; full screen hides it.
+By hand on the MacBook Pro: no overlap with the native island; volume, brightness, Focus, AirPods and charging show once, in the native island; closing the lid brings them back to the Studio Display's island; the rail never opens while scrolling a web page at the right edge or dragging a window's right border; the handle survives a display change and a Space change; full screen hides it.
 
 ## Risks
 
