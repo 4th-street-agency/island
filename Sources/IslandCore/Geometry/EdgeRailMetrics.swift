@@ -64,6 +64,8 @@ public struct EdgeRailMetrics: Equatable, Sendable {
     public static let cardMaxHeight: CGFloat = 420
 
     static let handleSize = CGSize(width: 5, height: 56)
+    /// How far the handle's ends slope out along the screen edge, above and below it (Isaac 2026-11-10).
+    public static let handleFlare: CGFloat = 8
     static let hotZoneWidth: CGFloat = 6
     static let hotZoneReach: CGFloat = 32
     static let railWidth: CGFloat = 44
@@ -98,6 +100,11 @@ public struct EdgeRailMetrics: Equatable, Sendable {
     public var handle: CGRect {
         CGRect(x: Self.width - Self.handleSize.width, y: anchorY - Self.handleSize.height / 2,
                width: Self.handleSize.width, height: Self.handleSize.height)
+    }
+
+    /// The handle plus its flares: the frame the sloped tab is drawn in, 8 taller above and below, same width.
+    public var handleBounds: CGRect {
+        handle.insetBy(dx: 0, dy: -Self.handleFlare)
     }
 
     /// The strip that wakes the rail: the handle's height plus 32 above and below.

@@ -2,7 +2,8 @@ import SwiftUI
 import IslandCore
 
 /// The rail window's content. The handle is always drawn: black with a 1 pt outline at 16% white and the left
-/// corners rounded 2.5 (Edge Rail spec, 2026-11-10). Open, the rail of tool icons slides in from the edge (`hoverIn`
+/// end fully rounded and its top and bottom ends sloping out into the screen edge (Edge Rail spec, 2026-11-10;
+/// slope per Isaac 2026-11-10). Open, the rail of tool icons slides in from the edge (`hoverIn`
 /// opening, `collapse` closing, as the prototype's 64 pt slide and 0.9 scale) and the selected tool is named in a
 /// yellow label. Everything is placed in window local, top left origin points.
 struct EdgeRailView: View {
@@ -10,18 +11,16 @@ struct EdgeRailView: View {
     @ObservedObject var app: AppModel
 
     var body: some View {
-        let handle = model.metrics.handle
+        let bounds = model.metrics.handleBounds
         let open = model.state.isOpen
         ZStack(alignment: .topLeading) {
-            UnevenRoundedRectangle(topLeadingRadius: 2.5, bottomLeadingRadius: 2.5, bottomTrailingRadius: 0,
-                                   topTrailingRadius: 0, style: .continuous)
+            EdgeRailHandleShape(flare: EdgeRailMetrics.handleFlare)
                 .fill(Color.black)
                 .overlay(
-                    UnevenRoundedRectangle(topLeadingRadius: 2.5, bottomLeadingRadius: 2.5, bottomTrailingRadius: 0,
-                                           topTrailingRadius: 0, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.16), lineWidth: 1))
-                .frame(width: handle.width, height: handle.height)
-                .offset(x: handle.minX, y: handle.minY)
+                    EdgeRailHandleOutline(flare: EdgeRailMetrics.handleFlare)
+                        .stroke(Color.white.opacity(0.16), lineWidth: 1))
+                .frame(width: bounds.width, height: bounds.height)
+                .offset(x: bounds.minX, y: bounds.minY)
             rail(open: open)
             card
             label(open: open)

@@ -14,6 +14,14 @@ import Testing
         #expect(m.card(for: 2, height: 220) == CGRect(x: 16, y: 458.5, width: 300, height: 220))
     }
 
+    @Test func handleFlaresExtendEightAlongTheEdgeInsideTheHotZone() {
+        let m = EdgeRailMetrics(height: 1093, toolCount: 8)
+        #expect(EdgeRailMetrics.handleFlare == 8)
+        #expect(m.handleBounds == CGRect(x: 375, y: 510.5, width: 5, height: 72))
+        #expect(m.hotZone.contains(CGPoint(x: 377, y: m.handleBounds.minY)))
+        #expect(m.handle == CGRect(x: 375, y: 518.5, width: 5, height: 56))
+    }
+
     @Test func studioDisplayCentersOnItsOwnHeight() {
         let m = EdgeRailMetrics(height: 1410, toolCount: 8)
         #expect(m.anchorY == 705)
