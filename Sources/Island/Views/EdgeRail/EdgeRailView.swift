@@ -96,38 +96,44 @@ private struct EdgeRailLabel: View {
     /// The rail is open with no card: the label may be seen.
     let shown: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// The tool whose name is drawn and whose row it sits on. Follows `selected` with animation only while visible;
-    /// on appearing it is set at once so the label never glides in from the previous session's tool.
+    /// The tool whose name is drawn and whose row it sits on. Follows `selected` with animation only once the label has
+    /// settled in; on appearing it is set at once so the label never glides in from the previous session's tool.
     @State private var drawn: EdgeRailTool?
-    @State private var visible = false
+    /// The label has been shown and not yet left: a change of tool may glide.
+    @State private var settled = false
 
     private static let yellow = Color(hex: "#FFD60A") ?? .yellow
     private static let slide: CGFloat = 10
+
+    private func sync(_ tool: EdgeRailTool?) {
+        var plain = Transaction(); plain.disablesAnimations = true
+        withTransaction(plain) { drawn = tool }
+    }
 
     var body: some View {
         content
             .onChange(of: model.state.selected) { _, tool in
                 guard let tool else { return }
-                if visible, shown {
-                    withAnimation(reduceMotion ? IslandMotion.contentIn.animation : IslandMotion.peekOpen.animation) { drawn = tool }
+                // Reduce Motion: no glide, the names cross-fade in place of it (opacity only).
+                if settled, shown, !reduceMotion {
+                    withAnimation(IslandMotion.peekOpen.animation) { drawn = tool }
                 } else {
-                    var plain = Transaction(); plain.disablesAnimations = true
-                    withTransaction(plain) { drawn = tool }
+                    sync(tool)
                 }
             }
             .onChange(of: shown) { _, now in
-                if now {
-                    var plain = Transaction(); plain.disablesAnimations = true
-                    withTransaction(plain) { drawn = model.state.selected ?? drawn }
-                }
-                withAnimation(now ? IslandMotion.hoverIn.animation : IslandMotion.collapse.animation) { visible = now }
+                if now { sync(model.state.selected ?? drawn) }
+                settled = now
             }
     }
 
     @ViewBuilder
     private var content: some View {
-        if let tool = drawn ?? model.state.selected, let index = model.state.tools.firstIndex(of: tool) {
+        // Opening with nothing selected shows no label rather than the previous tool's name.
+        let tool = (shown && model.state.selected == nil) ? nil : (drawn ?? model.state.selected)
+        if let tool, let index = model.state.tools.firstIndex(of: tool) {
             let anchor = model.metrics.labelCenter(for: index)
+            let moves = shown || reduceMotion
             // The hidden copy sizes the backing, which therefore animates its width when the name changes.
             name(tool).opacity(0)
                 .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.black.opacity(0.42)))
@@ -138,12 +144,14 @@ private struct EdgeRailLabel: View {
                             insertion: .opacity.animation(.easeOut(duration: 0.14).delay(0.03)),
                             removal: .opacity.animation(.easeOut(duration: 0.08))))
                 }
-                .scaleEffect(visible || reduceMotion ? 1 : 0.92, anchor: .trailing)
-                .offset(x: visible || reduceMotion ? 0 : Self.slide)
-                .opacity(visible ? 1 : 0)
+                .scaleEffect(moves ? 1 : 0.92, anchor: .trailing)
+                .offset(x: moves ? 0 : Self.slide)
+                .opacity(shown ? 1 : 0)
                 .frame(width: anchor.x, height: 40, alignment: .trailing)
                 .offset(x: 0, y: anchor.y - 20)
                 .allowsHitTesting(false)
+                // Same render and same springs as the rail, so the label leaves with it.
+                .animation(shown ? IslandMotion.hoverIn.animation : IslandMotion.collapse.animation, value: shown)
         }
     }
 
