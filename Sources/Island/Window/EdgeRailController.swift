@@ -243,19 +243,30 @@ final class EdgeRailController {
     }
 
     /// A click on a tool icon: its card opens beside the rail; Capture has no page, so the rail closes and the capture
-    /// menu drops (from the island when there is one, as the panel's own capture button does). Settings closes the rail
-    /// and opens Settings, as the panel header's gear does.
+    /// menu hangs left of the Capture icon, on this display (final review 2026-11-10; it dropped from the active top
+    /// island, which in a mixed setup is on the other display). Settings closes the rail and opens Settings, as the
+    /// panel header's gear does.
     private func toolClicked(_ tool: EdgeRailTool) {
         switch tool {
         case .capture:
+            let anchor = menuAnchor(for: tool)
             send(.escape)
-            DispatchQueue.main.async { [model] in model.capture.showMenu() }
+            DispatchQueue.main.async { [model] in model.capture.showMenu(hangingLeftOf: anchor) }
         case .settings:
             send(.escape)
             NotificationCenter.default.post(name: .islandOpenSettings, object: nil)
         default:
             send(.clicked(tool))
         }
+    }
+
+    /// The top right corner for a menu beside `tool`'s icon, in AppKit screen points: 8 left of the rail, level with
+    /// the top of the tool's row. Nil when the tool is not on the rail.
+    private func menuAnchor(for tool: EdgeRailTool) -> NSPoint? {
+        guard let index = railModel.state.tools.firstIndex(of: tool) else { return nil }
+        let metrics = railModel.metrics
+        let row = metrics.toolFrame(index)
+        return NSPoint(x: panel.frame.minX + metrics.rail.minX - 8, y: panel.frame.maxY - row.minY)
     }
 
     private func stateChanged() {

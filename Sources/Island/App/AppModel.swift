@@ -309,6 +309,10 @@ final class AppModel: ObservableObject {
         let wasExpanded = machine.isExpanded
         var next = machine
         for input in inputs { next.handle(input, primary: inputPrimary) }
+        // Opening with no top island to show the panel, or with the pointer on a rail display: that rail opens the
+        // card for the tab instead and the panel stays shut, so no top island elsewhere opens even for a moment
+        // (final review 2026-11-10).
+        if !wasExpanded, next.isExpanded, opensOnRail?(next.selectedTab) == true { return }
         machine = next
         // The tray's selection and open stacks last only while the Tray tab is open.
         if !machine.isExpanded || machine.selectedTab != .tray {
@@ -355,6 +359,9 @@ final class AppModel: ObservableObject {
     var onExpandedChange: ((Bool, Bool) -> Void)?
     /// Set by the window controller: makes the open panel key, for a tray selection made in a panel opened on hover.
     var onWantsKeyboard: (() -> Void)?
+    /// Set by the window manager (`PanelRoute`): opens a rail's card for the tab the panel was about to open on and
+    /// returns true, or returns false to leave it to the top island.
+    var opensOnRail: ((PanelTab) -> Bool)?
 
     /// Recomputes the winning activity and every island's shape; animates only when something visible changes.
     func refresh(now: Date = Date()) {

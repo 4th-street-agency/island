@@ -93,16 +93,18 @@ final class IslandWindowManager {
         model.onShapeChange = { [weak self] in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.tracker?.update() } }
         }
+        // No top island to show the panel (every chosen display is a Right edge one), or the pointer is on a Right
+        // edge display in a mixed setup: that rail's card opens for the tab instead and the panel never opens.
+        model.opensOnRail = { [weak self] tab in
+            guard let self else { return false }
+            let railID = PanelRoute.rail(underPointer: ScreenLocator.displayUnderPointer(),
+                                         rails: self.rails.map(\.displayID), islands: self.controllers.map(\.displayID))
+            guard let rail = self.rails.first(where: { $0.displayID == railID }) else { return false }
+            rail.openForPanel(tab: tab)
+            return true
+        }
         model.onExpandedChange = { [weak self] expanded, explicit in
             guard let self else { return }
-            // No top island to show the panel (every chosen display is a Right edge one): the rail's card opens for
-            // the selected tab instead, and the model is closed on the next turn so nothing stays "expanded" without
-            // a window.
-            if expanded, self.controllers.isEmpty, let rail = self.rails.first {
-                rail.openForPanel(tab: self.model.machine.selectedTab)
-                DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.model.send(.escape) } }
-                return
-            }
             // A click on the child opens the panel under a pointer that has not moved: it is over the panel now.
             self.tracker?.update()
             // The panel opens on the active display only; closing reaches every window, so whichever was key lets go.
