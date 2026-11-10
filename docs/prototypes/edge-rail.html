@@ -1,0 +1,349 @@
+<title>Island Edge Rail</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: a bench page. A header, the right side of the MacBook Pro screen at actual size, a strip of test buttons, short notes. */
+:root {
+  --bg: #F3F2EF; --fg: #1C1B19; --muted: #6A6862; --line: #DAD8D2; --panel: #FFFFFF; --focus: #2F6FEB;
+  --ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --wall: #7E6D60; --wall-2: #8C7B6E; --menubar: rgba(246, 240, 234, 0.72); --ink: #0B0B0B;
+  --yellow: #FFD60A; --amber: #FF9F0A; --white-soft: rgba(255, 255, 255, 0.86); --white-faint: rgba(255, 255, 255, 0.22);
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg: #161615; --fg: #ECEAE5; --muted: #A09D96; --line: #34332F; --panel: #1F1E1C; --focus: #79A3FF; color-scheme: dark } }
+:root[data-theme="dark"] { --bg: #161615; --fg: #ECEAE5; --muted: #A09D96; --line: #34332F; --panel: #1F1E1C; --focus: #79A3FF; color-scheme: dark }
+body { background: var(--bg); color: var(--fg); font-family: var(--ui); }
+.page { max-width: 980px; margin: 0 auto; padding-block: 28px 48px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 20px; }
+header h1 { font-size: 26px; font-weight: 650; letter-spacing: -0.01em; margin: 0 0 6px; text-wrap: balance; }
+header p { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.55; max-width: 64ch; }
+.stage-wrap { overflow-x: auto; border-radius: 14px; }
+.stage { position: relative; height: 640px; min-width: 560px; background: var(--wall); border-radius: 14px; overflow: hidden; user-select: none; touch-action: none; }
+.stage::before { content: ""; position: absolute; width: 520px; height: 520px; left: -120px; bottom: -220px; border-radius: 50%; background: var(--wall-2); }
+.menubar { position: absolute; inset: 0 0 auto 0; height: 24px; background: var(--menubar); display: flex; justify-content: flex-end; align-items: center; gap: 14px; padding-right: 14px; font-size: 12.5px; font-weight: 500; color: #1C1B19; }
+.caption { position: absolute; left: 14px; right: 70px; bottom: 12px; font-size: 12px; color: #FFFFFF; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55); }
+.handle { position: absolute; right: 0; width: 5px; height: 56px; border-radius: 3px 0 0 3px; background: var(--ink); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.16); cursor: ns-resize; }
+.hot { position: absolute; right: 0; width: 10px; height: 120px; }
+.indicators { position: absolute; display: grid; gap: 6px; justify-items: center; pointer-events: none; }
+.ring { width: 16px; height: 16px; }
+.wave { display: flex; gap: 2px; align-items: center; height: 12px; }
+.wave i { width: 2px; border-radius: 1px; background: var(--yellow); height: 4px; }
+.rail { position: absolute; right: 8px; width: 44px; border-radius: 22px; background: var(--ink); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12); padding: 12px 0; display: grid; }
+.tool { width: 44px; height: 40px; display: grid; place-items: center; color: var(--white-soft); border: 0; background: none; padding: 0; cursor: pointer; border-radius: 12px; }
+.tool svg { width: 19px; height: 19px; transition: transform 120ms; }
+.tool.sel { color: var(--yellow); }
+.tool.tick svg { transform: scale(1.18); }
+.tool:focus-visible { outline: 2px solid var(--yellow); outline-offset: -4px; }
+.label { position: absolute; right: 62px; font-size: 11px; font-weight: 650; letter-spacing: 1.2px; text-transform: uppercase; color: var(--yellow); white-space: nowrap; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45); pointer-events: none; }
+.card { position: absolute; right: 64px; width: 300px; background: var(--ink); color: #fff; border-radius: 24px; padding: 18px; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12), 0 18px 40px rgba(0, 0, 0, 0.35); transform-origin: right center; display: grid; gap: 12px; font-size: 13px; }
+.card h2 { margin: 0; font-size: 11px; font-weight: 650; letter-spacing: 1.2px; text-transform: uppercase; color: rgba(255, 255, 255, 0.66); }
+.card .big { font-family: var(--mono); font-size: 40px; font-weight: 500; color: var(--yellow); font-variant-numeric: tabular-nums; text-align: center; }
+.card .row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.card .row > div { min-width: 0; }
+.card .sub { color: rgba(255, 255, 255, 0.6); }
+.card .chip { font-size: 10.5px; padding: 2px 7px; border-radius: 99px; background: rgba(255, 255, 255, 0.12); color: rgba(255, 255, 255, 0.7); margin-left: auto; }
+.card button.pill { border: 0; border-radius: 99px; background: rgba(255, 255, 255, 0.14); color: #fff; font: inherit; font-size: 12.5px; padding: 7px 12px; cursor: pointer; }
+.card button.pill.primary { background: var(--yellow); color: #1A1500; font-weight: 600; }
+.card .btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.art { width: 54px; height: 54px; border-radius: 10px; background: #4E6B33; flex: none; }
+.bar { height: 4px; border-radius: 2px; background: var(--white-faint); overflow: hidden; }
+.bar b { display: block; height: 100%; background: #fff; }
+.ruler { position: relative; height: 34px; overflow: hidden; border-radius: 8px; background: rgba(255, 255, 255, 0.06); }
+.ruler .ticks { position: absolute; top: 0; bottom: 0; left: 50%; display: flex; align-items: flex-end; }
+.ruler .ticks i { width: 10px; flex: none; position: relative; height: 100%; }
+.ruler .ticks i::after { content: ""; position: absolute; left: 0; bottom: 6px; width: 1px; height: 9px; background: rgba(255, 255, 255, 0.45); }
+.ruler .ticks i.major::after { height: 16px; background: rgba(255, 255, 255, 0.85); }
+.ruler .needle { position: absolute; left: 50%; top: 3px; bottom: 3px; width: 2px; margin-left: -1px; background: var(--yellow); border-radius: 1px; }
+.hint { font-size: 11.5px; color: rgba(255, 255, 255, 0.66); text-align: center; }
+.drop { border: 1.5px dashed rgba(255, 255, 255, 0.35); border-radius: 14px; padding: 16px; text-align: center; color: rgba(255, 255, 255, 0.75); }
+.drop.live { border-color: var(--yellow); color: var(--yellow); }
+.notice { position: absolute; right: 8px; height: 36px; border-radius: 18px; background: var(--ink); color: #fff; display: flex; align-items: center; gap: 8px; padding: 0 14px 0 10px; font-size: 13px; font-weight: 500; white-space: nowrap; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12); transform-origin: right center; pointer-events: none; }
+.notice svg { width: 17px; height: 17px; }
+.level { position: absolute; right: 14px; width: 8px; height: 140px; border-radius: 4px; background: rgba(11, 11, 11, 0.55); overflow: hidden; pointer-events: none; }
+.level b { position: absolute; left: 0; right: 0; bottom: 0; background: #fff; border-radius: 4px; }
+.level-num { position: absolute; right: 4px; width: 28px; text-align: center; font-family: var(--mono); font-size: 11px; color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5); pointer-events: none; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.controls button { font: inherit; font-size: 13px; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); cursor: pointer; }
+.controls button:focus-visible, .controls input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.controls label { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); margin-left: auto; }
+.controls output { font-family: var(--mono); font-size: 12px; min-width: 52px; color: var(--fg); }
+.notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px; font-size: 14px; line-height: 1.55; }
+.notes h3 { font-size: 12px; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); margin: 0 0 8px; font-weight: 600; }
+.notes ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+@media (max-width: 640px) { .controls label { margin-left: 0; } }
+</style>
+
+<div class="page">
+  <header>
+    <h1>Island Edge Rail</h1>
+    <p>The right side of your 16-inch MacBook Pro screen at actual size. Rest the pointer on the handle at the right edge to open the rail, move along it to read each tool's name, scroll to step through tools, and click one to open its card. Scroll on the Timer or Now Playing card to turn its ruler.</p>
+  </header>
+
+  <div class="stage-wrap">
+    <div class="stage" id="stage" aria-label="Right side of the MacBook Pro screen with the Island edge rail">
+      <div class="menubar" aria-hidden="true"><span>⌘</span><span>Wi‑Fi</span><span>80%</span><span>Tue Nov 10&nbsp;&nbsp;2:41 PM</span></div>
+      <div class="caption">Actual size. The hot zone is 10 px wide here so a browser window can reach it; on the Mac it is the last 6 points of the screen.</div>
+      <div class="indicators" id="indicators">
+        <svg class="ring" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.2" fill="none" stroke="rgba(0,0,0,0.35)" stroke-width="2.2"/><circle id="ringArc" cx="8" cy="8" r="6.2" fill="none" stroke="#FF9F0A" stroke-width="2.2" stroke-linecap="round" transform="rotate(-90 8 8)" stroke-dasharray="39" stroke-dashoffset="12"/></svg>
+        <div class="wave" id="wave" aria-hidden="true"><i></i><i></i><i></i></div>
+      </div>
+      <div class="handle" id="handle" title="Drag up or down to move"></div>
+      <div class="hot" id="hot"></div>
+      <div class="level" id="level" hidden><b id="levelFill"></b></div>
+      <div class="level-num" id="levelNum" hidden></div>
+      <div class="notice" id="notice" hidden></div>
+      <div class="label" id="label"></div>
+      <div class="card" id="card" role="dialog" aria-live="polite"></div>
+      <div class="rail" id="rail" role="toolbar" aria-orientation="vertical" aria-label="Island tools"></div>
+    </div>
+  </div>
+
+  <div class="controls" aria-label="Simulate">
+    <button id="bBreak" type="button">Break notice</button>
+    <button id="bAgent" type="button">Agent waiting</button>
+    <button id="bVolUp" type="button">Volume up</button>
+    <button id="bVolDown" type="button">Volume down</button>
+    <button id="bMusic" type="button">Pause music</button>
+    <button id="bDrop" type="button">Drag a file to the edge</button>
+    <label for="delay">Hover delay <input id="delay" type="range" min="0" max="400" step="25" value="150"><output id="delayOut">150 ms</output></label>
+  </div>
+
+  <div class="notes">
+    <section><h3>Try</h3><ul>
+      <li>Move toward the edge slowly, then quickly. Does 150 ms feel right, or too eager?</li>
+      <li>Scroll on the open rail: one tool per notch, stopping at the ends.</li>
+      <li>Open Timer and scroll: the ruler moves one minute per notch.</li>
+      <li>Drag the handle up or down; the rail follows.</li>
+    </ul></section>
+    <section><h3>Matches the spec</h3><ul>
+      <li>Springs are Island's own: open 250/14, card 200/22, close 250/28, notices 250/21.</li>
+      <li>Handle 5 × 56 pt, rail 44 pt wide, 40 pt per tool, card 300 pt.</li>
+      <li>Calendar, Agents, Tray and Clipboard show sample rows.</li>
+    </ul></section>
+  </div>
+</div>
+
+<script>
+(() => {
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const $ = (id) => document.getElementById(id);
+  const stage = $('stage'), rail = $('rail'), label = $('label'), card = $('card'), handle = $('handle'), hot = $('hot');
+  const icons = {
+    media: '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',
+    timer: '<circle cx="12" cy="13" r="8"/><path d="M12 13V9M10 2h4"/>',
+    breaks: '<path d="M4 10h12v4a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"/><path d="M16 11h2a2 2 0 0 1 0 4h-2M8 3c0 1.5 1 1.5 1 3M12 3c0 1.5 1 1.5 1 3"/>',
+    calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+    agents: '<path d="M11 3l1.8 4.7 4.7 1.8-4.7 1.8L11 16l-1.8-4.7L4.5 9.5l4.7-1.8z"/><path d="M18.5 14.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/>',
+    tray: '<path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 2h6l1-2h5"/>',
+    clipboard: '<rect x="6" y="4" width="12" height="17" rx="2"/><rect x="9" y="2" width="6" height="4" rx="1"/>',
+    capture: '<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><circle cx="12" cy="12" r="3"/>',
+    cup: '<path d="M4 10h12v4a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"/><path d="M16 11h2a2 2 0 0 1 0 4h-2M8 3c0 1.5 1 1.5 1 3M12 3c0 1.5 1 1.5 1 3"/>'
+  };
+  const svg = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[k]}</svg>`;
+  const tools = [
+    { id: 'media', name: 'Now Playing' }, { id: 'timer', name: 'Timer' }, { id: 'breaks', name: 'Breaks' },
+    { id: 'calendar', name: 'Calendar' }, { id: 'agents', name: 'Agents' }, { id: 'tray', name: 'Tray' },
+    { id: 'clipboard', name: 'Clipboard' }, { id: 'capture', name: 'Capture' }
+  ];
+  const TOOL = 40, PAD = 12, RAIL_H = PAD * 2 + TOOL * tools.length, MENU = 24;
+  const S = { open: { k: 250, c: 14 }, card: { k: 200, c: 22 }, close: { k: 250, c: 28 }, peekIn: { k: 250, c: 21 }, peekOut: { k: 250, c: 25 } };
+
+  const st = { anchor: 320, open: false, sel: 1, card: null, timer: 5, volume: 0.5625, music: true, wheel: 0, delay: 150, dropping: false };
+
+  /* A spring per animated value, integrated per frame from Island's stiffness and damping (mass 1). */
+  function spring(apply, value) {
+    const s = { x: value, v: 0, to: value, raf: 0, spec: S.open };
+    s.go = (to, spec) => {
+      s.to = to; s.spec = spec;
+      if (reduce) { s.x = to; s.v = 0; apply(s.x); return; }
+      if (s.raf) return;
+      let last = performance.now();
+      const step = (now) => {
+        const dt = Math.min(0.032, (now - last) / 1000); last = now;
+        for (let i = 0; i < 4; i++) { const a = -s.spec.k * (s.x - s.to) - s.spec.c * s.v; s.v += a * dt / 4; s.x += s.v * dt / 4; }
+        apply(s.x);
+        if (Math.abs(s.x - s.to) < 0.001 && Math.abs(s.v) < 0.01) { s.x = s.to; apply(s.x); s.raf = 0; return; }
+        s.raf = requestAnimationFrame(step);
+      };
+      s.raf = requestAnimationFrame(step);
+    };
+    apply(value);
+    return s;
+  }
+  const railSpring = spring((p) => {
+    rail.style.transform = `translateX(${(1 - p) * 64}px) scale(${0.9 + 0.1 * p})`;
+    rail.style.opacity = Math.max(0, Math.min(1, p * 1.4));
+    label.style.opacity = Math.max(0, Math.min(1, p * 1.6 - 0.4));
+    rail.style.pointerEvents = p > 0.5 ? 'auto' : 'none';
+  }, 0);
+  const cardSpring = spring((p) => {
+    card.style.transform = `translateX(${(1 - p) * 24}px) scale(${0.88 + 0.12 * p})`;
+    card.style.opacity = Math.max(0, Math.min(1, p));
+    card.style.pointerEvents = p > 0.5 ? 'auto' : 'none';
+  }, 0);
+
+  rail.innerHTML = tools.map((t, i) => `<button class="tool" type="button" id="tool-${t.id}" data-i="${i}" aria-label="${t.name}">${svg(t.id)}</button>`).join('');
+  const buttons = [...rail.children];
+
+  function railTop() { return Math.max(MENU + 12, Math.min(stage.clientHeight - RAIL_H - 12, st.anchor - RAIL_H / 2)); }
+  function layout() {
+    const H = stage.clientHeight;
+    st.anchor = Math.max(MENU + 40, Math.min(H - 40, st.anchor));
+    handle.style.top = `${st.anchor - 28}px`;
+    hot.style.top = `${st.anchor - 60}px`;
+    const ind = $('indicators'); ind.style.top = `${st.anchor - 16}px`; ind.style.right = '11px';
+    rail.style.top = `${railTop()}px`;
+    label.style.top = `${railTop() + PAD + st.sel * TOOL + TOOL / 2 - 7}px`;
+    $('level').style.top = `${st.anchor - 70}px`; $('levelNum').style.top = `${st.anchor - 92}px`;
+    $('notice').style.top = `${st.anchor - 18}px`;
+    placeCard();
+  }
+  function placeCard() {
+    const H = stage.clientHeight, h = card.offsetHeight || 200;
+    const want = railTop() + PAD + st.sel * TOOL - 8;
+    card.style.top = `${Math.max(MENU + 12, Math.min(H - h - 12, want))}px`;
+  }
+  function select(i, tick) {
+    i = Math.max(0, Math.min(tools.length - 1, i));
+    if (i === st.sel && !tick) return;
+    st.sel = i;
+    buttons.forEach((b, j) => b.classList.toggle('sel', j === i));
+    label.textContent = tools[i].name;
+    layout();
+    if (tick) { const b = buttons[i]; b.classList.add('tick'); setTimeout(() => b.classList.remove('tick'), 110); }
+  }
+
+  function ruler(value, max) {
+    const ticks = Array.from({ length: max + 1 }, (_, n) => `<i class="${n % 5 === 0 ? 'major' : ''}"></i>`).join('');
+    return `<div class="ruler"><div class="ticks" style="transform: translateX(${-value * 10}px)">${ticks}</div><div class="needle"></div></div>`;
+  }
+  const sample = '<span class="chip">Sample</span>';
+  const body = {
+    media: () => `<h2>Now Playing</h2><div class="row"><div class="art"></div><div><div style="font-weight:600">Time 2</div><div class="sub">Richy Mitch &amp; The Coal Miners</div></div></div><div class="bar"><b style="width:62%"></b></div><div class="btns" style="justify-content:center"><button class="pill" type="button">Back</button><button class="pill primary" type="button" id="playBtn">${st.music ? 'Pause' : 'Play'}</button><button class="pill" type="button">Next</button></div><div class="big" style="font-size:22px">Volume ${Math.round(st.volume * 100)}%</div>${ruler(Math.round(st.volume * 16), 16)}<div class="hint">Scroll to change the volume</div>`,
+    timer: () => `<h2>Timer</h2><div class="big">${st.timer}:00</div>${ruler(st.timer, 120)}<div class="hint">Scroll to set the length, one minute per notch</div><div class="btns" style="justify-content:center"><button class="pill primary" type="button">Start</button></div>`,
+    breaks: () => `<h2>Breaks</h2><div class="row"><svg viewBox="0 0 16 16" width="44" height="44" aria-hidden="true"><circle cx="8" cy="8" r="6.2" fill="none" stroke="rgba(255,255,255,0.15)" stroke-width="1.6"/><circle cx="8" cy="8" r="6.2" fill="none" stroke="#FF9F0A" stroke-width="1.6" stroke-linecap="round" transform="rotate(-90 8 8)" stroke-dasharray="39" stroke-dashoffset="12"/></svg><div><div class="sub">Break starts in</div><div style="font-size:22px;font-weight:600;font-family:var(--mono)">12 min</div><div class="sub">Short · 45 secs</div></div></div><div class="btns"><button class="pill primary" type="button">Start break</button><button class="pill" type="button">+5 min</button><button class="pill" type="button">Pause</button></div>`,
+    calendar: () => `<h2>Calendar</h2><div class="row"><div><div class="sub">Up next · 3:00 PM</div><div style="font-weight:600">Design review</div></div>${sample}</div><div class="row"><div><div class="sub">4:30 PM</div><div>Weekly planning</div></div></div><div class="btns"><button class="pill primary" type="button">Join</button></div>`,
+    agents: () => `<h2>Agents</h2><div class="row"><div><div style="font-weight:600">Claude Code · island</div><div class="sub">Waiting for you</div></div>${sample}</div><div class="row"><div><div>Claude Code · 4sa-web</div><div class="sub">Working</div></div></div><div class="btns"><button class="pill primary" type="button">Open session</button></div>`,
+    tray: () => `<h2>Tray</h2><div class="drop ${st.dropping ? 'live' : ''}">${st.dropping ? 'Drop to add to the Tray' : 'Drag files here'}</div><div class="row"><div><div>Island Recording.mp4</div><div class="sub">354 KB</div></div>${sample}</div><div class="row"><div><div>Screenshot 2:31 PM.png</div><div class="sub">1.2 MB</div></div></div>`,
+    clipboard: () => `<h2>Clipboard</h2><div class="row"><div><div>git checkout -b feat/edge-rail</div><div class="sub">Terminal · 2 min ago</div></div>${sample}</div><div class="row"><div><div>https://developer.apple.com</div><div class="sub">Safari · 9 min ago</div></div></div>`,
+    capture: () => `<h2>Capture</h2><div class="btns"><button class="pill" type="button">Area</button><button class="pill" type="button">Window</button><button class="pill" type="button">Screen</button><button class="pill primary" type="button">Record</button></div><div class="hint">Saved to the Tray and the clipboard</div>`
+  };
+  function renderCard() {
+    if (!st.card) return;
+    card.innerHTML = body[st.card]();
+    card.setAttribute('aria-label', tools.find((t) => t.id === st.card).name);
+    const pb = $('playBtn'); if (pb) pb.onclick = () => setMusic(!st.music);
+    placeCard();
+  }
+  function openCard(id) {
+    const fresh = st.card !== id;
+    st.card = id; renderCard();
+    if (fresh) cardSpring.go(1, S.card);
+  }
+
+  function open() { if (st.open) return; st.open = true; railSpring.go(1, S.open); select(st.sel, false); }
+  function close() {
+    st.open = false; st.card = null; st.dropping = false;
+    railSpring.go(0, S.close); cardSpring.go(0, S.close);
+  }
+
+  /* Hover: open after the delay while the pointer stays in the hot zone; close 0.3 s after leaving the rail, label and card. */
+  let openTimer = 0, closeTimer = 0;
+  const inside = (el, x, y, pad = 0) => { const r = el.getBoundingClientRect(); return x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad; };
+  stage.addEventListener('pointermove', (e) => {
+    if (drag) return;
+    const inHot = inside(hot, e.clientX, e.clientY);
+    if (!st.open) {
+      if (inHot && !openTimer) openTimer = setTimeout(() => { openTimer = 0; open(); }, st.delay);
+      if (!inHot && openTimer) { clearTimeout(openTimer); openTimer = 0; }
+      return;
+    }
+    const inZone = inHot || inside(rail, e.clientX, e.clientY, 10) || (st.card && inside(card, e.clientX, e.clientY, 8));
+    if (inZone) { clearTimeout(closeTimer); closeTimer = 0; } else if (!closeTimer) { closeTimer = setTimeout(() => { closeTimer = 0; close(); }, 300); }
+    if (inside(rail, e.clientX, e.clientY, 10)) {
+      const r = rail.getBoundingClientRect();
+      select(Math.floor((e.clientY - r.top - PAD) / TOOL), false);
+    }
+  });
+  stage.addEventListener('pointerleave', () => { clearTimeout(openTimer); openTimer = 0; if (st.open && !closeTimer) closeTimer = setTimeout(() => { closeTimer = 0; close(); }, 300); });
+  hot.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') { st.open ? close() : open(); } });
+  rail.addEventListener('click', (e) => { const b = e.target.closest('.tool'); if (!b) return; select(+b.dataset.i, false); openCard(tools[st.sel].id); });
+  stage.addEventListener('click', (e) => { if (st.open && !rail.contains(e.target) && !card.contains(e.target) && e.target !== hot) close(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && st.open) close();
+    if (st.open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); select(st.sel + (e.key === 'ArrowDown' ? 1 : -1), true); buttons[st.sel].focus(); }
+  });
+
+  /* Scroll: a level card turns its ruler; otherwise one tool per 24 px of delta, stopping at the ends. */
+  stage.addEventListener('wheel', (e) => {
+    if (!st.open) return;
+    const overCard = st.card && inside(card, e.clientX, e.clientY, 8);
+    const overRail = inside(rail, e.clientX, e.clientY, 10);
+    if (!overCard && !overRail) return;
+    e.preventDefault();
+    st.wheel += e.deltaY;
+    const steps = Math.trunc(st.wheel / 24);
+    if (!steps) return;
+    st.wheel -= steps * 24;
+    if (overCard && st.card === 'timer') { st.timer = Math.max(1, Math.min(120, st.timer + steps)); renderCard(); return; }
+    if (overCard && st.card === 'media') { setVolume(st.volume + steps / 16, false); renderCard(); return; }
+    select(st.sel + Math.sign(steps), true);
+    if (st.card) openCard(tools[st.sel].id);
+  }, { passive: false });
+
+  /* Dragging the handle moves the rail up or down the edge. */
+  let drag = null;
+  handle.addEventListener('pointerdown', (e) => { drag = { y: e.clientY, a: st.anchor, moved: false }; handle.setPointerCapture(e.pointerId); });
+  handle.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const dy = e.clientY - drag.y;
+    if (Math.abs(dy) > 4) drag.moved = true;
+    if (drag.moved) { if (st.open) close(); st.anchor = drag.a + dy; layout(); }
+  });
+  handle.addEventListener('pointerup', () => { drag = null; });
+
+  /* Live indicators, notices and the level. */
+  let waveTimer = 0;
+  function setMusic(on) {
+    st.music = on; $('bMusic').textContent = on ? 'Pause music' : 'Play music';
+    $('wave').style.visibility = on ? 'visible' : 'hidden';
+    clearInterval(waveTimer);
+    if (on && !reduce) waveTimer = setInterval(() => { [...$('wave').children].forEach((b) => { b.style.height = `${3 + Math.random() * 9}px`; }); }, 160);
+    renderCard();
+  }
+  let noticeSpring = null, noticeTimer = 0;
+  function notice(iconKey, text, color) {
+    const n = $('notice');
+    n.innerHTML = `<span style="color:${color}">${svg(iconKey)}</span><span>${text}</span>`;
+    n.hidden = false;
+    if (!noticeSpring) noticeSpring = spring((p) => { n.style.transform = `translateX(${(1 - p) * 110}%) scale(${0.8 + 0.2 * p})`; n.style.opacity = Math.min(1, p * 2); }, 0);
+    noticeSpring.go(1, S.peekIn);
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => noticeSpring.go(0, S.peekOut), 2500);
+  }
+  let levelTimer = 0;
+  function setVolume(v, show) {
+    st.volume = Math.max(0, Math.min(1, Math.round(v * 16) / 16));
+    if (!show) return;
+    $('levelFill').style.height = `${st.volume * 100}%`;
+    $('levelNum').textContent = Math.round(st.volume * 100);
+    $('level').hidden = false; $('levelNum').hidden = false;
+    clearTimeout(levelTimer);
+    levelTimer = setTimeout(() => { $('level').hidden = true; $('levelNum').hidden = true; }, 1500);
+  }
+
+  $('bBreak').onclick = () => notice('cup', 'Break in 30s', '#FF9F0A');
+  $('bAgent').onclick = () => notice('agents', 'island is waiting', '#FFD60A');
+  $('bVolUp').onclick = () => setVolume(st.volume + 1 / 16, true);
+  $('bVolDown').onclick = () => setVolume(st.volume - 1 / 16, true);
+  $('bMusic').onclick = () => setMusic(!st.music);
+  $('bDrop').onclick = (e) => {
+    e.stopPropagation();
+    st.dropping = true; open(); select(tools.findIndex((t) => t.id === 'tray'), false); openCard('tray');
+    setTimeout(() => { if (st.card === 'tray') { st.dropping = false; renderCard(); } }, 2500);
+  };
+  $('delay').oninput = (e) => { st.delay = +e.target.value; $('delayOut').textContent = `${st.delay} ms`; };
+
+  st.anchor = stage.clientHeight / 2;
+  select(1, false); setMusic(true); layout();
+  window.addEventListener('resize', layout);
+})();
+</script>
