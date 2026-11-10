@@ -150,6 +150,12 @@ final class AppModel: ObservableObject {
     var shapeKind: IslandShapeKind { activeScene?.shapeKind ?? .idle }
     var child: LiveActivity? { activeScene?.child }
 
+    /// Whether any display shows a top island, set by `IslandWindowManager` after each sync. False on a Mac with only
+    /// the rail: the HUD then leaves the volume and brightness keys to macOS (final review 2026-11-10).
+    var hasTopIsland = true {
+        didSet { if hasTopIsland != oldValue { hud.topIslandShown = hasTopIsland } }
+    }
+
     /// The window manager's islands changed. An active display that went away closes the panel (`ActiveDisplay`).
     func setScenes(_ newScenes: [IslandScene], underPointer: CGDirectDisplayID?) {
         scenes = newScenes

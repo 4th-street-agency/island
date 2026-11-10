@@ -158,10 +158,17 @@ final class HUDFeature: IslandFeature {
         }
     }
 
+    /// Whether any display shows a top island, set through `AppModel.hasTopIsland`. With only the rail there is
+    /// nowhere to draw the HUD, so "Hide the macOS overlay" counts as off and the keys pass through to macOS's own
+    /// overlay (controller ruling, final review 2026-11-10, until step 3's native island policy).
+    var topIslandShown = true {
+        didSet { if topIslandShown != oldValue, running { syncWithPrefs() } }
+    }
+
     func syncWithPrefs() {
         let enabled = Prefs.on(.hudEnabled, .hud)
         if enabled, !running { start() } else if !enabled, running { stop() }
-        let hideSystem = Prefs.bool(.hudHideSystem)
+        let hideSystem = MediaKeyPolicy.hidesSystemOverlay(setting: Prefs.bool(.hudHideSystem), topIslandShown: topIslandShown)
         let trusted = AXIsProcessTrusted()
         let osMajor = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
         var hiding = MediaKeyPolicy.overlayHiding(hudEnabled: running, hideSystem: hideSystem, trusted: trusted, osMajor: osMajor)

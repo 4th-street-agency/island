@@ -183,6 +183,7 @@ final class IslandWindowManager {
             tracker?.update()
         }
         model.sceneMetricsChanged(styleChanged: styleChanged)
+        model.hasTopIsland = !kept.isEmpty
     }
 
     /// Makes the rail windows match the Right edge screens: one per display, created and closed as displays and

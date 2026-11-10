@@ -106,6 +106,15 @@ import Testing
         #expect(MediaKeyPolicy.overlayHiding(hudEnabled: false, hideSystem: true, trusted: true, osMajor: 27) == .none)
     }
 
+    /// With no top island on any display there is nowhere to show Island's HUD, so the macOS overlay stays (controller
+    /// ruling, final review 2026-11-10): the setting counts only while a top island is shown somewhere.
+    @Test func theSystemOverlayStaysWithNoTopIsland() {
+        #expect(MediaKeyPolicy.hidesSystemOverlay(setting: true, topIslandShown: true))
+        #expect(!MediaKeyPolicy.hidesSystemOverlay(setting: true, topIslandShown: false))
+        #expect(!MediaKeyPolicy.hidesSystemOverlay(setting: false, topIslandShown: true))
+        #expect(!MediaKeyPolicy.hidesSystemOverlay(setting: false, topIslandShown: false))
+    }
+
     // MARK: Step math
 
     @Test func stepsBySixteenthsAndSixtyFourthsOnTheGrid() {
