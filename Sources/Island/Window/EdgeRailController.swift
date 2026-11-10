@@ -258,6 +258,7 @@ final class EdgeRailController {
             let height = EdgeRailCard.height(for: tool)
             if railModel.cardHeight != height { railModel.cardHeight = height }
         }
+        model.setRailShowsMedia(railModel.state.phase == .card(.media), on: displayID)
         let open = railModel.state.isOpen
         watchEscapeWhileOpen(open)
         if open { cancelDwell() } else {
@@ -328,6 +329,7 @@ final class EdgeRailController {
 
     /// Ends the window, for a display that went away or changed placement.
     func close() {
+        model.setRailShowsMedia(false, on: displayID)
         for monitor in monitors { NSEvent.removeMonitor(monitor) }
         monitors = []
         watchEscapeWhileOpen(false)

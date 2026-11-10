@@ -55,8 +55,11 @@ final class AppModel: ObservableObject {
     let breaks: BreaksFeature
     let capture: CaptureFeature
     let annotate: AnnotateFeature
-    /// CPU and memory for the Now Playing glance card; samples only while that tab is open.
+    /// CPU and memory for the Now Playing glance card; samples only while that tab or a rail's Now Playing card is open.
     let stats = SystemStatsSampler()
+    /// The displays whose edge rail shows its Now Playing card, which never expands the machine (final review
+    /// 2026-11-10). Set by `EdgeRailController`.
+    private var railMediaDisplays: Set<CGDirectDisplayID> = []
     private var arbiter = ActivityArbiter()
     private var features: [IslandFeature] = []
     private var ticker: Timer?
@@ -249,7 +252,7 @@ final class AppModel: ObservableObject {
             // A tab switched off moves the panel to the first visible one.
             machine.hiddenTabs = FeatureSwitch.hiddenTabs(enabled: enabled)
             if machine.selectedTab != .tray { tray.clearSelection() }
-            stats.setActive(machine.isExpanded && machine.selectedTab == .media)
+            syncStats()
         }
         objectWillChange.send()
     }
@@ -312,7 +315,7 @@ final class AppModel: ObservableObject {
             tray.clearSelection()
             if !machine.isExpanded, !tray.openStacks.isEmpty { tray.openStacks = [] }
         }
-        stats.setActive(machine.isExpanded && machine.selectedTab == .media)
+        syncStats()
         refresh()
         if machine.isExpanded != wasExpanded {
             // A click (on the island or its child) or a swipe down (also what the menu bar item and debug URLs send)
@@ -324,6 +327,18 @@ final class AppModel: ObservableObject {
             }
             onExpandedChange?(machine.isExpanded, explicit)
         }
+    }
+
+    /// The rail on `display` opened or left its Now Playing card.
+    func setRailShowsMedia(_ shows: Bool, on display: CGDirectDisplayID) {
+        let next = shows ? railMediaDisplays.union([display]) : railMediaDisplays.subtracting([display])
+        guard next != railMediaDisplays else { return }
+        railMediaDisplays = next
+        syncStats()
+    }
+
+    private func syncStats() {
+        stats.setActive((machine.isExpanded && machine.selectedTab == .media) || !railMediaDisplays.isEmpty)
     }
 
     /// The primary as the state machine sees it. The "Allow Screen Recording" peek opens System Settings on a click
