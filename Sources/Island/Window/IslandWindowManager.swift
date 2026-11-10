@@ -107,7 +107,10 @@ final class IslandWindowManager {
                 controller.expandedChanged(expanded, explicit: explicit)
             }
         }
-        model.onWantsKeyboard = { [weak self] in self?.activeController?.takeKeyboard() }
+        model.onWantsKeyboard = { [weak self] in
+            guard let self else { return }
+            if let active = self.activeController { active.takeKeyboard() } else { for rail in self.rails { rail.takeKeyboard() } }
+        }
         model.capture.menuAnchor = { [weak self] in self?.activeController?.menuAnchor() }
         model.capture.activateDisplayUnderPointer = { [weak self] in self?.model.activateDisplayUnderPointer() }
         model.capture.pointerIsOverIsland = { [weak self] in

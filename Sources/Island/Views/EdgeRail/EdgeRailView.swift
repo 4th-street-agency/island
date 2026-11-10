@@ -89,7 +89,8 @@ struct EdgeRailView: View {
     /// The selected tool's name, trailing edge 10 pt left of the rail, centered on the tool; absent with no selection.
     @ViewBuilder
     private func label(open: Bool) -> some View {
-        if open, let tool = model.state.selected, let index = model.state.tools.firstIndex(of: tool) {
+        // Hidden while a card is open: it would sit over the card's corner, and the card names its tool.
+        if open, cardTool == nil, let tool = model.state.selected, let index = model.state.tools.firstIndex(of: tool) {
             let anchor = model.metrics.labelCenter(for: index)
             Text(tool.title.uppercased())
                 .font(.system(size: 11, weight: .semibold))

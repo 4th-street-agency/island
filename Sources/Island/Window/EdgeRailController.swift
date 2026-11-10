@@ -54,10 +54,54 @@ final class EdgeRailController {
             }
         }) { monitors.append(m) }
         if let m = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
-            guard event.keyCode == Self.escapeKey, let self, self.railModel.state.isOpen else { return event }
-            MainActor.assumeIsolated { self.send(.escape) }
-            return nil
+            let keyCode = event.keyCode
+            let command = event.modifierFlags.contains(.command)
+            let character = event.charactersIgnoringModifiers?.lowercased()
+            let handled = MainActor.assumeIsolated { () -> Bool in
+                guard let self, self.railModel.state.isOpen else { return false }
+                if keyCode == Self.escapeKey {
+                    self.escapePressed()
+                    return true
+                }
+                // The Tray card takes the island panel's select all and copy (the panel's own monitor needs an expanded
+                // model, which the rail route never has).
+                guard event.window === self.panel, command, self.railModel.state.phase == .card(.tray) else { return false }
+                let tray = self.model.tray
+                switch character {
+                case "a":
+                    tray.selectAll()
+                    return true
+                case "c":
+                    guard !tray.selection.isEmpty else { return false }
+                    tray.copySelection()
+                    return true
+                default:
+                    return false
+                }
+            }
+            return handled ? nil : event
         }) { monitors.append(m) }
+        // A rail opened on hover is not key, so its keys went to the app behind. A click in an open card makes the
+        // panel key, as a click in the island's open panel does, so Escape, Command-A and Command-C reach it.
+        if let m = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown, handler: { [weak self] event in
+            MainActor.assumeIsolated {
+                guard let self, event.window === self.panel, self.railModel.state.isOpen, !self.panel.isKeyWindow else { return }
+                self.panel.makeKey()
+            }
+            return event
+        }) { monitors.append(m) }
+    }
+
+    /// The first Escape clears a Tray card's selection; the next closes the rail.
+    private func escapePressed() {
+        let tray = model.tray
+        if railModel.state.phase == .card(.tray), !tray.selection.isEmpty { tray.clearSelection() } else { send(.escape) }
+    }
+
+    /// For a tray selection made in a card opened without a click (the rail route of `onWantsKeyboard`).
+    func takeKeyboard() {
+        guard case .card = railModel.state.phase, !panel.isKeyWindow else { return }
+        panel.makeKey()
     }
 
     /// Escape also closes the open rail while another app is in front, through a global monitor that exists only
@@ -66,7 +110,10 @@ final class EdgeRailController {
         if open, escapeMonitor == nil {
             escapeMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 guard event.keyCode == Self.escapeKey else { return }
-                MainActor.assumeIsolated { self?.send(.escape) }
+                MainActor.assumeIsolated {
+                    guard let self, !self.panel.isKeyWindow else { return }
+                    self.escapePressed()
+                }
             }
         } else if !open, let monitor = escapeMonitor {
             NSEvent.removeMonitor(monitor)
@@ -99,7 +146,8 @@ final class EdgeRailController {
         let metrics = railModel.metrics
         if Self.contains(metrics.rail.insetBy(dx: -10, dy: 0), p) { return true }
         let tools = railModel.state.tools
-        if let tool = railModel.state.selected, let index = tools.firstIndex(of: tool) {
+        // No label while a card is open: the card is the only thing left of the rail then.
+        if case .card = railModel.state.phase {} else if let tool = railModel.state.selected, let index = tools.firstIndex(of: tool) {
             // The label is a non-interactive pill left of the rail; about 9 pt a letter plus its padding.
             let anchor = metrics.labelCenter(for: index)
             let width = CGFloat(tool.title.count) * 9 + 16
@@ -198,6 +246,11 @@ final class EdgeRailController {
             closeTimer?.invalidate()
             closeTimer = nil
             enteredSinceOpen = false
+            // Give the keyboard back to the app in front, as the island's panel does on closing.
+            if panel.isKeyWindow {
+                panel.orderOut(nil)
+                panel.orderFrontRegardless()
+            }
         }
         refreshMouse()
     }
