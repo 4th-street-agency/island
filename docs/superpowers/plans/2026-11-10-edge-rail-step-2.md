@@ -218,6 +218,21 @@ Each test asserts `phase` and `selected` exactly as in its comment.
 - [ ] **Step 2: Verify** with `open -g "island://debug?settings=show&page=general"`: the rows show the MacBook as Right edge and the Studio Display as Top; changing one moves the island at once. Close with `settings=close`.
 - [ ] **Step 3: Commit** `feat(edge-rail): choose top or right edge per display in Settings`.
 
+### Task 8: Sloped tab ends
+
+Isaac 2026-11-10: "can you round out the ends of the side tab and slope them?"
+
+**Files:**
+- Modify: `Sources/Island/Views/EdgeRail/EdgeRailView.swift`
+- Possibly modify: `Sources/IslandCore/Geometry/EdgeRailMetrics.swift` (a `handleFlare` constant and the frame the shape draws in)
+
+**Interfaces:**
+- Consumes: `IslandShape(top:bottom:topFlare:)` in `Sources/Island/Views/IslandShape.swift`, whose `topFlare` curves the top corners outward on concave quarter circles into the top edge (the notch style's bezel flare).
+
+- [ ] **Step 1: Shape.** Draw the handle as an `IslandShape` turned so its flared "top" edge lies along the screen's right edge: the tab's left end keeps its full rounding (radius half the handle's width) and its top and bottom ends curve outward into the screen edge on concave quarter circles of radius 8 (`EdgeRailMetrics.handleFlare = 8`). The tab body stays 5 x 56 at `metrics.handle`; the flares extend 8 above and below it along the edge. Same fill and 1 pt white 16% outline; the outline follows the flares and is not drawn along the screen edge itself. The hot zone does not change.
+- [ ] **Step 2: Verify.** `swift test` passes; `bash scripts/install.sh`; crop the handle at rest with `screencapture -x -R1660,520,76,140 <scratchpad file>` and look at it: rounded left end, the top and bottom curving into the edge. Then `open -g "island://debug?rail=open&tool=breaks"`, check the rail still draws as before, `rail=close`.
+- [ ] **Step 3: Commit** `feat(edge-rail): the side tab's ends slope into the screen edge`.
+
 ---
 
 ## After the last task

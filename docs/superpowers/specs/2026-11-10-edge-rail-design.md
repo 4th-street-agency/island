@@ -48,7 +48,7 @@ So on this display Island moves out of the native island's way, to the right edg
 
 | Part | Size | Place |
 |---|---|---|
-| Handle | 5 x 56, fully rounded | flush with the right edge, centered on `anchorY` |
+| Handle | 5 x 56, its left end fully rounded, its top and bottom ends sloping into the screen edge on concave curves of radius 8 like the notch's bezel flare (Isaac 2026-11-10) | flush with the right edge, centered on `anchorY` |
 | Hot zone | 6 x 120 | the screen's last 6 points, the handle's height plus 32 above and below |
 | Rail | 44 wide, 40 per tool plus 12 top and bottom | 8 in from the edge, centered on `anchorY`, clamped inside the visible frame |
 | Label | text, 11 pt semibold, tracked 1.2, uppercase, #FFD60A, on a faint backing (black at 42%, radius 6, padding 3 by 8; Isaac 2026-11-10) | 10 left of the rail, centered on the selected tool |
