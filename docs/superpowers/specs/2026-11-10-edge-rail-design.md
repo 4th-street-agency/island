@@ -1,0 +1,136 @@
+# Edge rail: design spec
+
+Date: 2026-11-10. Branch: `feat/edge-rail`. Asked by Isaac: "add an option for island to be mounted to the left or right side of the mac screen. It could become a separate tool bar that I can activate on hover to press. The visual interface I'm imagining is similar to Apple's camera control interface on iPhone."
+
+Prototype: `docs/prototypes/edge-rail.html` (clickable, for the look and the hover feel; no Swift yet).
+
+## Why
+
+Isaac's new MacBook Pro (Mac17,10, M5 Max, macOS 27.2) has a native Dynamic Island. Island hugs the camera cutout the way it hugs a notch, so the two draw on top of each other: in his photo of 2026-11-10 the native island shows Now Playing around Island's own Now Playing pill.
+
+Island cannot hand its activities to the native island or work around it (measured 2026-11-10):
+
+- `Activity.request` and every other way to start a Live Activity is `@available(macOS, unavailable)` in the macOS 27.2 SDK, and so is WidgetKit's `DynamicIsland`.
+- `MenuBarAgent` draws the native island from Live Activity scenes it hosts for system clients (the one seen that day came from `com.apple.Sharing.AirDropUI`). The only third party path is Live Activities from a paired iPhone.
+- The native island is not in the window list, did not appear in Island's own screen recording, and showed no frame through Accessibility.
+- The camera cutout is 59 pt wide (`auxiliaryTopLeftArea` ends at 838.5 pt, `auxiliaryTopRightArea` starts at 897.5 pt on a 1736 pt wide screen).
+
+So on this display Island moves out of the native island's way, to the right edge of the screen, as a rail you open by hovering.
+
+## Goals
+
+- A placement for each display in Settings, General: **Top** (today's island, notch or floating) or **Right edge** (the rail). A Mac whose built-in display has a native Dynamic Island starts with Right edge on that display; every other display starts with Top, so the Studio Display keeps its island.
+- At rest the rail is a handle on the right edge, always shown (Isaac 2026-11-10), with live indicators beside it.
+- Hovering the handle opens the rail: one icon per tool, the one under the pointer named in yellow beside it, in the manner of iPhone Camera Control.
+- Scrolling on the open rail moves the selection one tool per step, with a haptic tick on a Force Touch trackpad.
+- Clicking a tool opens its card beside the rail, built from the panel pages Island already has, so every feature works from day one.
+- A tool with a level adjusts it with a Camera Control style ruler in its card, by scrolling: the timer's length in the Timer card, the volume in the Now Playing card.
+- Nothing pops out into the screen (Isaac 2026-11-10). Notices and live indicators are chips on the edge itself, stacked above and below the handle. Only the rail's label and an open card reach into the screen.
+- Anything the native Dynamic Island already shows is left to it (Isaac 2026-11-10): volume and brightness, Focus changes, Bluetooth and AirPods connections, charging and low battery, and the Now Playing indicator. See "Left to the native island".
+- Dragging files to the handle opens the rail as the Tray's drop target.
+
+## Non-goals
+
+- The left edge. The setting is shaped for it (`Placement.edge(.left)`), but only Right edge ships in this round (Isaac chose right).
+- Talking to the native island in any way, or covering it.
+- A rail and a top island on the same display at once.
+- New features. The rail is a new way into the tools Island already has.
+
+## How it works
+
+### Placement
+
+`IslandPlacement` (IslandCore): `.top` or `.edge(.right)`, stored per display as `island.placement.<display UUID>` with a default from `IslandPlacement.default(hasNativeIsland:)`. A display has a native island when it is built in and its camera gap (`frame.width - auxiliaryTopLeftArea.width - auxiliaryTopRightArea.width`) is under 100 pt; a classic notch is about 180 pt wide. `IslandWindowManager` already keeps one window controller per island display; a display placed at the right edge gets an `EdgeRailWindowController` instead of an `IslandWindowController`.
+
+### Geometry
+
+`EdgeRailMetrics` (IslandCore, tested), all in points, from the display's visible frame:
+
+| Part | Size | Place |
+|---|---|---|
+| Handle | 5 x 56, its left end fully rounded, its top and bottom ends sloping into the screen edge on concave curves of radius 8 like the notch's bezel flare (Isaac 2026-11-10) | flush with the right edge, centered on `anchorY` |
+| Hot zone | 6 x 120 | the screen's last 6 points, the handle's height plus 32 above and below |
+| Rail | 44 wide, 40 per tool plus 12 top and bottom | 8 in from the edge, centered on `anchorY`, clamped inside the visible frame |
+| Label | text, 11 pt semibold, tracked 1.2, uppercase, #FFD60A, on a faint backing (black at 42%, radius 6, padding 3 by 8; Isaac 2026-11-10) | 10 left of the rail, centered on the selected tool |
+| Card | 300 x up to 420 | 12 left of the rail, top aligned with the selected tool, clamped inside the visible frame |
+| Edge chips | 40 wide, 40 tall (a notice 52), left corners rounded 14, right edge square | flush with the edge, 6 apart: notices stacked upward from 6 above the handle, live indicators downward from 6 below it |
+
+`anchorY` defaults to the middle of the visible frame and is stored per display after the handle is dragged vertically (`island.edgeAnchor.<display UUID>`, a 0 to 1 fraction).
+
+The window is one borderless, non activating panel at the island's level, 380 pt wide (the card's 300 plus its 12 gap, the rail's 44 and its 8 inset make 364, and the rest leaves room for the card's shadow) and the visible frame's height, flush with the right edge. It is click through everywhere except the handle, the rail, the label and the card, through the `hitTest` the window manager already supports.
+
+### States
+
+`EdgeRailState` (IslandCore, tested), driven by the same `IslandInput`s the top island uses plus `scroll(steps)`:
+
+1. **Rest.** Handle and indicators only.
+2. **Open.** The pointer has stayed in the hot zone for 0.15 s (`EdgeRailMetrics.hoverDelay`, its own value: the island's `hoverDelay` setting stays the island's) with no mouse button down, so a drag never opens it. The rail slides in from the edge with `IslandMotion.hoverIn` (stiffness 250, damping 14). The tool under the pointer is selected and its label shows.
+3. **Card.** A click on a tool, or a scroll step while its card is open, shows that tool's card with `IslandMotion.expand` (200, 22). Clicking another tool swaps the card's content with `contentIn` and `contentOut`.
+4. Leaving the rail, label and card for 0.3 s, Escape, or a click elsewhere closes everything with `IslandMotion.collapse` (250, 28).
+
+The label (Isaac 2026-11-10) slides out from its icon toward the screen and scales in on `hoverIn`, glides between tools on `peekOpen` with its width following the name and the names cross-fading, and slides back into the rail on `collapse`; with Reduce Motion it only fades.
+
+Selection: on the open rail the pointer's tool is selected. Scrolling moves the selection one tool per 24 points of scroll delta (one notch of a wheel), stops at the ends without wrapping, and plays `NSHapticFeedbackManager.defaultPerformer.perform(.alignment, ...)` per step. While a card with a level is open, scrolling adjusts the level instead (see Rulers).
+
+Tools, top to bottom, each with the symbol the panel header uses today: Now Playing (`music.note`), Timer (`timer`), Breaks (`cup.and.heat.waves.fill`), Calendar (`calendar`), Agents (`sparkles`), Tray (`tray.full`), Clipboard (`doc.on.clipboard`), Capture (`camera.viewfinder`), Settings (`gearshape`). Tools whose feature is switched off in General, Features are left out. Settings is always there and opens the Settings window, as the panel header's gear does, so a Mac with only the rail and no menu bar icon can reach Settings (controller ruling, final review 2026-11-10).
+
+### Cards
+
+A card is the existing panel page for that tool (`PanelTab` pages, Capture's tools and the Timer and Breaks pages), hosted in a black card with the island's corner radius, at 300 pt wide instead of the panel's width. Pages that lay out in two columns today get a one column layout when narrower than 340 pt. No page is rewritten for the rail.
+
+### Rulers
+
+The Timer card's length and the Now Playing card's volume get a ruler: a horizontal strip of ticks under a fixed yellow needle, the value large above it. One scroll step moves one tick (1 minute, or 1/16 of the volume, 1/64 with Option and Shift as the keys do today). The value applies as it changes, with the same haptic tick. Setting the volume this way shows no macOS overlay (measured 2026-11-06: only a key press does), so the card's own number is the feedback.
+
+### Live activities
+
+The arbiter is unchanged; only the drawing differs.
+
+- **Live indicators** stack below the handle, one chip each: the primary activity first, then the child circle's. A chip holds the activity's symbol or ring and a short value under it: the break ring with its minutes ("12m"), the timer's ring with its time left, a dot for an agent waiting.
+- **Notices** stack above the handle, the newest nearest it. A peek becomes a chip with its symbol and a short value ("30s"), slides in from the screen edge with `peekOpen`, holds for its time and slides back out with `peekClose`. Its full text shows in the label when the pointer rests on it.
+- Hovering a chip shows its full text in the label; clicking it opens its tool's card. While the rail is open the chips fade out under it.
+- **Drop zone:** a file drag reaching the hot zone opens the rail with the Tray tool selected and its card as the drop target.
+
+### Left to the native island
+
+While a display with a native Dynamic Island is connected and awake, Island leaves to macOS everything that island shows (Isaac 2026-11-10), on every display:
+
+| Activity | Today | With a native island |
+|---|---|---|
+| Volume and brightness | Island takes the keys and shows its HUD (`hud.hideSystem`) | The key tap lets the keys through and Island shows no HUD, so macOS shows its own |
+| Focus changes | Island shows the Focus, and covers the macOS banner on `feat/cover-focus-banner` | Not shown, nothing covered |
+| Bluetooth and AirPods connections | The accessory connect card | Not shown |
+| Charging and low battery | The charging peek and the low battery notice (`powerAlerts`) | Not shown |
+| Now Playing | The compact pill and the child circle | No indicator; Now Playing stays on the rail as a tool for its controls and the volume ruler |
+
+`NativeIslandPolicy` (IslandCore, tested) answers `covers(_ kind: ActivityKind) -> Bool` and `lets keys through` from one input, whether such a display is active, and the arbiter drops covered activities before ranking. The settings for these features keep their values and show a line: "Shown by the Dynamic Island on this Mac." With the lid closed (clamshell on the Studio Display) no native island is showing, so Island's top island shows all of them as today.
+
+### Displays, full screen and Spaces
+
+Everything the top island does for these carries over: one window per placed display, hidden on a display whose current Space is a full screen app's when "Hide in full screen apps" is on, on all Spaces, and moved when the display's frame changes.
+
+## Testing
+
+IslandCore, Swift Testing:
+
+- `IslandPlacement.default`: built in display with a 59 pt gap gives Right edge; a 180 pt notch, an external display and a display with no gap give Top.
+- `EdgeRailMetrics`: every frame in the table for the MacBook's 1736 x 1133 screen and the Studio Display's 2560 x 1440; clamping at the top and bottom of the visible frame; the anchor fraction round trip; chip stacks growing up and down from the handle and stopping at the visible frame (extra chips are dropped oldest first).
+- `EdgeRailState`: rest to open only after the delay; scroll stops at both ends; a scroll with a level card open changes the level and not the selection; leaving for 0.3 s closes; Escape closes.
+- Rulers: step sizes and clamping, the volume ruler sharing `MediaKeyStep` with the volume keys.
+- `NativeIslandPolicy`: each covered kind is dropped and each other kind kept while a native island display is active; nothing is dropped with it off; the key tap passes the keys through only while it is active.
+
+By hand on the MacBook Pro: no overlap with the native island; volume, brightness, Focus, AirPods and charging show once, in the native island; closing the lid brings them back to the Studio Display's island; the rail never opens while scrolling a web page at the right edge or dragging a window's right border; the handle survives a display change and a Space change; full screen hides it.
+
+## Risks
+
+- **Accidental opening.** Browsers and editors put scrollbars at the right edge. The hot zone covers only the handle's height plus 32 pt and needs the hover delay, and a drag in progress never opens the rail.
+- **Window tiling.** macOS tiles windows dragged to the screen edge when "Drag windows to screen edges to tile" is on (it is off on Isaac's Mac). The rail ignores a window drag, so tiling still works.
+- **Panel pages at 300 pt.** Some pages were laid out for the panel's width and need a one column fallback.
+- **Native island changes.** If Apple opens the island to third parties later, Top placement can be revisited; the rail stays as an option.
+
+## Build order
+
+1. This spec and the prototype, for Isaac's sign off.
+2. Placement setting, `EdgeRailMetrics`, the window on the right edge, rest and open states, tool icons and labels, cards from the existing pages. Fixes the clash.
+3. Edge chips for live indicators and notices, `NativeIslandPolicy`, full screen.
+4. Scroll selection and haptics, rulers, the drop zone, dragging the handle, Settings and the welcome tour's copy, a DMG.

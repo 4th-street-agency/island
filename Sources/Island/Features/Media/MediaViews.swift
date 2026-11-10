@@ -85,25 +85,42 @@ struct MediaPage: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let usable = proxy.size.width - 10
-            HStack(spacing: 10) {
-                Group {
-                    if let state = media.nowPlaying {
-                        PlayingCard(media: media, state: state, artwork: media.artwork, isLive: true)
-                    } else if let demo = media.demo {
-                        PlayingCard(media: media, state: demo.nowPlaying, artwork: demo.artwork, isLive: false)
-                    } else {
-                        EmptyMediaCard()
-                    }
+            let player = Group {
+                if let state = media.nowPlaying {
+                    PlayingCard(media: media, state: state, artwork: media.artwork, isLive: true)
+                } else if let demo = media.demo {
+                    PlayingCard(media: media, state: demo.nowPlaying, artwork: demo.artwork, isLive: false)
+                } else {
+                    EmptyMediaCard()
                 }
-                .frame(width: usable * 0.46, height: proxy.size.height)
-                .modifier(CardBackground())
-                GlanceCard(utilities: utilities, calendar: calendar, stats: stats)
-                    .frame(width: usable * 0.54, height: proxy.size.height)
-                    .modifier(CardBackground())
+            }
+            if proxy.size.width < Self.singleColumnBelow {
+                // The edge rail's card is 300 wide (2026-11-10): the player above the utilities, not 46/54 side by side.
+                let usable = proxy.size.height - 10
+                VStack(spacing: 10) {
+                    player
+                        .frame(width: proxy.size.width, height: usable * 0.5)
+                        .modifier(CardBackground())
+                    GlanceCard(utilities: utilities, calendar: calendar, stats: stats)
+                        .frame(width: proxy.size.width, height: usable * 0.5)
+                        .modifier(CardBackground())
+                }
+            } else {
+                let usable = proxy.size.width - 10
+                HStack(spacing: 10) {
+                    player
+                        .frame(width: usable * 0.46, height: proxy.size.height)
+                        .modifier(CardBackground())
+                    GlanceCard(utilities: utilities, calendar: calendar, stats: stats)
+                        .frame(width: usable * 0.54, height: proxy.size.height)
+                        .modifier(CardBackground())
+                }
             }
         }
     }
+
+    /// Narrower than this the page stacks into one column.
+    static let singleColumnBelow: CGFloat = 340
 }
 
 struct CardBackground: ViewModifier {

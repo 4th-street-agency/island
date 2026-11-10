@@ -13,6 +13,7 @@ struct GeneralSettings: View {
     @AppStorage(PrefKey.display.rawValue) private var display = "main"
     @AppStorage(PrefKey.displayName.rawValue) private var displayName = ""
     @State private var screens = NSScreen.screens.map(\.displayInfo)
+    @AppStorage(PrefKey.placements.rawValue) private var placements = ""
     @AppStorage(PrefKey.hideInFullScreen.rawValue) private var hideInFullScreen = true
     @AppStorage(PrefKey.hideFromScreenCapture.rawValue) private var hideFromCapture = false
     @AppStorage(PrefKey.welcome.rawValue) private var welcome = true
@@ -52,12 +53,21 @@ struct GeneralSettings: View {
                     refreshDisplays()
                 }
                 .onChange(of: display) { _, _ in rememberDisplayName() }
+                ForEach(placementScreens, id: \.uuid) { entry in
+                    PickerRow(title: entry.screen.localizedName,
+                              caption: IslandPlacement.default(isBuiltIn: entry.screen.isBuiltIn, cameraGap: entry.screen.cameraGap) == .rightEdge
+                                  ? "This Mac has a Dynamic Island, so Island sits at the right edge here." : nil,
+                              selection: placementBinding(for: entry.screen, uuid: entry.uuid)) {
+                        Text("Top").tag(IslandPlacement.top)
+                        Text("Right edge").tag(IslandPlacement.rightEdge)
+                    }
+                }
                 ToggleRow(title: "Hide in full screen apps", isOn: $hideInFullScreen)
                 ToggleRow(title: "Hide from screenshots and screen sharing", isOn: $hideFromCapture)
             }
             SettingsGroup(title: "Menu bar") {
                 ToggleRow(title: "Show Island in the menu bar",
-                          caption: "Without the icon, open Settings from the gear in the island, or by opening Island again from Spotlight or Applications.",
+                          caption: "Without the icon, open Settings from the gear in the island or on the rail, or by opening Island again from Spotlight or Applications.",
                           isOn: $menuBarIcon)
             }
             SettingsGroup(title: "Features",
@@ -87,6 +97,21 @@ struct GeneralSettings: View {
     /// and the chosen display while it is unplugged (`DisplayPickerRows`).
     private var displayRows: [DisplayPickerRow] {
         DisplayPickerRows.rows(screens: screens, stored: display, storedName: displayName)
+    }
+
+    /// The displays that get an island, each with its UUID (a screen without one gets no row). Reads `screens`
+    /// so the rows follow displays connecting and disconnecting.
+    private var placementScreens: [(screen: NSScreen, uuid: String)] {
+        _ = screens
+        return ScreenLocator.screens(for: display).compactMap { screen in screen.uuidString.map { (screen, $0) } }
+    }
+
+    /// Reads the stored choice (or the display's default) and writes through `PlacementStore.setting`; the manager
+    /// re-syncs its windows on the defaults change, so the island moves at once.
+    private func placementBinding(for screen: NSScreen, uuid: String) -> Binding<IslandPlacement> {
+        Binding(
+            get: { PlacementStore.placement(for: uuid, stored: placements, isBuiltIn: screen.isBuiltIn, cameraGap: screen.cameraGap) },
+            set: { placements = PlacementStore.setting($0, for: uuid, in: placements) })
     }
 
     private func refreshDisplays() {

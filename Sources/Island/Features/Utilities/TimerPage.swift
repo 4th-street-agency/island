@@ -55,22 +55,48 @@ private struct TimerCard: View {
                 .foregroundStyle(amber)
                 .frame(width: 28, height: 28)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(amber.opacity(0.2)))
-            Text(title)
-                .font(.system(size: 13, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
-            Spacer(minLength: 8)
             if utilities.timer == nil {
-                HStack(spacing: 6) {
-                    ForEach(Self.presets, id: \.minutes) { preset in
-                        let selected = utilities.defaultMinutes == preset.minutes
-                        Button(preset.label) { select(preset.minutes, bump: false) }
-                            .buttonStyle(TimerPillStyle(fill: selected ? amber : .white.opacity(0.12),
-                                                        foreground: selected ? .black.opacity(0.85) : .white.opacity(0.85),
-                                                        height: 24, font: 12))
+                // The edge rail's 300 wide card cannot hold the title and the presets: the presets came out as empty
+                // pills there, so the title gives way, then the pills tighten (final review 2026-11-10).
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 0) {
+                        titleText
+                        Spacer(minLength: 8)
+                        presetRow(padding: 12)
+                    }
+                    HStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        presetRow(padding: 12)
+                    }
+                    HStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        presetRow(padding: 8)
                     }
                 }
+            } else {
+                titleText
+                Spacer(minLength: 8)
             }
         }
         .frame(height: 28)
+    }
+
+    private var titleText: some View {
+        Text(title)
+            .font(.system(size: 13, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
+    }
+
+    private func presetRow(padding: CGFloat) -> some View {
+        HStack(spacing: 6) {
+            ForEach(Self.presets, id: \.minutes) { preset in
+                let selected = utilities.defaultMinutes == preset.minutes
+                Button(preset.label) { select(preset.minutes, bump: false) }
+                    .buttonStyle(TimerPillStyle(fill: selected ? amber : .white.opacity(0.12),
+                                                foreground: selected ? .black.opacity(0.85) : .white.opacity(0.85),
+                                                height: 24, font: 12, padding: padding))
+            }
+        }
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     private var ruler: some View {
@@ -83,20 +109,26 @@ private struct TimerCard: View {
             .frame(maxHeight: .infinity)
     }
 
+    /// The buttons keep their labels whole and the readout scales down instead. In the edge rail's 300 wide card
+    /// "Start Timer" truncated and the running readout came out as "2...", so the running row's pills tighten until
+    /// the row fits beside the readout (final review 2026-11-10). The panel keeps the first, widest row.
     private var bottomRow: some View {
+        ViewThatFits(in: .horizontal) {
+            bottomRow(padding: 12)
+            bottomRow(padding: 8)
+            bottomRow(padding: 5)
+        }
+        .frame(height: 40)
+    }
+
+    private func bottomRow(padding: CGFloat) -> some View {
         HStack(alignment: .center, spacing: 8) {
             if let timer = utilities.timer {
-                Button(timer.isPaused ? "Resume" : "Pause") {
-                    if timer.isPaused { utilities.resumeTimer() } else { utilities.pauseTimer() }
-                }
-                .buttonStyle(TimerPillStyle(fill: amber.opacity(0.28), foreground: amber, height: 30, font: 13))
-                Button("+5m") { utilities.extendTimer(minutes: 5) }
-                    .buttonStyle(TimerPillStyle(fill: .white.opacity(0.12), foreground: .white.opacity(0.85), height: 30, font: 13))
-                Button("Cancel") { utilities.cancelTimer() }
-                    .buttonStyle(TimerPillStyle(fill: .white.opacity(0.12), foreground: .white.opacity(0.85), height: 30, font: 13))
+                runningButtons(timer, padding: padding)
             } else {
                 Button("Start Timer") { utilities.startTimer(minutes: utilities.defaultMinutes) }
                     .buttonStyle(TimerPillStyle(fill: amber.opacity(0.28), foreground: amber, height: 34, font: 15, padding: 18))
+                    .fixedSize()
             }
             Spacer(minLength: 8)
             Text(readout)
@@ -104,7 +136,22 @@ private struct TimerCard: View {
                 .foregroundStyle(amber)
                 .lineLimit(1).minimumScaleFactor(0.7)
         }
-        .frame(height: 40)
+    }
+
+    private func runningButtons(_ timer: CountdownTimer, padding: CGFloat) -> some View {
+        HStack(spacing: padding < 8 ? 6 : 8) {
+            Button(timer.isPaused ? "Resume" : "Pause") {
+                if timer.isPaused { utilities.resumeTimer() } else { utilities.pauseTimer() }
+            }
+            .buttonStyle(TimerPillStyle(fill: amber.opacity(0.28), foreground: amber, height: 30, font: 13, padding: padding))
+            Button("+5m") { utilities.extendTimer(minutes: 5) }
+                .buttonStyle(TimerPillStyle(fill: .white.opacity(0.12), foreground: .white.opacity(0.85), height: 30, font: 13,
+                                            padding: padding))
+            Button("Cancel") { utilities.cancelTimer() }
+                .buttonStyle(TimerPillStyle(fill: .white.opacity(0.12), foreground: .white.opacity(0.85), height: 30, font: 13,
+                                            padding: padding))
+        }
+        .fixedSize()
     }
 
     // MARK: Text

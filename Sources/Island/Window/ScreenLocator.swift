@@ -39,3 +39,27 @@ extension NSScreen {
     /// What `DisplayChoice` and the Settings picker need to know about a screen.
     var displayInfo: DisplayInfo { DisplayInfo(id: displayID, name: localizedName, isBuiltIn: isBuiltIn) }
 }
+
+extension NSScreen {
+    /// The display's UUID as text, uppercased: the key of the stored placements (Edge Rail, 2026-11-10), read the
+    /// way `FullScreenWatcher` reads it for the Spaces lookup.
+    var uuidString: String? {
+        guard let uuid = CGDisplayCreateUUIDFromDisplayID(displayID)?.takeRetainedValue(),
+              let text = CFUUIDCreateString(nil, uuid) as String? else { return nil }
+        return text.uppercased()
+    }
+
+    /// The width of the camera housing's gap in the top edge; nil unless the screen has a notch.
+    var cameraGap: CGFloat? {
+        guard safeAreaInsets.top > 0, let left = auxiliaryTopLeftArea, let right = auxiliaryTopRightArea else { return nil }
+        return frame.width - left.width - right.width
+    }
+
+    /// Where this display's island lives: the stored choice, else Right edge on a laptop panel with a small camera
+    /// gap and Top everywhere else.
+    var placement: IslandPlacement {
+        let stored = Prefs.string(.placements)
+        guard let uuid = uuidString else { return .default(isBuiltIn: isBuiltIn, cameraGap: cameraGap) }
+        return PlacementStore.placement(for: uuid, stored: stored, isBuiltIn: isBuiltIn, cameraGap: cameraGap)
+    }
+}

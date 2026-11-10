@@ -32,9 +32,14 @@ struct ClipboardPage: View {
                         ClipKindChip(title: filter.title, isOn: kind == filter) { kind = filter }
                     }
                     Spacer(minLength: 6)
-                    Text(shown.count == clipboard.entries.count ? "\(shown.count) items" : "\(shown.count) of \(clipboard.entries.count)")
-                        .font(.system(size: 10, weight: .medium).monospacedDigit()).foregroundStyle(.white.opacity(0.45))
-                        .lineLimit(1)
+                    // In the rail's 300 wide card the count gives way first, so no chip breaks onto two lines: it drops
+                    // its word ("394", "12/394") rather than truncating (final review 2026-11-10).
+                    let all = shown.count == clipboard.entries.count
+                    ViewThatFits(in: .horizontal) {
+                        countText(all ? "\(shown.count) items" : "\(shown.count) of \(clipboard.entries.count)")
+                        countText(all ? "\(shown.count)" : "\(shown.count)/\(clipboard.entries.count)")
+                    }
+                    .layoutPriority(-1)
                 }
                 if shown.isEmpty {
                     Text("No matches")
@@ -61,6 +66,12 @@ struct ClipboardPage: View {
         }
     }
 
+    private func countText(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 10, weight: .medium).monospacedDigit()).foregroundStyle(.white.opacity(0.45))
+            .lineLimit(1).fixedSize()
+    }
+
     /// Return: copies the chosen row, or the top one when none is chosen.
     private func copyChosen(in shown: [ClipEntry]) {
         guard let entry = shown.first(where: { $0.id == chosen }) ?? shown.first else { return }
@@ -78,6 +89,7 @@ struct ClipKindChip: View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 10, weight: .semibold))
+                .lineLimit(1).fixedSize()
                 .foregroundStyle(isOn ? Color.black : .white.opacity(0.7))
                 .padding(.horizontal, 8).padding(.vertical, 3)
                 .background(Capsule().fill(isOn ? Color.white.opacity(0.9) : .white.opacity(0.08)))

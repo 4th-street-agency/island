@@ -55,8 +55,11 @@ final class AppModel: ObservableObject {
     let breaks: BreaksFeature
     let capture: CaptureFeature
     let annotate: AnnotateFeature
-    /// CPU and memory for the Now Playing glance card; samples only while that tab is open.
+    /// CPU and memory for the Now Playing glance card; samples only while that tab or a rail's Now Playing card is open.
     let stats = SystemStatsSampler()
+    /// The displays whose edge rail shows its Now Playing card, which never expands the machine (final review
+    /// 2026-11-10). Set by `EdgeRailController`.
+    private var railMediaDisplays: Set<CGDirectDisplayID> = []
     private var arbiter = ActivityArbiter()
     private var features: [IslandFeature] = []
     private var ticker: Timer?
@@ -146,6 +149,12 @@ final class AppModel: ObservableObject {
     var primary: LiveActivity? { activeScene?.primary }
     var shapeKind: IslandShapeKind { activeScene?.shapeKind ?? .idle }
     var child: LiveActivity? { activeScene?.child }
+
+    /// Whether any display shows a top island, set by `IslandWindowManager` after each sync. False on a Mac with only
+    /// the rail: the HUD then leaves the volume and brightness keys to macOS (final review 2026-11-10).
+    var hasTopIsland = true {
+        didSet { if hasTopIsland != oldValue { hud.topIslandShown = hasTopIsland } }
+    }
 
     /// The window manager's islands changed. An active display that went away closes the panel (`ActiveDisplay`).
     func setScenes(_ newScenes: [IslandScene], underPointer: CGDirectDisplayID?) {
@@ -249,7 +258,7 @@ final class AppModel: ObservableObject {
             // A tab switched off moves the panel to the first visible one.
             machine.hiddenTabs = FeatureSwitch.hiddenTabs(enabled: enabled)
             if machine.selectedTab != .tray { tray.clearSelection() }
-            stats.setActive(machine.isExpanded && machine.selectedTab == .media)
+            syncStats()
         }
         objectWillChange.send()
     }
@@ -306,13 +315,17 @@ final class AppModel: ObservableObject {
         let wasExpanded = machine.isExpanded
         var next = machine
         for input in inputs { next.handle(input, primary: inputPrimary) }
+        // Opening with no top island to show the panel, or with the pointer on a rail display: that rail opens the
+        // card for the tab instead and the panel stays shut, so no top island elsewhere opens even for a moment
+        // (final review 2026-11-10).
+        if !wasExpanded, next.isExpanded, opensOnRail?(next.selectedTab) == true { return }
         machine = next
         // The tray's selection and open stacks last only while the Tray tab is open.
         if !machine.isExpanded || machine.selectedTab != .tray {
             tray.clearSelection()
             if !machine.isExpanded, !tray.openStacks.isEmpty { tray.openStacks = [] }
         }
-        stats.setActive(machine.isExpanded && machine.selectedTab == .media)
+        syncStats()
         refresh()
         if machine.isExpanded != wasExpanded {
             // A click (on the island or its child) or a swipe down (also what the menu bar item and debug URLs send)
@@ -324,6 +337,18 @@ final class AppModel: ObservableObject {
             }
             onExpandedChange?(machine.isExpanded, explicit)
         }
+    }
+
+    /// The rail on `display` opened or left its Now Playing card.
+    func setRailShowsMedia(_ shows: Bool, on display: CGDirectDisplayID) {
+        let next = shows ? railMediaDisplays.union([display]) : railMediaDisplays.subtracting([display])
+        guard next != railMediaDisplays else { return }
+        railMediaDisplays = next
+        syncStats()
+    }
+
+    private func syncStats() {
+        stats.setActive((machine.isExpanded && machine.selectedTab == .media) || !railMediaDisplays.isEmpty)
     }
 
     /// The primary as the state machine sees it. The "Allow Screen Recording" peek opens System Settings on a click
@@ -340,6 +365,9 @@ final class AppModel: ObservableObject {
     var onExpandedChange: ((Bool, Bool) -> Void)?
     /// Set by the window controller: makes the open panel key, for a tray selection made in a panel opened on hover.
     var onWantsKeyboard: (() -> Void)?
+    /// Set by the window manager (`PanelRoute`): opens a rail's card for the tab the panel was about to open on and
+    /// returns true, or returns false to leave it to the top island.
+    var opensOnRail: ((PanelTab) -> Bool)?
 
     /// Recomputes the winning activity and every island's shape; animates only when something visible changes.
     func refresh(now: Date = Date()) {

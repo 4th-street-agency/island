@@ -80,6 +80,13 @@ public enum OverlayHiding: Equatable, Sendable {
 }
 
 public enum MediaKeyPolicy {
+    /// "Hide the macOS overlay" counts only while some display shows a top island: with only the rail there is nowhere
+    /// to draw Island's HUD, so the keys pass through and macOS shows its own (controller ruling, final review
+    /// 2026-11-10, until step 3's native island policy).
+    public static func hidesSystemOverlay(setting: Bool, topIslandShown: Bool) -> Bool {
+        setting && topIslandShown
+    }
+
     public static func tapShouldRun(hudEnabled: Bool, hideSystem: Bool, trusted: Bool) -> Bool {
         hudEnabled && hideSystem && trusted
     }

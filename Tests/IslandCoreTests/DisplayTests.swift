@@ -252,3 +252,31 @@ import Testing
         #expect(arbiter.candidate(now: now + 61, notchStyle: false)?.id == "break.next")
     }
 }
+
+/// Where a panel opened without the pointer on an island goes in a mixed setup (final review 2026-11-10): a top island
+/// on the Studio Display (2), the rail on the MacBook (1).
+@Suite struct PanelRouteTests {
+    @Test func theRailUnderThePointerTakesIt() {
+        #expect(PanelRoute.rail(underPointer: 1, rails: [1], islands: [2]) == 1)
+    }
+
+    @Test func aTopIslandUnderThePointerKeepsIt() {
+        #expect(PanelRoute.rail(underPointer: 2, rails: [1], islands: [2]) == nil)
+    }
+
+    @Test func withNoTopIslandTheFirstRailTakesIt() {
+        #expect(PanelRoute.rail(underPointer: nil, rails: [1, 3], islands: []) == 1)
+        #expect(PanelRoute.rail(underPointer: 4, rails: [1, 3], islands: []) == 1)
+        #expect(PanelRoute.rail(underPointer: 3, rails: [1, 3], islands: []) == 3)
+    }
+
+    @Test func aDisplayWithNeitherLeavesItToTheIsland() {
+        #expect(PanelRoute.rail(underPointer: 4, rails: [1], islands: [2]) == nil)
+        #expect(PanelRoute.rail(underPointer: nil, rails: [1], islands: [2]) == nil)
+    }
+
+    @Test func noRailNoRoute() {
+        #expect(PanelRoute.rail(underPointer: 1, rails: [], islands: []) == nil)
+        #expect(PanelRoute.rail(underPointer: 1, rails: [], islands: [1]) == nil)
+    }
+}

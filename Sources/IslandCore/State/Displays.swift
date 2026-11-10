@@ -82,6 +82,17 @@ public struct ActiveDisplay: Equatable, Sendable {
     }
 }
 
+/// Where the panel goes when it opens from a shortcut, the menu bar item or a debug URL while some displays have the
+/// edge rail (final review 2026-11-10). `ActiveDisplay.opening` only knows displays with a top island, so a pointer on
+/// a rail display would open the panel on the other display: the rail under the pointer takes it instead, as its tool's
+/// card. With no top island anywhere the first rail takes it. Nil leaves it to the top island.
+public enum PanelRoute {
+    public static func rail(underPointer: UInt32?, rails: [UInt32], islands: [UInt32]) -> UInt32? {
+        if let underPointer, rails.contains(underPointer) { return underPointer }
+        return islands.isEmpty ? rails.first : nil
+    }
+}
+
 /// One row of the "Show the island on" picker.
 public struct DisplayPickerRow: Equatable, Sendable, Identifiable {
     public let tag: String
