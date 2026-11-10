@@ -23,8 +23,7 @@ struct EdgeRailView: View {
                 .offset(x: bounds.minX, y: bounds.minY)
             rail(open: open)
             card
-            label(open: open)
-                .animation(IslandMotion.contentIn.animation, value: model.state.selected)
+            EdgeRailLabel(model: model, shown: open && cardTool == nil)
         }
         .frame(width: EdgeRailMetrics.width, height: model.metrics.height, alignment: .topLeading)
     }
@@ -84,26 +83,78 @@ struct EdgeRailView: View {
         if case .card(let tool) = model.state.phase { return tool }
         return nil
     }
+}
 
-    /// The selected tool's name, trailing edge 10 pt left of the rail, centered on the tool; absent with no selection.
+/// The selected tool's name, trailing edge 10 pt left of the rail, centered on the tool (Edge Rail spec, 2026-11-10;
+/// entry animation per Isaac 2026-11-10). It stays in the tree once a tool has been selected and is only shown or
+/// hidden, so it can leave as well as arrive. It appears from 10 pt toward the rail at 0.92 scale from its trailing
+/// edge on `hoverIn`, glides to the next tool on `peekOpen` with its backing following the new name's width while
+/// the old name fades out in 0.08 s, and tucks back on `collapse` with the rail. Reduce Motion keeps opacity only.
+/// Where it rests, and so its hit area in `EdgeRailController`, is the same as before.
+private struct EdgeRailLabel: View {
+    @ObservedObject var model: EdgeRailModel
+    /// The rail is open with no card: the label may be seen.
+    let shown: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The tool whose name is drawn and whose row it sits on. Follows `selected` with animation only while visible;
+    /// on appearing it is set at once so the label never glides in from the previous session's tool.
+    @State private var drawn: EdgeRailTool?
+    @State private var visible = false
+
+    private static let yellow = Color(hex: "#FFD60A") ?? .yellow
+    private static let slide: CGFloat = 10
+
+    var body: some View {
+        content
+            .onChange(of: model.state.selected) { _, tool in
+                guard let tool else { return }
+                if visible, shown {
+                    withAnimation(reduceMotion ? IslandMotion.contentIn.animation : IslandMotion.peekOpen.animation) { drawn = tool }
+                } else {
+                    var plain = Transaction(); plain.disablesAnimations = true
+                    withTransaction(plain) { drawn = tool }
+                }
+            }
+            .onChange(of: shown) { _, now in
+                if now {
+                    var plain = Transaction(); plain.disablesAnimations = true
+                    withTransaction(plain) { drawn = model.state.selected ?? drawn }
+                }
+                withAnimation(now ? IslandMotion.hoverIn.animation : IslandMotion.collapse.animation) { visible = now }
+            }
+    }
+
     @ViewBuilder
-    private func label(open: Bool) -> some View {
-        // Hidden while a card is open: it would sit over the card's corner, and the card names its tool.
-        if open, cardTool == nil, let tool = model.state.selected, let index = model.state.tools.firstIndex(of: tool) {
+    private var content: some View {
+        if let tool = drawn ?? model.state.selected, let index = model.state.tools.firstIndex(of: tool) {
             let anchor = model.metrics.labelCenter(for: index)
-            Text(tool.title.uppercased())
-                .font(.system(size: 11, weight: .semibold))
-                .tracking(1.2)
-                .foregroundStyle(Self.yellow)
-                .lineLimit(1)
-                .fixedSize()
-                .padding(.vertical, 3)
-                .padding(.horizontal, 8)
+            // The hidden copy sizes the backing, which therefore animates its width when the name changes.
+            name(tool).opacity(0)
                 .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.black.opacity(0.42)))
+                .overlay(alignment: .trailing) {
+                    name(tool)
+                        .id(tool)
+                        .transition(.asymmetric(
+                            insertion: .opacity.animation(.easeOut(duration: 0.14).delay(0.03)),
+                            removal: .opacity.animation(.easeOut(duration: 0.08))))
+                }
+                .scaleEffect(visible || reduceMotion ? 1 : 0.92, anchor: .trailing)
+                .offset(x: visible || reduceMotion ? 0 : Self.slide)
+                .opacity(visible ? 1 : 0)
                 .frame(width: anchor.x, height: 40, alignment: .trailing)
                 .offset(x: 0, y: anchor.y - 20)
                 .allowsHitTesting(false)
-                .transition(.opacity)
         }
+    }
+
+    private func name(_ tool: EdgeRailTool) -> some View {
+        Text(tool.title.uppercased())
+            .font(.system(size: 11, weight: .semibold))
+            .tracking(1.2)
+            .foregroundStyle(Self.yellow)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.vertical, 3)
+            .padding(.horizontal, 8)
     }
 }
