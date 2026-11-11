@@ -392,6 +392,11 @@ final class AppModel: ObservableObject {
     /// Set by the window manager (`PanelRoute`): opens a rail's card for the tab the panel was about to open on and
     /// returns true, or returns false to leave it to the top island. Arguments: the tab, opened by explicit intent.
     var opensOnRail: ((PanelTab, Bool) -> Bool)?
+    /// What the rails build their chips from (Edge Rail step 3, 2026-11-11): the winning activity as `refresh` asked
+    /// for it and every live activity by rank. Each rail filters it for its own display.
+    private(set) var chipSource: (primary: LiveActivity?, ranked: [LiveActivity]) = (nil, [])
+    /// Set by the window manager: hands `chipSource` to every rail after each refresh; a rail publishes only on a change.
+    var onChipSourceChange: (() -> Void)?
 
     /// Recomputes the winning activity and every island's shape; animates only when something visible changes.
     func refresh(now: Date = Date()) {
@@ -401,6 +406,8 @@ final class AppModel: ObservableObject {
         // circle (`LiveActivity.preferSideCircle`) while a floating island shows it as its pill.
         let activeStyle = activeScene?.metrics.isNotchStyle ?? metrics.isNotchStyle
         let shared = arbiter.primary(now: now, notchStyle: activeStyle)
+        chipSource = (shared, arbiter.ranked(now: now))
+        onChipSourceChange?()
         var moved = false
         for scene in scenes {
             let notchStyle = scene.metrics.isNotchStyle

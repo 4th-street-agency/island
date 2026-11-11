@@ -34,6 +34,7 @@ struct EdgeRailView: View {
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction { model.onTabActivate?() }
                 .accessibilityHidden(open || model.tabHidden)
+            chipLayer
             rail(open: open)
             card
             EdgeRailLabel(model: model, shown: open && cardTool == nil)
@@ -44,6 +45,37 @@ struct EdgeRailView: View {
         // Hidden as the island is (`IslandRootView`); the controller has already closed the rail and stops the dwell.
         .opacity(model.hidden ? 0 : 1)
         .accessibilityHidden(model.hidden)
+    }
+
+    /// The chips above and below the tab (Edge Rail step 3, 2026-11-11). Each slides in from the screen edge on
+    /// `peekOpen` and out on `peekClose`, or only fades with Reduce Motion. While the rail is open or the tab is
+    /// lifted for a drag they fade out and take no clicks (they take none yet at all: the window ignores the mouse
+    /// there until step 3's hover and click).
+    private var chipLayer: some View {
+        let lists = model.chips
+        let frames = model.metrics.chipFrames(above: lists.above.map(\.isNotice), below: lists.below.map(\.isNotice))
+        let shown = Array(zip(lists.above, frames.above)) + Array(zip(lists.below, frames.below))
+        let hidden = model.state.isOpen || model.tabHidden
+        let toward: Edge = model.metrics.side == .left ? .leading : .trailing
+        return ZStack(alignment: .topLeading) {
+            ForEach(shown, id: \.0.id) { chip, frame in
+                EdgeChipView(chip: chip, side: model.metrics.side)
+                    .frame(width: frame.width, height: frame.height)
+                    .offset(x: frame.minX, y: frame.minY)
+                    .transition(reduceMotion
+                        ? .opacity
+                        : .asymmetric(insertion: .move(edge: toward).animation(IslandMotion.peekOpen.animation),
+                                      removal: .move(edge: toward).animation(IslandMotion.peekClose.animation)))
+            }
+        }
+        .frame(width: EdgeRailMetrics.width, height: model.metrics.height, alignment: .topLeading)
+        .animation(IslandMotion.peekOpen.animation, value: shown.map(\.0.id))
+        .opacity(hidden ? 0 : 1)
+        .animation(.easeOut(duration: 0.14), value: hidden)
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Live activities")
+        .accessibilityHidden(hidden || shown.isEmpty)
     }
 
     /// The screen edge the rail lives on, for the scale anchors.

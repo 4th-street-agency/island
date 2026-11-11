@@ -119,6 +119,9 @@ final class IslandWindowManager {
         model.onTraySelectionChange = { [weak self] in
             for rail in self?.rails ?? [] { rail.trayHoldChanged() }
         }
+        model.onChipSourceChange = { [weak self] in
+            for rail in self?.rails ?? [] { rail.refreshChips() }
+        }
         model.onCollapseRails = { [weak self] in
             for rail in self?.rails ?? [] { rail.collapse() }
         }
@@ -220,6 +223,7 @@ final class IslandWindowManager {
             rail.onPlaced = { [weak self] in self?.sync() }
             rail.reposition(on: screen)
             rail.applySharing()
+            rail.refreshChips()
             kept.append(rail)
         }
         rails = kept

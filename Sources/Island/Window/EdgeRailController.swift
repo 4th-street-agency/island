@@ -468,6 +468,22 @@ final class EdgeRailController {
         hiddenChanged()
     }
 
+    /// Whether this rail's display has a native Dynamic Island: built in, with a camera gap under the limit. The rail
+    /// drops what that island already shows (Isaac 2026-11-10).
+    private var hasNativeIsland: Bool {
+        guard let screen, screen.isBuiltIn, let gap = screen.cameraGap else { return false }
+        return gap < IslandPlacement.nativeIslandGapLimit
+    }
+
+    /// Rebuilds the chips from the model's activities for this display (Edge Rail step 3, 2026-11-11); publishes only
+    /// when they differ, so a refresh that changes nothing redraws nothing.
+    func refreshChips() {
+        let source = model.chipSource
+        let made = EdgeChips.make(primary: source.primary, ranked: source.ranked, nativeIsland: hasNativeIsland)
+        let lists = EdgeChipLists(above: made.above, below: made.below)
+        if railModel.chips != lists { railModel.chips = lists }
+    }
+
     /// Hide Island in the menu bar item hides the rail as it does the island (final review 2026-11-10): the handle fades,
     /// an open rail or card closes and nothing opens until it shows again. "Hide in full screen apps" does the same on
     /// a display showing a full screen app, now that the full screen watcher covers rail displays (stress test
