@@ -6,8 +6,7 @@ import IslandCore
 /// 2026-11-10). Open, the rail of tool icons slides in from the edge (`hoverIn` opening, `collapse` closing, as the
 /// prototype's 64 pt slide and 0.9 scale) and the selected tool is named in a yellow label. Everything is placed in
 /// window local, top left origin points. On the left edge (Isaac 2026-11-11) the tab, the slides and the scale anchors
-/// mirror, always toward and away from the screen edge the rail lives on. At rest the live activities and notices sit
-/// as chips above and below the tab (`EdgeChipLayer`; hover names one in the label, a click opens its card). With Reduce Motion the rail and the card
+/// mirror, always toward and away from the screen edge the rail lives on. With Reduce Motion the rail and the card
 /// only fade, as the island's content does (`Transitions`), and Increase Contrast strengthens every outline
 /// (`EdgeRailInk`; stress test 2026-11-11).
 struct EdgeRailView: View {
@@ -35,7 +34,6 @@ struct EdgeRailView: View {
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction { model.onTabActivate?() }
                 .accessibilityHidden(open || model.tabHidden)
-            chipLayer
             rail(open: open)
             card
             EdgeRailLabel(model: model, shown: open && cardTool == nil)
@@ -46,12 +44,6 @@ struct EdgeRailView: View {
         // Hidden as the island is (`IslandRootView`); the controller has already closed the rail and stops the dwell.
         .opacity(model.hidden ? 0 : 1)
         .accessibilityHidden(model.hidden)
-    }
-
-    /// The chips above and below the tab (Edge Rail step 3, 2026-11-11), in a layer that observes only the chips.
-    private var chipLayer: some View {
-        EdgeChipLayer(store: model.chipStore, metrics: model.metrics, hidden: model.state.isOpen || model.tabHidden,
-                      onClick: { model.onChipClick?($0) })
     }
 
     /// The screen edge the rail lives on, for the scale anchors.
@@ -210,7 +202,7 @@ private struct EdgeRailLabel: View {
 }
 
 /// The label's type: 11 pt semibold, tracked, uppercase, in the rail's yellow, one line unless `lines` says more, padded 3 by 8. Shared by the
-/// tool label and the chips' label so both read the same.
+/// tool label.
 private struct EdgeLabelText: View {
     let text: String
     var lines = 1
@@ -224,92 +216,6 @@ private struct EdgeLabelText: View {
             .fixedSize(horizontal: false, vertical: true)
             .padding(.vertical, 3)
             .padding(.horizontal, 8)
-    }
-}
-
-/// The chips above and below the tab (Edge Rail step 3, 2026-11-11). Each slides in from the screen edge on `peekOpen`
-/// and out on `peekClose`, or only fades with Reduce Motion (which also drops the spring from slot changes). While the
-/// rail is open or the tab is lifted for a drag they fade out and take no clicks. Each is a button named by its text,
-/// in the group VoiceOver reads as the Island tools. Resting the pointer on one (read by the controller, which also
-/// takes the mouse for the window there) shows its text in a label beside it, toward the screen, in the rail label's
-/// look and slide; a click opens its card. Observes `EdgeChipStore` only, so a ticking timer chip redraws just this
-/// layer (Task 3 review, 2026-11-11).
-private struct EdgeChipLayer: View {
-    @ObservedObject var store: EdgeChipStore
-    let metrics: EdgeRailMetrics
-    /// The rail is open or the tab is lifted.
-    let hidden: Bool
-    let onClick: (EdgeChip) -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
-    private var slotAnimation: Animation { reduceMotion ? .easeOut(duration: 0.14) : IslandMotion.peekOpen.animation }
-
-    var body: some View {
-        let lists = store.lists
-        let frames = metrics.chipFrames(above: lists.above.map(\.isNotice), below: lists.below.map(\.isNotice))
-        let shown = Array(zip(lists.above, frames.above)) + Array(zip(lists.below, frames.below))
-        // Out past the edge by the chip's width and its 10 pt inset, so it starts fully off screen.
-        let out: CGFloat = metrics.side == .left ? -50 : 50
-        ZStack(alignment: .topLeading) {
-            ForEach(shown, id: \.0.id) { chip, frame in
-                Button { onClick(chip) } label: {
-                    EdgeChipView(chip: chip)
-                        .frame(width: frame.width, height: frame.height)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(chip.spokenLabel)
-                .accessibilityAddTraits(.isButton)
-                .accessibilityAction { onClick(chip) }
-                .offset(x: frame.minX, y: frame.minY)
-                .transition(reduceMotion
-                    ? .opacity
-                    : .asymmetric(insertion: .offset(x: out).animation(IslandMotion.peekOpen.animation),
-                                  removal: .offset(x: out).animation(IslandMotion.peekClose.animation)))
-            }
-            if let hovered = store.hoveredID, !hidden, let entry = shown.first(where: { $0.0.id == hovered }) {
-                label(entry.0.text, beside: entry.1)
-            }
-        }
-        .frame(width: EdgeRailMetrics.width, height: metrics.height, alignment: .topLeading)
-        .animation(slotAnimation, value: shown.map(\.0.id))
-        .animation(store.hoveredID == nil ? IslandMotion.collapse.animation : IslandMotion.hoverIn.animation,
-                   value: store.hoveredID)
-        // Only the opacity animates with `hidden`, so a metrics change on a tab drop does not glide the chips.
-        .animation(.easeOut(duration: 0.14)) { $0.opacity(hidden ? 0 : 1) }
-        .allowsHitTesting(!hidden)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Island tools")
-        .accessibilityHidden(hidden || shown.isEmpty)
-    }
-
-    /// The chip's text in the rail label's pill, 10 pt toward the screen from the chip (leading edge 10 pt right of it
-    /// on the left edge), centred on it. It appears from 10 pt toward the chip at 0.92 scale from the chip's side, as
-    /// the tool label does, or only fades with Reduce Motion. It takes no clicks.
-    private func label(_ text: String, beside frame: CGRect) -> some View {
-        let left = metrics.side == .left
-        // The tool label's gap from what it names.
-        let gap: CGFloat = 10
-        let x = left ? frame.maxX + gap : 0
-        let room = left ? EdgeRailMetrics.width - x : frame.minX - gap
-        // Wraps to two lines before it truncates, so a long agent text still reads in full where it fits.
-        return EdgeLabelText(text: text, lines: 2)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(EdgeRailInk.labelBacking(contrast, reduceTransparency: reduceTransparency)))
-            .frame(width: max(room, 0), height: 60, alignment: left ? .leading : .trailing)
-            .offset(x: x, y: frame.midY - 30)
-            .allowsHitTesting(false)
-            // Spoken as the chip's own name already.
-            .accessibilityHidden(true)
-            .transition(reduceMotion
-                ? .opacity
-                : .asymmetric(insertion: .offset(x: left ? -10 : 10)
-                                .combined(with: .scale(scale: 0.92, anchor: left ? .leading : .trailing))
-                                .combined(with: .opacity),
-                              removal: .opacity))
     }
 }
 

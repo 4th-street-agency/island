@@ -6,8 +6,7 @@ import IslandCore
 /// with the screen edge it lives on (right, or left since Isaac 2026-11-11). At rest it draws the handle and ignores
 /// the mouse everywhere but the tab itself. Resting the pointer on the hot zone for 0.15 s (no button down) opens the
 /// rail, moving along it names the tool under the pointer, and leaving it for 0.3 s closes it; a click on a tool opens
-/// its card. At rest the live activities and notices sit as chips above and below the tab: the window takes the mouse
-/// over one, resting on it names it in a label and a click opens its card (Edge Rail step 3, 2026-11-11). A click on the tab opens the rail too, and holding the tab for 0.25 s lifts it to be dragged to either
+/// its card. A click on the tab opens the rail too, and holding the tab for 0.25 s lifts it to be dragged to either
 /// edge of this screen at any height (`EdgeTabPress`, `EdgeDrop`). The pointer is read from global and local move
 /// monitors, the same way `MouseTracker` does for the islands. Kept by display ID by `IslandWindowManager`.
 @MainActor
@@ -49,14 +48,6 @@ final class EdgeRailController {
     /// From a drop or a put back until the rail window shows its tab in place.
     private var placing = false
     private var closed = false
-    /// When the rail last closed, and whether it was open at the last `stateChanged`: a chip's hover label waits for
-    /// the tool label to finish collapsing (0.15 s) before it appears.
-    private var railClosedAt: TimeInterval = -1
-    private var wasOpen = false
-    private var hoverTimer: Timer?
-    /// The chip the pointer is over and when it entered, for the label's hover delay.
-    private var chipEntered: (id: String, time: TimeInterval)?
-
     /// The edge this rail lives on and the handle's height, as placed.
     var side: EdgeSide { railModel.metrics.side }
     var anchor: CGFloat { railModel.metrics.anchor }
@@ -71,7 +62,6 @@ final class EdgeRailController {
         panel.contentView = host
         railModel.onToolClick = { [weak self] tool in self?.toolClicked(tool) }
         railModel.onTabActivate = { [weak self] in self?.tabActivated() }
-        railModel.onChipClick = { [weak self] chip in self?.chipClicked(chip) }
         panel.ignoresMouseEvents = true
         panel.orderFrontRegardless()
         startMonitors()
@@ -301,9 +291,8 @@ final class EdgeRailController {
         let p = localPointer
         let state = railModel.state
         if !state.isOpen {
-            // After a drop the dwell waits for the pointer to leave the hot zone once (`EdgeDwellGate`). Resting on a chip
-            // never starts it (a chip sits clear of the hot zone, but the rule is stated).
-            if dwellGate.pointer(inHotZone: inHotZone(p)), chip(at: p) == nil {
+            // After a drop the dwell waits for the pointer to leave the hot zone once (`EdgeDwellGate`).
+            if dwellGate.pointer(inHotZone: inHotZone(p)) {
                 if dwellTimer == nil {
                     dwellTimer = Timer.scheduledTimer(withTimeInterval: EdgeRailMetrics.hoverDelay, repeats: false) { [weak self] _ in
                         MainActor.assumeIsolated { self?.dwelled() }
@@ -336,7 +325,7 @@ final class EdgeRailController {
     private func dwelled() {
         dwellTimer = nil
         let p = localPointer
-        guard !railModel.hidden, !railModel.state.isOpen, press == nil, !placing, inHotZone(p), chip(at: p) == nil else { return }
+        guard !railModel.hidden, !railModel.state.isOpen, press == nil, !placing, inHotZone(p) else { return }
         send(.dwelled(buttonsDown: NSEvent.pressedMouseButtons != 0))
         openedAtPointer(p)
     }
@@ -367,44 +356,14 @@ final class EdgeRailController {
         dwellTimer = nil
     }
 
-    /// The chip under a window local point, if one is drawn: the rail is at rest, the tab is in place and Island is
-    /// shown. The same frames the chip layer draws (`EdgeRailMetrics.chipFrames`), inclusive on every edge.
-    private func chip(at p: CGPoint) -> EdgeChip? {
-        guard !railModel.hidden, !placing, !railModel.tabHidden, !railModel.state.isOpen else { return nil }
-        let lists = railModel.chipStore.lists
-        let frames = railModel.metrics.chipFrames(above: lists.above.map(\.isNotice), below: lists.below.map(\.isNotice))
-        let shown = Array(zip(lists.above, frames.above)) + Array(zip(lists.below, frames.below))
-        return shown.first { Self.contains($0.1, p) }?.0
-    }
-
-    /// The panel takes the mouse while the pointer is over the rail, its label or an open card, over a chip at rest
-    /// (Edge Rail step 3, 2026-11-11), over the tab itself (rail drag, Isaac 2026-11-11), and for the whole of a press
-    /// that began on the tab. It also keeps the hovered chip, whose text the label shows.
+    /// The panel takes the mouse while the pointer is over the rail, its label or an open card, over the tab itself
+    /// (rail drag, Isaac 2026-11-11), and for the whole of a press that began on the tab.
     private func refreshMouse() {
         let p = localPointer
-        // A press on the tab has the pointer to itself: no chip is hovered while it lasts.
-        let overChip = press == nil ? chip(at: p) : nil
-        // The label waits the hover delay from the pointer entering the chip, and 0.15 s after the rail closed; then a
-        // refresh shows it. Only the label waits: a click on the chip meanwhile still works.
-        if chipEntered?.id != overChip?.id { chipEntered = overChip.map { ($0.id, now) } }
-        let wait = max(EdgeRailMetrics.hoverDelay - (now - (chipEntered?.time ?? now)), 0.15 - (now - railClosedAt))
-        var hovered = overChip?.id
-        if overChip != nil, wait > 0 {
-            hovered = nil
-            if hoverTimer == nil {
-                hoverTimer = Timer.scheduledTimer(withTimeInterval: wait, repeats: false) { [weak self] _ in
-                    MainActor.assumeIsolated {
-                        self?.hoverTimer = nil
-                        self?.refreshMouse()
-                    }
-                }
-            }
-        }
-        if railModel.chipStore.hoveredID != hovered { railModel.chipStore.hoveredID = hovered }
         let onTab = !railModel.hidden && !placing && Self.contains(railModel.metrics.handleBounds, p)
         // A press that began in the card keeps the mouse until its release, wherever the pointer goes.
         let cardHeld = railModel.state.isOpen && cardPress && NSEvent.pressedMouseButtons & 1 != 0
-        let wantsMouse = press != nil || onTab || overChip != nil || cardHeld || (railModel.state.isOpen && isOverRail(p))
+        let wantsMouse = press != nil || onTab || cardHeld || (railModel.state.isOpen && isOverRail(p))
         if panel.ignoresMouseEvents == wantsMouse { panel.ignoresMouseEvents = !wantsMouse }
     }
 
@@ -435,17 +394,6 @@ final class EdgeRailController {
         }
     }
 
-    /// A click on a chip, or its accessibility action: an agent waiting jumps to its app as a click on its pill in the
-    /// island does (`AppModel.send(.click)`), falling back to the Agents card; any other chip opens its tool's card
-    /// through `open(_:)`, so the rail waits for the pointer as it does for the menu bar item. A chip whose kind has
-    /// no card does nothing.
-    private func chipClicked(_ chip: EdgeChip) {
-        guard !railModel.hidden, !railModel.state.isOpen, press == nil, !placing else { return }
-        if chip.kind == .agentWaiting, model.agents.focus(activityID: chip.id) { return }
-        guard let tool = chip.tool, railModel.state.tools.contains(tool) else { return }
-        open(tool)
-    }
-
     /// The corner a menu beside `tool`'s icon hangs from, in AppKit screen points, level with the top of the tool's
     /// row: its top right corner 8 left of the rail, or on the left edge its top left corner 8 right of it. Nil when
     /// the tool is not on the rail.
@@ -466,8 +414,6 @@ final class EdgeRailController {
         // The Tray card's selection and open stacks last only while it is open, as the panel's do on its Tray tab.
         model.setRailShowsTray(railModel.state.phase == .card(.tray), on: displayID)
         let open = railModel.state.isOpen
-        if wasOpen, !open { railClosedAt = now }
-        wasOpen = open
         updateEscapeWatch()
         if railModel.state.phase != announcedPhase {
             announcedPhase = railModel.state.phase
@@ -521,24 +467,6 @@ final class EdgeRailController {
         if railModel.metrics != metrics { railModel.metrics = metrics }
         stateChanged()
         hiddenChanged()
-    }
-
-    /// Whether this rail's display has a native Dynamic Island: built in, with a camera gap under the limit. The rail
-    /// drops what that island already shows (Isaac 2026-11-10).
-    private var hasNativeIsland: Bool {
-        guard let screen, screen.isBuiltIn, let gap = screen.cameraGap else { return false }
-        return gap < IslandPlacement.nativeIslandGapLimit
-    }
-
-    /// Rebuilds the chips from the model's activities for this display (Edge Rail step 3, 2026-11-11); publishes only
-    /// when they differ, so a refresh that changes nothing redraws nothing.
-    func refreshChips() {
-        let source = model.chipSource
-        let made = EdgeChips.make(primary: source.primary, ranked: source.ranked, nativeIsland: hasNativeIsland)
-        let lists = EdgeChipLists(above: made.above, below: made.below)
-        if railModel.chipStore.lists != lists { railModel.chipStore.lists = lists }
-        // A chip under a resting pointer appears or goes without the pointer moving.
-        refreshMouse()
     }
 
     /// Hide Island in the menu bar item hides the rail as it does the island (final review 2026-11-10): the handle fades,
@@ -858,8 +786,6 @@ final class EdgeRailController {
         monitors = []
         updateEscapeWatch()
         cancelDwell()
-        hoverTimer?.invalidate()
-        hoverTimer = nil
         closeTimer?.invalidate()
         closeTimer = nil
         panel.orderOut(nil)

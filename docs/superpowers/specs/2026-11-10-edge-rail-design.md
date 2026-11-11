@@ -25,7 +25,7 @@ So on this display Island moves out of the native island's way, to the right edg
 - Scrolling on the open rail moves the selection one tool per step, with a haptic tick on a Force Touch trackpad.
 - Clicking a tool opens its card beside the rail, built from the panel pages Island already has, so every feature works from day one.
 - A tool with a level adjusts it with a Camera Control style ruler in its card, by scrolling: the timer's length in the Timer card, the volume in the Now Playing card.
-- Nothing pops out into the screen (Isaac 2026-11-10). Notices and live indicators are chips on the edge itself, stacked above and below the handle. Only the rail's label and an open card reach into the screen.
+- Nothing pops out into the screen (Isaac 2026-11-10). Only the rail's label and an open card reach into the screen. Notices and live indicators are not drawn on the edge: they live in the menu bar (Isaac 2026-11-11, see "Live activities in the menu bar").
 - Anything the native Dynamic Island already shows is left to it (Isaac 2026-11-10): volume and brightness, Focus changes, Bluetooth and AirPods connections, charging and low battery, and the Now Playing indicator. See "Left to the native island".
 - Dragging files to the handle opens the rail as the Tray's drop target.
 
@@ -52,7 +52,7 @@ So on this display Island moves out of the native island's way, to the right edg
 | Rail | 44 wide, 40 per tool plus 12 top and bottom | 8 in from the edge, centered on `anchorY`, clamped inside the visible frame |
 | Label | text, 11 pt semibold, tracked 1.2, uppercase, #FFD60A, on a faint backing (black at 42%, radius 6, padding 3 by 8; Isaac 2026-11-10) | 10 left of the rail, centered on the selected tool |
 | Card | 300 x up to 420 | 12 left of the rail, top aligned with the selected tool, clamped inside the visible frame |
-| Edge chips | full pills, 40 wide (a notice 52 tall), centred on the rail's column 10 pt in from the edge (Isaac 2026-11-11) | 6 apart: notices stacked upward from 6 above the handle, live indicators downward from 6 below it |
+| Edge chips | removed (Isaac 2026-11-11): live activities moved to the menu bar. `EdgeRailMetrics.chipFrames` and the chip statics are gone | none |
 
 `anchorY` defaults to the middle of the visible frame and is stored per display when the tab is dropped (`island.edgeAnchors`, see "Moving the rail"). A non-finite anchor is the middle (stress test of main, 2026-11-11).
 
@@ -81,20 +81,15 @@ A card is the existing panel page for that tool (`PanelTab` pages, Capture's too
 
 The Timer card's length and the Now Playing card's volume get a ruler: a horizontal strip of ticks under a fixed yellow needle, the value large above it. One scroll step moves one tick (1 minute, or 1/16 of the volume, 1/64 with Option and Shift as the keys do today). The value applies as it changes, with the same haptic tick. Setting the volume this way shows no macOS overlay (measured 2026-11-06: only a key press does), so the card's own number is the feedback.
 
-### Live activities
+### Live activities in the menu bar
 
-The arbiter is unchanged; only the drawing differs.
+Isaac 2026-11-11: the edge chips (live activities and notices as pills above and below the tab) are removed; the rail is the tab and its tools again. Live activities show as menu bar items instead, built by the menu bar activities plan (`docs/superpowers/plans/2026-11-11-menu-bar-activities.md`). The arbiter, `ActivityArbiter.ranked` and `EdgeChips.make` stay as the source those items read.
 
-- **One notice above, the primary.** The primary activity sits above the handle when it is a notice or not ongoing (a peek, an agent waiting, the pre-break countdown, a capture card), newest nearest the handle. A peek becomes a pill with its symbol and a short value ("30s"), slides in from the screen edge with `peekOpen`, holds for its time and slides back out with `peekClose` (final review 2026-11-11). Chips are full pills on the rail's column (Isaac 2026-11-11). When a native island drops the primary, the best waiting activity (not a notice) takes its place.
-- **The agent's hand symbol.** An agent waiting shows the hand, with its tool, Agents, for the click (final review 2026-11-11).
-- **Up to 2 ongoing activities below the handle,** by rank, one per kind, never the one shown above: the break ring with its minutes ("12m"), the timer's ring with its time left (final review 2026-11-11). An untitled activity's text leads with its kind ("Timer · 4:59").
-- **The tool's symbol as the fallback** for an activity with no symbol of its own, such as Now Playing (final review 2026-11-11).
-- Hovering a chip shows its full text in the label; clicking it opens its tool's card. While the rail is open the chips fade out under it.
 - **Drop zone:** a file drag reaching the hot zone opens the rail with the Tray tool selected and its card as the drop target.
 
 ### Left to the native island
 
-While a display with a native Dynamic Island is connected and awake, Island leaves to macOS everything that island shows (Isaac 2026-11-10: "this variant of the bar should drop any activities that conflict with what the native dynamic island already covers"). The ruling is per rail: the rail on a display with a native island drops those activities from its chips, and a top island on another display (the Studio Display) keeps showing them. Charging and low battery are included. The chips drop `.hud`, `.accessory`, `.charging`, `.nowPlaying` and the Focus notice (`id == "focus"`; `EdgeChips.make`). The volume and brightness keys follow the pointer's display. The table below is what the native island covers:
+While a display with a native Dynamic Island is connected and awake, Island leaves to macOS everything that island shows (Isaac 2026-11-10: "this variant of the bar should drop any activities that conflict with what the native dynamic island already covers"). The ruling is per rail: the menu bar items on a display with a native island drop those activities, and a top island on another display (the Studio Display) keeps showing them. Charging and low battery are included. The activity list drops `.hud`, `.accessory`, `.charging`, `.nowPlaying` and the Focus notice (`id == "focus"`; `EdgeChips.make`). The volume and brightness keys follow the pointer's display. The table below is what the native island covers:
 
 | Activity | Today | With a native island |
 |---|---|---|
@@ -138,7 +133,7 @@ Everything the top island does for these carries over: one window per placed dis
 IslandCore, Swift Testing:
 
 - `IslandPlacement.default`: built in display with a 59 pt gap gives Right edge; a 180 pt notch, an external display and a display with no gap give Top.
-- `EdgeRailMetrics`: every frame in the table for the MacBook's 1736 x 1133 screen and the Studio Display's 2560 x 1440; clamping at the top and bottom of the visible frame; the anchor fraction round trip; chip stacks growing up and down from the handle and stopping at the visible frame (extra chips are dropped oldest first).
+- `EdgeRailMetrics`: every frame in the table for the MacBook's 1736 x 1133 screen and the Studio Display's 2560 x 1440; clamping at the top and bottom of the visible frame; the anchor fraction round trip.
 - `EdgeRailState`: rest to open only after the delay; scroll stops at both ends; a scroll with a level card open changes the level and not the selection; leaving for 0.3 s closes; Escape closes.
 - Rulers: step sizes and clamping, the volume ruler sharing `MediaKeyStep` with the volume keys.
 - `NativeIslandPolicy`: each covered kind is dropped and each other kind kept while a native island display is active; nothing is dropped with it off; the key tap passes the keys through only while it is active.
@@ -156,6 +151,6 @@ By hand on the MacBook Pro: no overlap with the native island; volume, brightnes
 
 1. This spec and the prototype, for Isaac's sign off.
 2. Placement setting, `EdgeRailMetrics`, the window on the right edge, rest and open states, tool icons and labels, cards from the existing pages. Fixes the clash.
-3. Edge chips for live indicators and notices, `NativeIslandPolicy`, full screen.
+3. Edge chips for live indicators and notices, `NativeIslandPolicy`, full screen. (Edge chips removed 2026-11-11, replaced by menu bar items.)
 4. Scroll selection and haptics, rulers, the drop zone, Settings and the welcome tour's copy, a DMG.
 5. Moving the rail: the left edge and dragging the tab to either edge at any height (Isaac 2026-11-11, branch `feat/rail-drag`).

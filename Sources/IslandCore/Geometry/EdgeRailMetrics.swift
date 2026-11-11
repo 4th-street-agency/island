@@ -90,12 +90,6 @@ public struct EdgeRailMetrics: Equatable, Sendable {
     static let cardGap: CGFloat = 12
     static let cardLift: CGFloat = 8
     static let pointerSlop: CGFloat = 10
-    /// Chips on the edge above and below the tab (Edge Rail step 3, 2026-11-11): 40 wide and tall, a notice 52 tall, 6 apart.
-    public static let chipWidth: CGFloat = 40
-    public static let chipHeight: CGFloat = 40
-    public static let noticeChipHeight: CGFloat = 52
-    public static let chipGap: CGFloat = 6
-
     public var height: CGFloat
     public var toolCount: Int
     /// Where the handle sits as a fraction of the height (`island.edgeAnchors`); the middle until a drag lands.
@@ -185,33 +179,6 @@ public struct EdgeRailMetrics: Equatable, Sendable {
         let h = min(cardHeight, Self.cardMaxHeight, room)
         let y = clampedY(toolFrame(index).minY - Self.cardLift, length: h)
         return placed(CGRect(x: rightRail.minX - Self.cardGap - Self.cardWidth, y: y, width: Self.cardWidth, height: h))
-    }
-
-    /// The chip frames, centred on the rail's column (10 pt in from the edge; Isaac 2026-11-11). Each Bool says whether that chip is a notice (52 tall, else 40).
-    /// `above` stacks upward from 6 over the handle bounds, nearest first; `below` stacks downward from 6 under them.
-    /// A chip that would come within 12 pt of the visible frame's top or bottom is left out with every chip after it:
-    /// the lists run highest ranked first, so the lowest ranked go (Edge Rail step 3, 2026-11-11).
-    public func chipFrames(above: [Bool], below: [Bool]) -> (above: [CGRect], below: [CGRect]) {
-        let bounds = handleBounds
-        let x = Self.width - Self.edgeInset - Self.railWidth / 2 - Self.chipWidth / 2
-        func length(_ isNotice: Bool) -> CGFloat { isNotice ? Self.noticeChipHeight : Self.chipHeight }
-        var upper: [CGRect] = []
-        var top = bounds.minY - Self.chipGap
-        for isNotice in above {
-            let y = top - length(isNotice)
-            guard y >= Self.screenMargin else { break }
-            upper.append(placed(CGRect(x: x, y: y, width: Self.chipWidth, height: length(isNotice))))
-            top = y - Self.chipGap
-        }
-        var lower: [CGRect] = []
-        var next = bounds.maxY + Self.chipGap
-        for isNotice in below {
-            let end = next + length(isNotice)
-            guard end <= height - Self.screenMargin else { break }
-            lower.append(placed(CGRect(x: x, y: next, width: Self.chipWidth, height: length(isNotice))))
-            next = end + Self.chipGap
-        }
-        return (upper, lower)
     }
 
     /// The same side with the handle within half a point: a drop that lands here changes nothing, so nothing is

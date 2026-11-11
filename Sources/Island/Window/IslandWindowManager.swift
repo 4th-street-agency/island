@@ -119,9 +119,8 @@ final class IslandWindowManager {
         model.onTraySelectionChange = { [weak self] in
             for rail in self?.rails ?? [] { rail.trayHoldChanged() }
         }
-        model.onChipSourceChange = { [weak self] in
-            for rail in self?.rails ?? [] { rail.refreshChips() }
-        }
+        // `onChipSourceChange` stays unset: the edge rail draws no chips since 2026-11-11. The menu bar activity items
+        // (menu bar activities plan, Task 2) hook it to rebuild themselves.
         model.onCollapseRails = { [weak self] in
             for rail in self?.rails ?? [] { rail.collapse() }
         }
@@ -223,7 +222,6 @@ final class IslandWindowManager {
             rail.onPlaced = { [weak self] in self?.sync() }
             rail.reposition(on: screen)
             rail.applySharing()
-            rail.refreshChips()
             kept.append(rail)
         }
         rails = kept
