@@ -261,8 +261,9 @@ private struct EdgeChipLayer: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(chip.text)
+                .accessibilityLabel(chip.spokenLabel)
                 .accessibilityAddTraits(.isButton)
+                .accessibilityAction { onClick(chip) }
                 .offset(x: frame.minX, y: frame.minY)
                 .transition(reduceMotion
                     ? .opacity
@@ -277,8 +278,8 @@ private struct EdgeChipLayer: View {
         .animation(slotAnimation, value: shown.map(\.0.id))
         .animation(store.hoveredID == nil ? IslandMotion.collapse.animation : IslandMotion.hoverIn.animation,
                    value: store.hoveredID)
-        .opacity(hidden ? 0 : 1)
-        .animation(.easeOut(duration: 0.14), value: hidden)
+        // Only the opacity animates with `hidden`, so a metrics change on a tab drop does not glide the chips.
+        .animation(.easeOut(duration: 0.14)) { $0.opacity(hidden ? 0 : 1) }
         .allowsHitTesting(!hidden)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Island tools")

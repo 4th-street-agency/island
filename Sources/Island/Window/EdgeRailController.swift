@@ -54,6 +54,8 @@ final class EdgeRailController {
     private var railClosedAt: TimeInterval = -1
     private var wasOpen = false
     private var hoverTimer: Timer?
+    /// The chip the pointer is over and when it entered, for the label's hover delay.
+    private var chipEntered: (id: String, time: TimeInterval)?
 
     /// The edge this rail lives on and the handle's height, as placed.
     var side: EdgeSide { railModel.metrics.side }
@@ -382,8 +384,10 @@ final class EdgeRailController {
         let p = localPointer
         // A press on the tab has the pointer to itself: no chip is hovered while it lasts.
         let overChip = press == nil ? chip(at: p) : nil
-        // The label waits 0.15 s after the rail closed, then a refresh shows it.
-        let wait = 0.15 - (now - railClosedAt)
+        // The label waits the hover delay from the pointer entering the chip, and 0.15 s after the rail closed; then a
+        // refresh shows it. Only the label waits: a click on the chip meanwhile still works.
+        if chipEntered?.id != overChip?.id { chipEntered = overChip.map { ($0.id, now) } }
+        let wait = max(EdgeRailMetrics.hoverDelay - (now - (chipEntered?.time ?? now)), 0.15 - (now - railClosedAt))
         var hovered = overChip?.id
         if overChip != nil, wait > 0 {
             hovered = nil

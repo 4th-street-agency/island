@@ -12,6 +12,8 @@ public struct EdgeChip: Equatable, Sendable {
     public var value: String?
     /// Everything the chip says, shown in the rail's label while the pointer is over it.
     public var text: String
+    /// The VoiceOver label, the activity's own ("Timer, 4:59").
+    public var spokenLabel: String
     public var isNotice: Bool
     /// The tool a click opens; nil when the kind has no card.
     public var tool: EdgeRailTool?
@@ -31,9 +33,16 @@ public enum EdgeChips {
         let kept: (LiveActivity) -> Bool = { !(nativeIsland && isCoveredByNativeIsland($0)) }
         var above: [EdgeChip] = []
         var shownAbove: String?
-        if let primary, primary.isNotice || !primary.isOngoing, kept(primary) {
-            above = [chip(primary)]
-            shownAbove = primary.id
+        if let primary, primary.isNotice || !primary.isOngoing {
+            if kept(primary) {
+                above = [chip(primary)]
+                shownAbove = primary.id
+            } else if let next = ranked.first(where: { !$0.isOngoing && !$0.isNotice && $0.id != primary.id && kept($0) }) {
+                // A dropped primary (the native island has it) leaves the best waiting activity above. Notices stay
+                // out so their clocks, started by `primary`, stay right.
+                above = [chip(next)]
+                shownAbove = next.id
+            }
         }
         var below: [EdgeChip] = []
         var kinds = Set<ActivityKind>()
@@ -56,12 +65,14 @@ public enum EdgeChips {
     private static func chip(_ activity: LiveActivity) -> EdgeChip {
         let subtitle = activity.subtitle.flatMap { $0.isEmpty ? nil : $0 }
         let value = subtitle.flatMap { $0.count <= valueLimit ? $0 : nil }
-        let words = [activity.title, subtitle].compactMap { $0 }.filter { !$0.isEmpty }
+        // An untitled activity leads with its kind: the timer's "4:59" reads "Timer · 4:59".
+        let lead = activity.title.flatMap { $0.isEmpty ? nil : $0 } ?? (subtitle == nil ? nil : activity.kind.spokenName)
+        let words = [lead, subtitle].compactMap { $0 }
         let tab = activity.kind.clickTab ?? activity.kind.tab
-        return EdgeChip(id: activity.id, kind: activity.kind, symbol: activity.symbol, tintHex: activity.tintHex,
+        let tool = tab.flatMap { tab in EdgeRailTool.allCases.first { $0.tab == tab } }
+        return EdgeChip(id: activity.id, kind: activity.kind, symbol: activity.symbol ?? tool?.symbol, tintHex: activity.tintHex,
                         progress: activity.progress, value: value,
                         text: words.isEmpty ? activity.kind.spokenName : words.joined(separator: " · "),
-                        isNotice: activity.isNotice,
-                        tool: tab.flatMap { tab in EdgeRailTool.allCases.first { $0.tab == tab } })
+                        spokenLabel: activity.spokenLabel(), isNotice: activity.isNotice, tool: tool)
     }
 }

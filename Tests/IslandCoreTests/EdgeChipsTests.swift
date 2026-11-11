@@ -14,7 +14,7 @@ import Testing
                      symbol: "star", tintHex: "#FFD60A", progress: 0.5, priority: priority, ongoing: ongoing)
     }
 
-    var timer: LiveActivity { activity("timer", .timer, title: "Timer", subtitle: "12m") }
+    var timer: LiveActivity { activity("timer", .timer, subtitle: "12m") }
     var breakLive: LiveActivity { activity("break.next", .screenBreak, priority: 35, ongoing: true, subtitle: "Next break in 12 minutes") }
 
     func chips(_ items: [LiveActivity], native: Bool = false, now: Date? = nil) -> (above: [EdgeChip], below: [EdgeChip]) {
@@ -91,11 +91,13 @@ import Testing
         #expect(chips([timer]).below.first?.value == "12m")
         let long = chips([breakLive]).below.first
         #expect(long?.value == nil)
-        #expect(long?.text == "Next break in 12 minutes")
+        #expect(long?.text == "\(ActivityKind.screenBreak.spokenName) · Next break in 12 minutes")
     }
 
     @Test func textJoinsTitleAndSubtitleAndFallsBackToTheKind() {
         #expect(chips([timer]).below.first?.text == "Timer · 12m")
+        let titled = activity("t2", .timer, title: "Tea", subtitle: "4:59")
+        #expect(chips([titled]).below.first?.text == "Tea · 4:59")
         let bare = activity("dl", .download)
         #expect(chips([bare]).below.first?.text == ActivityKind.download.spokenName)
     }
@@ -134,5 +136,39 @@ import Testing
     @Test func emptyInputGivesNoChips() {
         let result = EdgeChips.make(primary: nil, ranked: [], nativeIsland: true)
         #expect(result.above.isEmpty && result.below.isEmpty)
+    }
+
+    @Test func anUntitledTimerLeadsWithItsKindAndSpokenLabelMatchesTheActivity() {
+        let real = activity("timer", .timer, subtitle: "4:59")
+        let chip = chips([real]).below[0]
+        #expect(chip.text == "Timer · 4:59")
+        #expect(chip.spokenLabel == real.spokenLabel())
+        let keep = activity("keep", .keepAwake, subtitle: "On")
+        #expect(chips([keep]).below.first?.text == "\(ActivityKind.keepAwake.spokenName) · On")
+    }
+
+    @Test func aChipWithNoSymbolTakesItsToolsSymbol() {
+        var media = activity("media", .nowPlaying, title: "Song")
+        media.symbol = nil
+        let chip = chips([media]).below[0]
+        #expect(chip.tool != nil)
+        #expect(chip.symbol == chip.tool?.symbol)
+        #expect(chips([timer]).below.first?.symbol == "star")
+    }
+
+    @Test func aDroppedPrimaryLetsTheBestWaitingActivityGoAbove() {
+        let hud = activity("hud", .hud, .compactWide, expires: 30)
+        let agent = activity("agent", .agentWaiting, title: "Claude", subtitle: "Needs you")
+        var arbiter = ActivityArbiter()
+        [hud, agent].forEach { arbiter.apply(.upsert($0)) }
+        #expect(arbiter.primary(now: t0)?.id == "hud")
+        let result = EdgeChips.make(primary: arbiter.primary(now: t0), ranked: arbiter.ranked(now: t0), nativeIsland: true)
+        #expect(result.above.map(\.id) == ["agent"])
+        // Without a native island the HUD stays the primary above.
+        #expect(EdgeChips.make(primary: hud, ranked: [hud, agent], nativeIsland: false).above.map(\.id) == ["hud"])
+        // A dropped notice never gives its place to another notice.
+        let focus = activity("focus", .notice, .peek, expires: 5, title: "DND")
+        let other = activity("n", .notice, .peek, expires: 5, title: "Hi")
+        #expect(EdgeChips.make(primary: focus, ranked: [focus, other], nativeIsland: true).above.isEmpty)
     }
 }

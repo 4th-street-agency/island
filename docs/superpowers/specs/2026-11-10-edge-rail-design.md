@@ -85,8 +85,10 @@ The Timer card's length and the Now Playing card's volume get a ruler: a horizon
 
 The arbiter is unchanged; only the drawing differs.
 
-- **Live indicators** stack below the handle, one chip each: the primary activity first, then the child circle's. A chip holds the activity's symbol or ring and a short value under it: the break ring with its minutes ("12m"), the timer's ring with its time left, a dot for an agent waiting.
-- **Notices** stack above the handle, the newest nearest it. A peek becomes a chip with its symbol and a short value ("30s"), slides in from the screen edge with `peekOpen`, holds for its time and slides back out with `peekClose`. Its full text shows in the label when the pointer rests on it.
+- **One notice above, the primary.** The primary activity sits above the handle when it is a notice or not ongoing (a peek, an agent waiting, the pre-break countdown, a capture card), newest nearest the handle. A peek becomes a pill with its symbol and a short value ("30s"), slides in from the screen edge with `peekOpen`, holds for its time and slides back out with `peekClose` (final review 2026-11-11). Chips are full pills on the rail's column (Isaac 2026-11-11). When a native island drops the primary, the best waiting activity (not a notice) takes its place.
+- **The agent's hand symbol.** An agent waiting shows the hand, with its tool, Agents, for the click (final review 2026-11-11).
+- **Up to 2 ongoing activities below the handle,** by rank, one per kind, never the one shown above: the break ring with its minutes ("12m"), the timer's ring with its time left (final review 2026-11-11). An untitled activity's text leads with its kind ("Timer · 4:59").
+- **The tool's symbol as the fallback** for an activity with no symbol of its own, such as Now Playing (final review 2026-11-11).
 - Hovering a chip shows its full text in the label; clicking it opens its tool's card. While the rail is open the chips fade out under it.
 - **Drop zone:** a file drag reaching the hot zone opens the rail with the Tray tool selected and its card as the drop target.
 
