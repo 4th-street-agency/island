@@ -94,6 +94,8 @@ struct EdgeRailView: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Island tools")
         .accessibilityHidden(!open)
+        // Closed or closing it sits over the chips and must not take their clicks (fix round 1, 2026-11-11).
+        .allowsHitTesting(open)
     }
 
     /// The open card, 12 left of the rail beside its tool. It grows in from the rail with `expand`, swaps its page with
@@ -207,17 +209,19 @@ private struct EdgeRailLabel: View {
     }
 }
 
-/// The label's type: 11 pt semibold, tracked, uppercase, in the rail's yellow, one line, padded 3 by 8. Shared by the
+/// The label's type: 11 pt semibold, tracked, uppercase, in the rail's yellow, one line unless `lines` says more, padded 3 by 8. Shared by the
 /// tool label and the chips' label so both read the same.
 private struct EdgeLabelText: View {
     let text: String
+    var lines = 1
 
     var body: some View {
         Text(text.uppercased())
             .font(.system(size: 11, weight: .semibold))
             .tracking(1.2)
             .foregroundStyle(EdgeRailInk.yellow)
-            .lineLimit(1)
+            .lineLimit(lines)
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.vertical, 3)
             .padding(.horizontal, 8)
     }
@@ -256,7 +260,9 @@ private struct EdgeChipLayer: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityElement(children: .ignore)
                 .accessibilityLabel(chip.text)
+                .accessibilityAddTraits(.isButton)
                 .offset(x: frame.minX, y: frame.minY)
                 .transition(reduceMotion
                     ? .opacity
@@ -288,11 +294,12 @@ private struct EdgeChipLayer: View {
         let gap: CGFloat = 10
         let x = left ? frame.maxX + gap : 0
         let room = left ? EdgeRailMetrics.width - x : frame.minX - gap
-        return EdgeLabelText(text: text)
+        // Wraps to two lines before it truncates, so a long agent text still reads in full where it fits.
+        return EdgeLabelText(text: text, lines: 2)
             .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .fill(EdgeRailInk.labelBacking(contrast, reduceTransparency: reduceTransparency)))
-            .frame(width: max(room, 0), height: 40, alignment: left ? .leading : .trailing)
-            .offset(x: x, y: frame.midY - 20)
+            .frame(width: max(room, 0), height: 60, alignment: left ? .leading : .trailing)
+            .offset(x: x, y: frame.midY - 30)
             .allowsHitTesting(false)
             // Spoken as the chip's own name already.
             .accessibilityHidden(true)

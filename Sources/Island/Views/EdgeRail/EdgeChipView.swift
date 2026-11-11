@@ -27,8 +27,7 @@ struct EdgeChipView: View {
         .frame(maxHeight: .infinity)
         .background(shape.fill(Color.black))
         .overlay(shape.strokeBorder(EdgeRailInk.tabOutline(contrast), lineWidth: EdgeRailInk.tabOutlineWidth(contrast)))
-        // The button around it (`EdgeChipLayer`) carries the label.
-        .accessibilityHidden(true)
+        // The button around it (`EdgeChipLayer`) carries the label and ignores this child.
     }
 
     /// The ring when the activity has progress (with its symbol inside when there is no value under it), else the symbol.

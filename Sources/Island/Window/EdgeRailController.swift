@@ -49,6 +49,11 @@ final class EdgeRailController {
     /// From a drop or a put back until the rail window shows its tab in place.
     private var placing = false
     private var closed = false
+    /// When the rail last closed, and whether it was open at the last `stateChanged`: a chip's hover label waits for
+    /// the tool label to finish collapsing (0.15 s) before it appears.
+    private var railClosedAt: TimeInterval = -1
+    private var wasOpen = false
+    private var hoverTimer: Timer?
 
     /// The edge this rail lives on and the handle's height, as placed.
     var side: EdgeSide { railModel.metrics.side }
@@ -377,7 +382,21 @@ final class EdgeRailController {
         let p = localPointer
         // A press on the tab has the pointer to itself: no chip is hovered while it lasts.
         let overChip = press == nil ? chip(at: p) : nil
-        if railModel.chipStore.hoveredID != overChip?.id { railModel.chipStore.hoveredID = overChip?.id }
+        // The label waits 0.15 s after the rail closed, then a refresh shows it.
+        let wait = 0.15 - (now - railClosedAt)
+        var hovered = overChip?.id
+        if overChip != nil, wait > 0 {
+            hovered = nil
+            if hoverTimer == nil {
+                hoverTimer = Timer.scheduledTimer(withTimeInterval: wait, repeats: false) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        self?.hoverTimer = nil
+                        self?.refreshMouse()
+                    }
+                }
+            }
+        }
+        if railModel.chipStore.hoveredID != hovered { railModel.chipStore.hoveredID = hovered }
         let onTab = !railModel.hidden && !placing && Self.contains(railModel.metrics.handleBounds, p)
         // A press that began in the card keeps the mouse until its release, wherever the pointer goes.
         let cardHeld = railModel.state.isOpen && cardPress && NSEvent.pressedMouseButtons & 1 != 0
@@ -396,6 +415,8 @@ final class EdgeRailController {
     /// the active top island, which in a mixed setup is on the other display; right of the rail on the left edge, Isaac
     /// 2026-11-11). Settings closes the rail and opens Settings, as the panel header's gear does.
     private func toolClicked(_ tool: EdgeRailTool) {
+        // A closed or closing rail takes no clicks (fix round 1, 2026-11-11).
+        guard railModel.state.isOpen else { return }
         switch tool {
         case .capture:
             let anchor = menuAnchor(for: tool)
@@ -441,6 +462,8 @@ final class EdgeRailController {
         // The Tray card's selection and open stacks last only while it is open, as the panel's do on its Tray tab.
         model.setRailShowsTray(railModel.state.phase == .card(.tray), on: displayID)
         let open = railModel.state.isOpen
+        if wasOpen, !open { railClosedAt = now }
+        wasOpen = open
         updateEscapeWatch()
         if railModel.state.phase != announcedPhase {
             announcedPhase = railModel.state.phase
@@ -831,6 +854,8 @@ final class EdgeRailController {
         monitors = []
         updateEscapeWatch()
         cancelDwell()
+        hoverTimer?.invalidate()
+        hoverTimer = nil
         closeTimer?.invalidate()
         closeTimer = nil
         panel.orderOut(nil)
