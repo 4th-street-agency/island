@@ -445,7 +445,8 @@ final class EdgeRailController {
     private var isDragging: Bool { press?.phase == .lifted && !placing }
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
-    /// A mouse down in this window: a press on the tab begins (true), anything else is left alone (false).
+    /// A mouse down in this window: a press on the tab begins (true), anything else is left alone (false). A dwell
+    /// timer still pending is stopped here, so the rail cannot open under the press (controller ruling, 2026-11-11).
     private func pressBegan() -> Bool {
         guard press == nil, !placing, !railModel.hidden,
               Self.contains(railModel.metrics.handleBounds, localPointer) else { return false }
@@ -506,11 +507,18 @@ final class EdgeRailController {
         refreshMouse()
     }
 
-    /// A click on the tab opens the rail on the tool nearest the pointer's height, as the dwell does.
+    /// A click on the tab opens the rail on the tool nearest the pointer's height, as the dwell does; a rail already
+    /// open stays as it is (`EdgeRailInput.tabClicked`).
     private func clicked() {
-        guard !railModel.hidden, !railModel.state.isOpen else { return }
-        send(.dwelled(buttonsDown: false))
-        openedAtPointer(localPointer)
+        guard !railModel.hidden else { return }
+        let wasOpen = railModel.state.isOpen
+        let p = localPointer
+        let metrics = railModel.metrics
+        let tools = railModel.state.tools
+        let nearest = (metrics.toolIndex(at: p) ?? metrics.toolIndex(nearestY: p.y)).flatMap { $0 < tools.count ? tools[$0] : nil }
+        send(.tabClicked(nearest: nearest))
+        // Opened under the pointer, so it is already there: the close delay arms once it leaves.
+        if !wasOpen, railModel.state.isOpen { enteredSinceOpen = true }
     }
 
     /// The pointer, kept so the lifted tab stays inside this screen: on another screen it stays at the nearest point
@@ -523,11 +531,13 @@ final class EdgeRailController {
         return CGPoint(x: min(max(p.x, f.minX + halfW), f.maxX - halfW), y: min(max(p.y, f.minY + halfH), f.maxY - halfH))
     }
 
-    /// The press held for 0.25 s: the rail closes (and cannot open), the window's own tab gives way to a floating copy
-    /// that lifts and follows the pointer, and Escape is watched to put it back.
+    /// The press held for 0.25 s: an open rail and any card fold away on `collapse` at that moment (the views animate
+    /// the change to rest on it), the window's own tab gives way to a floating copy that lifts and follows the pointer,
+    /// and Escape is watched to put it back (controller ruling, 2026-11-11). Nothing opens again until the drop: the
+    /// dwell is stopped while a press lasts.
     private func lift() {
         cancelDwell()
-        if railModel.state.isOpen { send(.escape) }
+        if railModel.state.isOpen { send(.tabLifted) }
         guard let screen else { return }
         startFloat().lift(to: clampedPointer(on: screen))
         updateEscapeWatch()
