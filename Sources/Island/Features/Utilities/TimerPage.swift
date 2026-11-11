@@ -111,20 +111,23 @@ private struct TimerCard: View {
 
     /// The buttons keep their labels whole and the readout scales down instead. In the edge rail's 300 wide card
     /// "Start Timer" truncated and the running readout came out as "2...", so the running row's pills tighten until
-    /// the row fits beside the readout (final review 2026-11-10). The panel keeps the first, widest row.
+    /// the row fits beside the readout (final review 2026-11-10). Paused at 10 minutes or more, or with an hour or more
+    /// left, even the tightest pills left the readout "1:0...", so the last row draws Pause, Resume and Cancel as icons
+    /// (stress test 2026-11-11). The panel keeps the first, widest row.
     private var bottomRow: some View {
         ViewThatFits(in: .horizontal) {
             bottomRow(padding: 12)
             bottomRow(padding: 8)
             bottomRow(padding: 5)
+            bottomRow(padding: 5, icons: true)
         }
         .frame(height: 40)
     }
 
-    private func bottomRow(padding: CGFloat) -> some View {
+    private func bottomRow(padding: CGFloat, icons: Bool = false) -> some View {
         HStack(alignment: .center, spacing: 8) {
             if let timer = utilities.timer {
-                runningButtons(timer, padding: padding)
+                if icons { runningIcons(timer) } else { runningButtons(timer, padding: padding) }
             } else {
                 Button("Start Timer") { utilities.startTimer(minutes: utilities.defaultMinutes) }
                     .buttonStyle(TimerPillStyle(fill: amber.opacity(0.28), foreground: amber, height: 34, font: 15, padding: 18))
@@ -150,6 +153,30 @@ private struct TimerCard: View {
             Button("Cancel") { utilities.cancelTimer() }
                 .buttonStyle(TimerPillStyle(fill: .white.opacity(0.12), foreground: .white.opacity(0.85), height: 30, font: 13,
                                             padding: padding))
+        }
+        .fixedSize()
+    }
+
+    /// The running row's buttons at their narrowest: the same pills and colours, Pause, Resume and Cancel as symbols
+    /// (named for VoiceOver), +5m kept as text.
+    private func runningIcons(_ timer: CountdownTimer) -> some View {
+        HStack(spacing: 6) {
+            Button {
+                if timer.isPaused { utilities.resumeTimer() } else { utilities.pauseTimer() }
+            } label: {
+                Image(systemName: timer.isPaused ? "play.fill" : "pause.fill")
+            }
+            .buttonStyle(TimerPillStyle(fill: amber.opacity(0.28), foreground: amber, height: 30, font: 13, padding: 10))
+            .accessibilityLabel(timer.isPaused ? "Resume" : "Pause")
+            Button("+5m") { utilities.extendTimer(minutes: 5) }
+                .buttonStyle(TimerPillStyle(fill: .white.opacity(0.12), foreground: .white.opacity(0.85), height: 30, font: 13,
+                                            padding: 5))
+            Button { utilities.cancelTimer() } label: {
+                Image(systemName: "xmark")
+            }
+            .buttonStyle(TimerPillStyle(fill: .white.opacity(0.12), foreground: .white.opacity(0.85), height: 30, font: 13,
+                                        padding: 10))
+            .accessibilityLabel("Cancel")
         }
         .fixedSize()
     }

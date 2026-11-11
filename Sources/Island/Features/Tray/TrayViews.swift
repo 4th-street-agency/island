@@ -40,38 +40,52 @@ final class ThumbnailCache: ObservableObject {
 struct TrayPage: View {
     @ObservedObject var tray: TrayFeature
     @ObservedObject var downloads: DownloadsFeature
+    @Environment(\.narrowPage) private var narrow
 
     var body: some View {
-        HStack(spacing: 10) {
-            // Reaches the panel's bottom-leading corner, so it takes the cards' concentric radius.
-            AirDropDropTarget(tray: tray, compact: false,
-                              radii: IslandCorners(top: IslandMetrics.panelCardRadius, bottom: IslandMetrics.panelCardRadius))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            Group {
-                if tray.items.isEmpty && downloads.active.isEmpty && tray.removals.isEmpty {
-                    EmptyPanelState(symbol: "tray", title: "The tray is empty",
-                                    detail: "Drag files, images or links here to keep them.")
-                } else {
-                    VStack(alignment: .leading, spacing: 8) {
-                        // While selecting, the bar takes the download rows' place; just after a Remove, Undo does.
-                        if !tray.selection.isEmpty {
-                            SelectionBar(tray: tray)
-                        } else if !tray.removals.isEmpty {
-                            RemovalBar(tray: tray)
-                        } else {
-                            ForEach(downloads.active.prefix(2)) { progress in
-                                DownloadRow(progress: progress)
+        VStack(alignment: .leading, spacing: 8) {
+            // In the edge rail's card a half is 131 pt, half what the selection bar needs, so the bar spans the page
+            // above both halves there (stress test 2026-11-11).
+            if narrow, hasBar { bar }
+            HStack(spacing: 10) {
+                // Reaches the panel's bottom-leading corner, so it takes the cards' concentric radius.
+                AirDropDropTarget(tray: tray, compact: false,
+                                  radii: IslandCorners(top: IslandMetrics.panelCardRadius, bottom: IslandMetrics.panelCardRadius))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                Group {
+                    if tray.items.isEmpty && downloads.active.isEmpty && tray.removals.isEmpty {
+                        EmptyPanelState(symbol: "tray", title: "The tray is empty",
+                                        detail: "Drag files, images or links here to keep them.")
+                    } else {
+                        VStack(alignment: .leading, spacing: 8) {
+                            // While selecting, the bar takes the download rows' place; just after a Remove, Undo does.
+                            if hasBar {
+                                if !narrow { bar }
+                            } else {
+                                ForEach(downloads.active.prefix(2)) { progress in
+                                    DownloadRow(progress: progress)
+                                }
                             }
+                            if !tray.items.isEmpty { TrayCardStrip(tray: tray) }
+                            Spacer(minLength: 0)
                         }
-                        if !tray.items.isEmpty { TrayCardStrip(tray: tray) }
-                        Spacer(minLength: 0)
                     }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         // A click on empty space anywhere on the page clears the selection, not only within the card strip.
         .background(Color.clear.contentShape(Rectangle()).onTapGesture { tray.clearSelection() })
+    }
+
+    private var hasBar: Bool { !tray.selection.isEmpty || !tray.removals.isEmpty }
+
+    @ViewBuilder private var bar: some View {
+        if !tray.selection.isEmpty {
+            SelectionBar(tray: tray)
+        } else if !tray.removals.isEmpty {
+            RemovalBar(tray: tray)
+        }
     }
 }
 
