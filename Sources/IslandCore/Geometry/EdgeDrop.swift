@@ -1,0 +1,21 @@
+import CoreGraphics
+import Foundation
+
+/// Where a dragged rail tab lands when it is let go (rail drag, Isaac 2026-11-11: "either edge (left or right) of the
+/// same screen, at any height"). Pure, so the drop rule is tested without a pointer.
+public enum EdgeDrop {
+    /// The nearer side of the screen: left of its midline is the left edge; on the midline or right of it, the right.
+    public static func side(pointerX: CGFloat, screenMinX: CGFloat, screenMaxX: CGFloat) -> EdgeSide {
+        pointerX < (screenMinX + screenMaxX) / 2 ? .left : .right
+    }
+
+    /// The pointer's height as the anchor fraction `EdgeRailMetrics` takes, top left origin: the handle's center lands
+    /// under the pointer, kept 40 pt clear of the visible frame's top and bottom as `EdgeRailMetrics.anchorY` keeps it.
+    /// The middle when there is no height.
+    public static func anchor(pointerY: CGFloat, visibleMinY: CGFloat, visibleHeight: CGFloat) -> CGFloat {
+        guard visibleHeight > 0 else { return EdgeAnchorStore.defaultAnchor }
+        let lower = EdgeRailMetrics.anchorMargin
+        let upper = max(lower, visibleHeight - EdgeRailMetrics.anchorMargin)
+        return min(max(pointerY - visibleMinY, lower), upper) / visibleHeight
+    }
+}
