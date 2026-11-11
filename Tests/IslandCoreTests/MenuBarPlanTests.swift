@@ -27,4 +27,12 @@ import Testing
         #expect(MenuBarPlan.make(old: ["agent", "timer"], new: ["peek", "timer"]) == .rebuild)
         #expect(MenuBarPlan.make(old: ["timer"], new: ["timer", "break"]) == .rebuild)
     }
+
+    // Urgent rightmost (final review 2026-11-11): a new urgent item lands on the right and rebuilds the row, a lower
+    // ranked ongoing one lands on the left and is prepended, and one leaving is still only removed.
+    @Test func urgentRightmostArrivalsAndDepartures() {
+        #expect(MenuBarPlan.make(old: ["timer"], new: ["timer", "agent"]) == .rebuild)
+        #expect(MenuBarPlan.make(old: ["timer", "agent"], new: ["dl", "timer", "agent"]) == .prepend(["dl"]))
+        #expect(MenuBarPlan.make(old: ["timer", "agent", "peek"], new: ["timer", "agent"]) == .remove(["peek"]))
+    }
 }

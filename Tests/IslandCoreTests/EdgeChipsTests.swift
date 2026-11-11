@@ -2,7 +2,8 @@ import Foundation
 import Testing
 @testable import IslandCore
 
-/// Edge Rail step 3 (2026-11-11): the chips a rail shows for the live activities, and what a native island leaves out.
+/// The chips for the live activities, one menu bar item each since Isaac 2026-11-11 (no longer pills on the rail), and
+/// what a native island leaves out.
 @Suite struct EdgeChipsTests {
     let t0 = Date(timeIntervalSince1970: 1_000_000)
 
@@ -35,9 +36,7 @@ import Testing
     @Test func aChargingPeekIsDroppedWithANativeIslandAndKeptWithout() {
         let peek = activity("charging", .charging, .peek, priority: 70, expires: 5, title: "Charging", subtitle: "80%")
         #expect(chips([peek], native: true).above.isEmpty)
-        let kept = chips([peek]).above
-        #expect(kept.map(\.id) == ["charging"])
-        #expect(kept.first?.isNotice == true)
+        #expect(chips([peek]).above.map(\.id) == ["charging"])
     }
 
     @Test func theFocusNoticeIsDroppedWithANativeIsland() {
@@ -79,14 +78,6 @@ import Testing
         #expect(result.below.first?.id == "timer2")
     }
 
-    @Test func belowStopsAtMaxBelow() {
-        var arbiter = ActivityArbiter()
-        [timer, breakLive, activity("dl", .download), activity("keep", .keepAwake)].forEach { arbiter.apply(.upsert($0)) }
-        let ranked = arbiter.ranked(now: t0)
-        #expect(EdgeChips.make(primary: nil, ranked: ranked, nativeIsland: false).below.count == 2)
-        #expect(EdgeChips.make(primary: nil, ranked: ranked, nativeIsland: false, maxBelow: 3).below.count == 3)
-    }
-
     @Test func valueKeepsAShortSubtitleAndDropsALongOne() {
         #expect(chips([timer]).below.first?.value == "12m")
         let long = chips([breakLive]).below.first
@@ -105,7 +96,6 @@ import Testing
     @Test func aChipCarriesTheActivitysLook() {
         let chip = chips([timer]).below[0]
         #expect(chip.symbol == "star" && chip.tintHex == "#FFD60A" && chip.progress == 0.5 && chip.kind == .timer)
-        #expect(!chip.isNotice)
     }
 
     @Test func aKindWithNoToolHasNone() {
@@ -172,7 +162,8 @@ import Testing
         #expect(EdgeChips.make(primary: focus, ranked: [focus, other], nativeIsland: true).above.isEmpty)
     }
 
-    // Menu bar live activities (Isaac 2026-11-11): one item each, the waiting one first, then the ongoing ones.
+    // Menu bar live activities (Isaac 2026-11-11): one item each. Urgent rightmost (final review 2026-11-11, Isaac's
+    // ruling): the ongoing ones lowest ranked first, then the waiting agents, then the primary notice.
 
     func menuBar(_ items: [LiveActivity], native: Bool = false, max: Int = 3) -> [EdgeChip] {
         var arbiter = ActivityArbiter()
@@ -180,28 +171,80 @@ import Testing
         return EdgeChips.menuBar(primary: arbiter.primary(now: t0), ranked: arbiter.ranked(now: t0), nativeIsland: native, max: max)
     }
 
-    @Test func menuBarReadsAgentThenTimerThenBreak() {
-        let agent = activity("agent", .agentWaiting, title: "Claude", subtitle: "Needs you")
-        #expect(menuBar([breakLive, timer, agent]).map(\.id) == ["agent", "timer", "break.next"])
-        #expect(menuBar([breakLive, timer, agent]).map(\.kind) == [.agentWaiting, .timer, .screenBreak])
+    var agent: LiveActivity { activity("agent", .agentWaiting, title: "Claude", subtitle: "Needs you") }
+    /// A peek that outranks an agent waiting, so it is the primary with one live.
+    var peek: LiveActivity { activity("peek", .notice, .peek, priority: 95, expires: 5, title: "Copied") }
+
+    @Test func menuBarReadsBreakThenTimerThenAgent() {
+        #expect(menuBar([breakLive, timer, agent]).map(\.id) == ["break.next", "timer", "agent"])
+        #expect(menuBar([breakLive, timer, agent]).map(\.kind) == [.screenBreak, .timer, .agentWaiting])
     }
 
-    @Test func menuBarStopsAtMax() {
-        let agent = activity("agent", .agentWaiting, title: "Claude", subtitle: "Needs you")
-        #expect(menuBar([breakLive, timer, agent], max: 2).map(\.id) == ["agent", "timer"])
+    @Test func menuBarPutsTheOngoingOnesLowestRankedFirst() {
+        let download = activity("dl", .download, subtitle: "40%")
+        #expect(menuBar([timer, download]).map(\.id) == ["dl", "timer"])
+        // The live break asks for 35, below the download's 50.
+        #expect(menuBar([download, timer, breakLive]).map(\.id) == ["break.next", "dl", "timer"])
+    }
+
+    @Test func menuBarStopsAtMaxDroppingTheLowestRankedOngoingFirst() {
+        #expect(menuBar([breakLive, timer, agent], max: 2).map(\.id) == ["timer", "agent"])
         #expect(menuBar([breakLive, timer], max: 1).map(\.id) == ["timer"])
+        let download = activity("dl", .download)
+        #expect(menuBar([download, breakLive, timer, agent]).map(\.id) == ["dl", "timer", "agent"])
+    }
+
+    @Test func aPeekPrimaryKeepsTheWaitingAgentAndTheTimer() {
+        var arbiter = ActivityArbiter()
+        [agent, timer, peek].forEach { arbiter.apply(.upsert($0)) }
+        #expect(arbiter.primary(now: t0)?.id == "peek")
+        let items = EdgeChips.menuBar(primary: arbiter.primary(now: t0), ranked: arbiter.ranked(now: t0), nativeIsland: false)
+        #expect(items.map(\.id) == ["timer", "agent", "peek"])
+    }
+
+    @Test func theCapDropsOngoingThenExtraWaitingAgentsButNeverThePrimary() {
+        let older = activity("agent.1", .agentWaiting, at: 0, title: "Claude", subtitle: "Needs you")
+        let newer = activity("agent.2", .agentWaiting, at: 1, title: "Codex", subtitle: "Needs you")
+        let ranked = [peek, newer, older, timer]
+        // Waiting agents rank among themselves by start, the newer nearer the primary.
+        #expect(EdgeChips.menuBar(primary: peek, ranked: ranked, nativeIsland: false).map(\.id) == ["agent.1", "agent.2", "peek"])
+        #expect(EdgeChips.menuBar(primary: peek, ranked: ranked, nativeIsland: false, max: 4).map(\.id)
+                == ["timer", "agent.1", "agent.2", "peek"])
+        #expect(EdgeChips.menuBar(primary: peek, ranked: ranked, nativeIsland: false, max: 2).map(\.id) == ["agent.2", "peek"])
+        #expect(EdgeChips.menuBar(primary: peek, ranked: ranked, nativeIsland: false, max: 1).map(\.id) == ["peek"])
+    }
+
+    @Test func aWaitingAgentPrimaryLeavesTheOtherWaitingAgentsLeftOfIt() {
+        let other = activity("agent.2", .agentWaiting, at: -5, title: "Codex", subtitle: "Needs you")
+        #expect(menuBar([other, agent, timer]).map(\.id) == ["timer", "agent.2", "agent"])
+    }
+
+    @Test func onlyWaitingAgentsJoinThePrimaryNotOtherNoticesOrOngoingOnes() {
+        let agentPeek = activity("agentPeek.1", .agentWaiting, .peek, expires: 5, title: "Claude")
+        let other = activity("n", .notice, .peek, expires: 5, title: "Hi")
+        let ranked = [peek, agentPeek, other, timer]
+        #expect(EdgeChips.menuBar(primary: peek, ranked: ranked, nativeIsland: false).map(\.id) == ["timer", "peek"])
     }
 
     @Test func menuBarDropsNowPlayingWithANativeIsland() {
         let media = activity("media", .nowPlaying, title: "Song")
         #expect(menuBar([media, timer], native: true).map(\.id) == ["timer"])
         #expect(menuBar([media], native: true).isEmpty)
-        #expect(menuBar([media, timer]).map(\.id) == ["timer", "media"])
+        #expect(menuBar([media, timer]).map(\.id) == ["media", "timer"])
+    }
+
+    @Test func aDroppedPrimaryLetsTheWaitingAgentStandRightmost() {
+        let hud = activity("hud", .hud, .compactWide, expires: 30)
+        var arbiter = ActivityArbiter()
+        [hud, agent, timer].forEach { arbiter.apply(.upsert($0)) }
+        let items = EdgeChips.menuBar(primary: arbiter.primary(now: t0), ranked: arbiter.ranked(now: t0), nativeIsland: true)
+        #expect(items.map(\.id) == ["timer", "agent"])
     }
 
     @Test func menuBarIsEmptyWithNoActivities() {
         #expect(EdgeChips.menuBar(primary: nil, ranked: [], nativeIsland: false).isEmpty)
         #expect(EdgeChips.menuBar(primary: nil, ranked: [], nativeIsland: true).isEmpty)
+        #expect(EdgeChips.menuBar(primary: peek, ranked: [peek], nativeIsland: false, max: 0).isEmpty)
     }
 
     @Test func menuBarIdsAreTheActivitiesIds() {

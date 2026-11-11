@@ -24,7 +24,8 @@ final class IslandWindowManager {
 
     init(model: AppModel) {
         self.model = model
-        menuBarActivities = MenuBarActivitiesController(model: model) { [weak self] in self?.rails ?? [] }
+        menuBarActivities = MenuBarActivitiesController(model: model, rails: { [weak self] in self?.rails ?? [] },
+                                                        islands: { [weak self] in self?.controllers.map(\.displayID) ?? [] })
         sync()
 
         tracker = MouseTracker(

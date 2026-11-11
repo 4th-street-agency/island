@@ -90,6 +90,7 @@ public struct EdgeRailMetrics: Equatable, Sendable {
     static let cardGap: CGFloat = 12
     static let cardLift: CGFloat = 8
     static let pointerSlop: CGFloat = 10
+
     public var height: CGFloat
     public var toolCount: Int
     /// Where the handle sits as a fraction of the height (`island.edgeAnchors`); the middle until a drag lands.

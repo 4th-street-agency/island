@@ -48,6 +48,7 @@ final class EdgeRailController {
     /// From a drop or a put back until the rail window shows its tab in place.
     private var placing = false
     private var closed = false
+
     /// The edge this rail lives on and the handle's height, as placed.
     var side: EdgeSide { railModel.metrics.side }
     var anchor: CGFloat { railModel.metrics.anchor }
@@ -511,6 +512,13 @@ final class EdgeRailController {
         guard let tool = EdgeRailTool.allCases.first(where: { $0.tab == tab && tools.contains($0) })
             ?? (tools.contains(.media) ? .media : tools.first(where: { $0.tab != nil })) else { return }
         open(tool, takesKeyboard: explicit)
+    }
+
+    /// Whether the open card is the one for `tab`: a second click on its menu bar item closes it (final review
+    /// 2026-11-11).
+    func showsCard(for tab: PanelTab) -> Bool {
+        if case .card(let tool) = railModel.state.phase { return tool.tab == tab }
+        return false
     }
 
     /// Something asked the island to fold away (the Tray's AirDrop, before the share picker shows): an open rail or

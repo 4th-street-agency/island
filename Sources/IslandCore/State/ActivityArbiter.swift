@@ -73,8 +73,9 @@ public struct ActivityArbiter: Sendable {
     }
 
     /// Every live activity, highest rank first, by the rule `winner` uses (ties to the most recently started). It starts
-    /// no notice's clock, so a rail asking for its chips never costs a notice its time on screen (Edge Rail step 3,
-    /// 2026-11-11). A notice still waiting for its turn is listed; `primary` is what starts it.
+    /// no notice's clock, so the menu bar items asking for their chips never cost a notice its time on screen (Edge
+    /// Rail step 3, menu bar since Isaac 2026-11-11). A notice still waiting for its turn is listed; `primary` is what
+    /// starts it.
     public func ranked(now: Date) -> [LiveActivity] {
         activities.values
             .filter { isLive($0, at: now) }

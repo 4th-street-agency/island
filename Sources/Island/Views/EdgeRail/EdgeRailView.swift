@@ -197,21 +197,12 @@ private struct EdgeRailLabel: View {
     }
 
     private func name(_ tool: EdgeRailTool) -> some View {
-        EdgeLabelText(text: tool.title).fixedSize()
-    }
-}
-
-/// The tool label's type: 11 pt semibold, tracked, uppercase, in the rail's yellow, one line, padded 3 by 8.
-private struct EdgeLabelText: View {
-    let text: String
-
-    var body: some View {
-        Text(text.uppercased())
+        Text(tool.title.uppercased())
             .font(.system(size: 11, weight: .semibold))
             .tracking(1.2)
             .foregroundStyle(EdgeRailInk.yellow)
             .lineLimit(1)
-            .fixedSize(horizontal: false, vertical: true)
+            .fixedSize()
             .padding(.vertical, 3)
             .padding(.horizontal, 8)
     }

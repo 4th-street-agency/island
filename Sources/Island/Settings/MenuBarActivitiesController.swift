@@ -3,16 +3,19 @@ import SwiftUI
 import IslandCore
 
 /// The live activities as their own menu bar items (Isaac 2026-11-11: they move from chips on the screen edge to the
-/// menu bar, one item each). One variable length `NSStatusItem` per `EdgeChips.menuBar` chip, kept by the chip's id
-/// across refreshes so a ticking timer only updates its content, and created in reverse so they read left to right in
-/// `menuBar` order. They show only while there is at least one edge rail and Island is not hidden. A click on an agent
-/// waiting jumps to its app, falling back to the Agents card; any other chip with a tool opens its card on the rail of
-/// the display the click came from. Owned by `IslandWindowManager`, which refreshes it on every `chipSource` change,
-/// rail change and hide or show. Separate from `StatusItemController`, Island's own optional capsule icon.
+/// menu bar, one item each). One variable length `NSStatusItem` per `EdgeChips.menuBar` chip, in its order (most
+/// urgent rightmost, final review 2026-11-11), kept by the chip's id across refreshes so a ticking timer only updates
+/// its content, and changed by the smallest step (`MenuBarPlan`). They show only while there is at least one edge
+/// rail and Island is not hidden. A click does what a click on the island does for that activity
+/// (`AppModel.activateActivity`); otherwise it opens the item's card as "Open Island" would (`MenuBarClick`). Owned by
+/// `IslandWindowManager`, which refreshes it on every `chipSource` change, rail change and hide or show. Separate from
+/// `StatusItemController`, Island's own optional capsule icon.
 @MainActor
 final class MenuBarActivitiesController: NSObject {
     private let model: AppModel
     private let rails: () -> [EdgeRailController]
+    /// The displays with a top island, for `PanelRoute`.
+    private let islands: () -> [CGDirectDisplayID]
     /// In menu bar order, left to right.
     private var items: [Entry] = []
 
@@ -28,14 +31,16 @@ final class MenuBarActivitiesController: NSObject {
         }
     }
 
-    init(model: AppModel, rails: @escaping () -> [EdgeRailController]) {
+    init(model: AppModel, rails: @escaping () -> [EdgeRailController], islands: @escaping () -> [CGDirectDisplayID]) {
         self.model = model
         self.rails = rails
+        self.islands = islands
         super.init()
     }
 
-    /// Makes the items match the activities: updates the ones that stay, rebuilds the row when the ids or their order
-    /// change, removes everything with no rail or while hidden.
+    /// Makes the items match the activities by the smallest step (`MenuBarPlan`): the ones that stay only update,
+    /// departed ones are removed, new ones on the left are added in front, and anything else rebuilds the row.
+    /// Everything goes with no rail or while hidden.
     func refresh() {
         let rails = rails()
         let chips: [EdgeChip]
@@ -102,19 +107,41 @@ final class MenuBarActivitiesController: NSObject {
         if entry.item.length != length { entry.item.length = length }
         entry.item.button?.toolTip = chip.text
         entry.item.button?.setAccessibilityLabel(chip.spokenLabel)
+        entry.item.button?.setAccessibilityHelp(Self.help(for: chip, model: model))
     }
 
-    /// An agent waiting jumps to its app as a click on its pill in the island does, falling back to the Agents card;
-    /// any other chip with a tool opens that card on the rail whose display holds the clicked button (else the first
-    /// rail). A chip with no tool does nothing.
+    /// What a click does, for VoiceOver (final review 2026-11-11): the island's own click for the activity ("Switches
+    /// to Terminal", "Cancels the capture countdown"), else "Opens the Timer card"; nil for a chip with no card.
+    private static func help(for chip: EdgeChip, model: AppModel) -> String? {
+        model.activityHelp(chip.id) ?? chip.tool.map { "Opens the \($0.title) card" }
+    }
+
+    /// The island's click for the activity (`AppModel.activateActivity`: an agent's app, a countdown cancelled, the
+    /// recording controls, Privacy), else the item's card by the "Open Island" path, or closed when it already shows
+    /// (`MenuBarClick`, final review 2026-11-11). A chip with no card does nothing more.
     @objc private func clicked(_ sender: NSStatusBarButton) {
         guard let id = sender.identifier?.rawValue, let chip = items.first(where: { $0.content.chip.id == id })?.content.chip else { return }
-        if chip.kind == .agentWaiting, model.agents.focus(activityID: chip.id) { return }
-        guard let tool = chip.tool else { return }
+        if model.activateActivity(chip.id) { return }
+        guard let tab = chip.tool?.tab else { return }
         let rails = rails()
-        let display = sender.window?.screen?.displayID
-        guard let rail = rails.first(where: { $0.displayID == display }) ?? rails.first else { return }
-        rail.open(tool)
+        let click = MenuBarClick.make(
+            underPointer: ScreenLocator.displayUnderPointer(), rails: rails.map(\.displayID), islands: islands(),
+            railsShowingTab: Set(rails.filter { $0.showsCard(for: tab) }.map(\.displayID)),
+            panelOpen: model.machine.isExpanded, panelDisplay: model.activeDisplayID,
+            panelShowsTab: model.machine.selectedTab == tab)
+        switch click {
+        case .open:
+            model.send([.swipeDown, .selectTab(tab)])
+        case .closeRail(let display):
+            rails.first { $0.displayID == display }?.collapse()
+        case .closePanel:
+            model.send(.escape)
+        case .selectTab:
+            model.send(.selectTab(tab))
+        case .reopen:
+            model.send(.escape)
+            model.send([.swipeDown, .selectTab(tab)])
+        }
     }
 }
 

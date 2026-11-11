@@ -1,5 +1,7 @@
 # Edge Rail, Step 3 Implementation Plan
 
+> **Superseded** (Isaac 2026-11-11): the edge chips were removed; live activities are menu bar items, see `docs/superpowers/plans/2026-11-11-menu-bar-activities.md`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Live activities and notices show on a rail display as small chips on the screen edge above and below the tab, and the rail leaves to the native Dynamic Island what it already shows.

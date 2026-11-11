@@ -2,7 +2,8 @@ import Foundation
 
 /// How the menu bar activity items change from one refresh to the next, by the smallest step (Isaac 2026-11-11, fix
 /// round 1): an item that stays is never torn down, so a click on it or VoiceOver focus on it survives a peek leaving
-/// or an activity ending. Ids are in menu bar order, left to right.
+/// or an activity ending. Ids are in menu bar order, left to right, most urgent rightmost (final review 2026-11-11):
+/// a new urgent item lands on the right, which is a rebuild, while a lower ranked ongoing one lands on the left.
 public enum MenuBarPlan: Equatable, Sendable {
     /// The same ids in the same order: only the content changes.
     case update

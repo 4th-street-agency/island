@@ -20,7 +20,7 @@ So on this display Island moves out of the native island's way, to the right edg
 ## Goals
 
 - A placement for each display in Settings, General: **Top** (today's island, notch or floating) or **Right edge** (the rail). A Mac whose built-in display has a native Dynamic Island starts with Right edge on that display; every other display starts with Top, so the Studio Display keeps its island.
-- At rest the rail is a handle on the right edge, always shown (Isaac 2026-11-10), with live indicators beside it.
+- At rest the rail is a handle on the right edge, always shown (Isaac 2026-11-10).
 - Hovering the handle opens the rail: one icon per tool, the one under the pointer named in yellow beside it, in the manner of iPhone Camera Control.
 - Scrolling on the open rail moves the selection one tool per step, with a haptic tick on a Force Touch trackpad.
 - Clicking a tool opens its card beside the rail, built from the panel pages Island already has, so every feature works from day one.
@@ -62,7 +62,7 @@ The window is one borderless, non activating panel at the island's level, 380 pt
 
 `EdgeRailState` (IslandCore, tested), driven by the same `IslandInput`s the top island uses plus `scroll(steps)`:
 
-1. **Rest.** Handle and indicators only.
+1. **Rest.** The handle only.
 2. **Open.** The pointer has stayed in the hot zone for 0.15 s (`EdgeRailMetrics.hoverDelay`, its own value: the island's `hoverDelay` setting stays the island's) with no mouse button down, so a drag never opens it. The rail slides in from the edge with `IslandMotion.hoverIn` (stiffness 250, damping 14). The tool under the pointer is selected and its label shows.
 3. **Card.** A click on a tool, or a scroll step while its card is open, shows that tool's card with `IslandMotion.expand` (200, 22). Clicking another tool swaps the card's content with `contentIn` and `contentOut`.
 4. Leaving the rail, label and card for 0.3 s, Escape, or a click elsewhere closes everything with `IslandMotion.collapse` (250, 28).
@@ -87,11 +87,17 @@ A file drag reaching the hot zone opens the rail with the Tray tool selected and
 
 ### Live activities in the menu bar
 
-Isaac 2026-11-11: the edge chips (live activities and notices as pills above and below the tab) are removed; the rail is the tab and its tools again. Live activities show as menu bar items instead, built by the menu bar activities plan (`docs/superpowers/plans/2026-11-11-menu-bar-activities.md`). The arbiter, `ActivityArbiter.ranked` and `EdgeChips.make` stay as the source those items read: `EdgeChips.menuBar` gives one black capsule item per activity, left to right, the waiting one first (`MenuBarActivitiesController`).
+Isaac 2026-11-11: the edge chips (live activities and notices as pills above and below the tab) are removed; the rail is the tab and its tools again. Live activities show as menu bar items instead, built by the menu bar activities plan (`docs/superpowers/plans/2026-11-11-menu-bar-activities.md`). The arbiter, `ActivityArbiter.ranked` and `EdgeChips.make` stay as the source those items read: `EdgeChips.menuBar` gives one black capsule item per activity (`MenuBarActivitiesController`).
+
+- **When.** The items show only while some display has a rail and Island is not hidden (Hide Island removes them).
+- **At most 3.** Left to right: the ongoing activities, lowest ranked on the left (one per kind); then the waiting agents that are not the primary (`.agentWaiting`, neither ongoing nor a notice, so a peek no longer pushes one out); then the primary notice or waiting one, rightmost. Over 3, the lowest ranked ongoing ones go first, then the lowest waiting agents; the primary is never dropped.
+- **Urgent rightmost** (final review 2026-11-11, Isaac's ruling). When the menu bar runs out of room, for example when a menu heavy app's menus reach past the camera housing, macOS hides the leftmost status items first. On a display with only the rail the menu bar is the one place a waiting agent or a notice shows, so the most urgent item sits nearest the system items and is the last to go. The cost: a new urgent item lands on the right, which `MenuBarPlan` handles by building the row again; an item leaving is still only removed, and a lower ranked ongoing one arriving on the left is still only added in front.
+- **Clicks** (final review 2026-11-11). A click does what a click on the island does for that activity (`AppModel.activateActivity`, shared with the island): an agent waiting switches to its app, the capture countdown is cancelled, the recording shows its controls (its countdown is cancelled), and the "Allow Screen Recording" peek opens Privacy. Anything else opens the item's card by the path the "Open Island" menu item takes (`MenuBarClick`, through `PanelRoute`): the rail under the pointer, else the top island on that display, else the first rail. A click on the Studio Display's menu bar therefore opens that display's panel, not the MacBook rail. A second click on an item whose card is already open closes it. An item with no card (a plain notice) does nothing more.
+- **VoiceOver.** Each item's label is the activity's own ("Timer, 4:59") and its help says what a click does: "Switches to <app>" for an agent, "Opens the <Tool> card" for the others, or the cancel, controls and Privacy wording above.
 
 ### Left to the native island
 
-While a display with a native Dynamic Island is connected and awake, Island leaves to macOS everything that island shows (Isaac 2026-11-10: "this variant of the bar should drop any activities that conflict with what the native dynamic island already covers"). The ruling is per rail: the menu bar items on a display with a native island drop those activities, and a top island on another display (the Studio Display) keeps showing them. Charging and low battery are included. The activity list drops `.hud`, `.accessory`, `.charging`, `.nowPlaying` and the Focus notice (`id == "focus"`; `EdgeChips.make`). The volume and brightness keys follow the pointer's display. The table below is what the native island covers:
+While a display with a native Dynamic Island is connected and awake, Island leaves to macOS everything that island shows (Isaac 2026-11-10: "this variant of the bar should drop any activities that conflict with what the native dynamic island already covers"). The drop is global (final review 2026-11-11): whenever any rail display has a native island, the menu bar items drop those activities on every menu bar, the Studio Display's included, while a top island on another display (the Studio Display) keeps showing them in the island. Charging and low battery are included. The activity list drops `.hud`, `.accessory`, `.charging`, `.nowPlaying` and the Focus notice (`id == "focus"`; `EdgeChips.make`). The volume and brightness keys follow the pointer's display. The table below is what the native island covers:
 
 | Activity | Today | With a native island |
 |---|---|---|
