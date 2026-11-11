@@ -213,22 +213,50 @@ import Testing
     }
 
     @Test func anAboveStackNearTheTopIsCutToWhatFits() {
-        // Anchor 0.25: anchorY 272, handleBounds minY 236. Chips land at 190, 144, 98, 52; the next would start at 6,
-        // inside the 12 pt margin, so it and the notice after it are left out.
+        // Anchor 0.25: anchorY 272, handleBounds minY 236. Four chips land at 190, 144, 98, 52. The fifth is the notice:
+        // it would start at -6, inside the 12 pt margin, so it is left out and so is the chip after it.
         let m = EdgeRailMetrics(height: 1088, toolCount: 9, anchor: 0.25)
         let f = m.chipFrames(above: [false, false, false, false, true, false], below: [])
         #expect(f.above.map(\.minY) == [190, 144, 98, 52])
         #expect(f.above.allSatisfy { $0.height == 40 && $0.minX == 340 })
     }
 
-    @Test func aTallNoticeThatCrossesTheMarginTakesTheRestWithIt() {
-        // Three chips reach y 98; the notice needs 52 and starts at 40, which fits; the chip after it would start at -6.
+    @Test func aTabAtTheTopHasNoRoomAbove() {
+        // At the 40 pt anchor clamp (anchor 0.05) no above chip can fit at height 1088.
+        let m = EdgeRailMetrics(height: 1088, toolCount: 9, anchor: 0.05)
+        #expect(m.chipFrames(above: [false, false], below: []).above.isEmpty)
+    }
+
+    @Test func aNoticeInTheMiddleOfTheAboveStackStillFits() {
+        // Anchor 0.25: three chips to y 98, then a notice at 40 (fits), then a chip would start at -6 and is left out.
         let m = EdgeRailMetrics(height: 1088, toolCount: 9, anchor: 0.25)
         let f = m.chipFrames(above: [false, false, false, true, false], below: [])
         #expect(f.above.map(\.minY) == [190, 144, 98, 40])
-        // On the very top, the first chip (needs y 12 or more) is the one that does not fit, so none do.
-        let top = EdgeRailMetrics(height: 1088, toolCount: 9, anchor: 0.05)
-        #expect(top.chipFrames(above: [false, false], below: []).above.isEmpty)
+    }
+
+    @Test func aChipThatFitsAfterOneThatDoesNotIsStillDroppedAbove() {
+        // Height 200, anchor 0.5: handleBounds minY 64, so 58 is left above. A notice (52) would start at 6, too high;
+        // a plain chip (40) would start at 18 and fit, but it comes after the notice, so it goes too.
+        let m = EdgeRailMetrics(height: 200, toolCount: 9)
+        #expect(m.chipFrames(above: [true, false], below: []).above.isEmpty)
+        #expect(m.chipFrames(above: [false, true], below: []).above == [CGRect(x: 340, y: 18, width: 40, height: 40)])
+    }
+
+    @Test func aChipThatFitsAfterOneThatDoesNotIsStillDroppedBelow() {
+        // Height 200, anchor 0.5: handleBounds maxY 136, so the first chip starts at 142 with 46 left before 188. A
+        // notice (52) would end at 194, too low; a plain chip would end at 182 and fit, but follows the notice.
+        let m = EdgeRailMetrics(height: 200, toolCount: 9)
+        #expect(m.chipFrames(above: [], below: [true, false]).below.isEmpty)
+        #expect(m.chipFrames(above: [], below: [false, true]).below == [CGRect(x: 340, y: 142, width: 40, height: 40)])
+    }
+
+    @Test func aChipExactlyOnTheMarginStays() {
+        // Height 188, anchor 0.5: handleBounds 58...130. The above chip lands at y 12 and the below chip ends at 176,
+        // both exactly 12 inside the frame; a second chip each way does not fit.
+        let m = EdgeRailMetrics(height: 188, toolCount: 9)
+        let f = m.chipFrames(above: [false, false], below: [false, false])
+        #expect(f.above == [CGRect(x: 340, y: 12, width: 40, height: 40)])
+        #expect(f.below == [CGRect(x: 340, y: 136, width: 40, height: 40)])
     }
 
     @Test func aBelowStackNearTheBottomIsCutToWhatFits() {
