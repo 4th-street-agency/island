@@ -198,6 +198,27 @@ import Testing
         #expect(presses.handle(up(.mute), fine: false, context: active) { _ in true } == false)
     }
 
+    // MARK: Mixed setup (stress test 2026-11-11, Isaac 2026-11-11)
+
+    @Test func everyKeyPassesThroughWithThePointerOnARailDisplay() {
+        let onRail = MediaKeyContext(tapActive: true, volumeAvailable: true, brightnessAvailable: true, pointerOnTopIsland: false)
+        for key in [MediaKey.volumeUp, .volumeDown, .mute, .brightnessUp, .brightnessDown] {
+            #expect(MediaKeyPolicy.decide(down(key), fine: false, context: onRail) == .passThrough)
+        }
+        #expect(MediaKeyPolicy.decide(down(.volumeUp), fine: false, context: active) == .consume(.volume(up: true, fine: false)))
+    }
+
+    @Test func aPressKeepsItsSideWhenThePointerCrossesDisplays() {
+        let onRail = MediaKeyContext(tapActive: true, volumeAvailable: true, brightnessAvailable: true, pointerOnTopIsland: false)
+        var presses = MediaKeyPresses()
+        // Taken on the top island's display, released on the rail's: the up is still ours.
+        #expect(presses.handle(down(.volumeUp), fine: false, context: active) { _ in true })
+        #expect(presses.handle(up(.volumeUp), fine: false, context: onRail) { _ in true })
+        // Passed through on the rail's display, released on the top island's: the up is the system's.
+        #expect(presses.handle(down(.brightnessUp), fine: false, context: onRail) { _ in true } == false)
+        #expect(presses.handle(up(.brightnessUp), fine: false, context: active) { _ in true } == false)
+    }
+
     @Test func heldMuteRepeatsFollowTheFirstDown() {
         var presses = MediaKeyPresses()
         var count = 0

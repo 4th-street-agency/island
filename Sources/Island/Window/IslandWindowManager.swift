@@ -93,7 +93,8 @@ final class IslandWindowManager {
             let tool = (note.object as? String).flatMap(EdgeRailTool.init(rawValue:))
             MainActor.assumeIsolated {
                 guard let tool else { return }
-                for rail in self?.rails ?? [] { rail.open(tool) }
+                // Never takes the keyboard from the app in front: the route is for checks while someone works.
+                for rail in self?.rails ?? [] { rail.open(tool, takesKeyboard: false) }
             }
         })
 
@@ -107,13 +108,19 @@ final class IslandWindowManager {
         }
         // No top island to show the panel (every chosen display is a Right edge one), or the pointer is on a Right
         // edge display in a mixed setup: that rail's card opens for the tab instead and the panel never opens.
-        model.opensOnRail = { [weak self] tab in
+        model.opensOnRail = { [weak self] tab, explicit in
             guard let self else { return false }
             let railID = PanelRoute.rail(underPointer: ScreenLocator.displayUnderPointer(),
                                          rails: self.rails.map(\.displayID), islands: self.controllers.map(\.displayID))
             guard let rail = self.rails.first(where: { $0.displayID == railID }) else { return false }
-            rail.openForPanel(tab: tab)
+            rail.openForPanel(tab: tab, explicit: explicit)
             return true
+        }
+        model.onTraySelectionChange = { [weak self] in
+            for rail in self?.rails ?? [] { rail.trayHoldChanged() }
+        }
+        model.onCollapseRails = { [weak self] in
+            for rail in self?.rails ?? [] { rail.collapse() }
         }
         model.onExpandedChange = { [weak self] expanded, explicit in
             guard let self else { return }
@@ -124,10 +131,9 @@ final class IslandWindowManager {
                 controller.expandedChanged(expanded, explicit: explicit)
             }
         }
-        model.onWantsKeyboard = { [weak self] in
-            guard let self else { return }
-            if let active = self.activeController { active.takeKeyboard() } else { for rail in self.rails { rail.takeKeyboard() } }
-        }
+        // The panel's Tray hold only; a rail's Tray card takes the keyboard through `onTraySelectionChange`, so in a
+        // mixed setup the top island no longer takes it for a selection made on the rail (step 2 ledger minor).
+        model.onWantsKeyboard = { [weak self] in self?.activeController?.takeKeyboard() }
         model.capture.menuAnchor = { [weak self] in self?.activeController?.menuAnchor() }
         model.capture.activateDisplayUnderPointer = { [weak self] in self?.model.activateDisplayUnderPointer() }
         model.capture.pointerIsOverIsland = { [weak self] in
@@ -139,8 +145,10 @@ final class IslandWindowManager {
         controllers.first { $0.displayID == model.activeDisplayID }
     }
 
+    /// The screens the full screen watcher covers: those with a top island and those with a rail, so "Hide in full
+    /// screen apps" hides the rail as it does the island (stress test 2026-11-11).
     private func islandScreens() -> [NSScreen] {
-        let ids = Set(controllers.map(\.displayID))
+        let ids = Set(controllers.map(\.displayID) + rails.map(\.displayID))
         return NSScreen.screens.filter { ids.contains($0.displayID) }
     }
 
@@ -164,6 +172,7 @@ final class IslandWindowManager {
         // An edge display (left or right) gets the rail instead of the island; the island logic below sees the Top
         // screens only.
         let screens = chosen.filter { $0.placement == .top }
+        let railsBefore = rails.map(\.displayID)
         syncRails(on: chosen.filter { $0.placement.edgeSide != nil })
         let wanted = screens.map(\.displayID)
         var kept: [IslandWindowController] = []
@@ -190,13 +199,12 @@ final class IslandWindowManager {
         }
         // With every chosen display on the rail there are no scenes, so `setScenes` gets an empty list and the active
         // display is none until a Top display returns.
-        if changed {
-            model.setScenes(kept.map(\.scene), underPointer: ScreenLocator.displayUnderPointer())
-            fullScreenWatcher?.check()
-            tracker?.update()
-        }
+        if changed { model.setScenes(kept.map(\.scene), underPointer: ScreenLocator.displayUnderPointer()) }
+        // A rail coming or going changes what the full screen watcher covers, as an island does.
+        if changed || rails.map(\.displayID) != railsBefore { fullScreenWatcher?.check() }
+        if changed { tracker?.update() }
         model.sceneMetricsChanged(styleChanged: styleChanged)
-        model.hasTopIsland = !kept.isEmpty
+        model.topIslandDisplays = Set(kept.map(\.displayID))
     }
 
     /// Makes the rail windows match the edge screens: one per display, created and closed as displays and placements

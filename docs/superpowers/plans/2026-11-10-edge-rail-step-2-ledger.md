@@ -112,3 +112,11 @@ Final: minor (deferred): debug rail=card&tool=settings shows an empty card
 Final: minor (deferred): Settings > Volume and brightness shows "Hide the macOS overlay" on while it is inactive on a rail-only Mac
 Final: minor (deferred): onWantsKeyboard prefers the top island's controller in a mixed setup
 Branch complete: merging to main per Isaac ("merge when the review passes").
+
+Rail polish (feat/rail-polish, 2026-11-11), minors closed on the way:
+Task 5: minor CLOSED: the rail's fill and outline are one Capsule
+Task 6: minor CLOSED: EdgeRailView holds AppModel as a plain let; the card observes it
+Task 8: minor CLOSED: the Bezier constant k in EdgeRailHandleShape is commented
+Task 9: minor CLOSED: with Reduce Motion the rail fades in place as the label does, so the label no longer shows ahead of a sliding rail
+Final: minor CLOSED: onWantsKeyboard serves the panel only; a rail's Tray card takes the keyboard itself (onTraySelectionChange)
+Ruling (Isaac 2026-11-11, through the lead): volume and brightness keys are decided per key press by the display under the pointer; a rail display passes them to macOS

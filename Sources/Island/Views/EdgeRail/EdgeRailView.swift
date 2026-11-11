@@ -1,15 +1,21 @@
 import SwiftUI
 import IslandCore
 
-/// The rail window's content. The handle is always drawn: black with a 1 pt outline at 16% white and the left
-/// end fully rounded and its top and bottom ends sloping out into the screen edge (Edge Rail spec, 2026-11-10;
-/// slope per Isaac 2026-11-10). Open, the rail of tool icons slides in from the edge (`hoverIn`
-/// opening, `collapse` closing, as the prototype's 64 pt slide and 0.9 scale) and the selected tool is named in a
-/// yellow label. Everything is placed in window local, top left origin points. On the left edge (Isaac 2026-11-11)
-/// the tab, the slides and the scale anchors mirror, always toward and away from the screen edge the rail lives on.
+/// The rail window's content. The handle is always drawn: black with a light hairline and the left end fully rounded
+/// and its top and bottom ends sloping out into the screen edge (Edge Rail spec, 2026-11-10; slope per Isaac
+/// 2026-11-10). Open, the rail of tool icons slides in from the edge (`hoverIn` opening, `collapse` closing, as the
+/// prototype's 64 pt slide and 0.9 scale) and the selected tool is named in a yellow label. Everything is placed in
+/// window local, top left origin points. On the left edge (Isaac 2026-11-11) the tab, the slides and the scale anchors
+/// mirror, always toward and away from the screen edge the rail lives on. With Reduce Motion the rail and the card
+/// only fade, as the island's content does (`Transitions`), and Increase Contrast strengthens every outline
+/// (`EdgeRailInk`; stress test 2026-11-11).
 struct EdgeRailView: View {
     @ObservedObject var model: EdgeRailModel
-    @ObservedObject var app: AppModel
+    /// Handed to the card, which observes it itself: the rail does not redraw on every publish (step 2 ledger minor).
+    let app: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var withoutColor
 
     var body: some View {
         let bounds = model.metrics.handleBounds
@@ -21,51 +27,70 @@ struct EdgeRailView: View {
                 .offset(x: bounds.minX, y: bounds.minY)
                 // While a floating copy is dragged or snapping, this one waits out of sight.
                 .opacity(model.tabHidden ? 0 : 1)
+                // The only way into the rail without a pointer (stress test 2026-11-11).
+                .accessibilityElement()
+                .accessibilityLabel("Island")
+                .accessibilityHint("Shows the Island tools")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { model.onTabActivate?() }
+                .accessibilityHidden(open || model.tabHidden)
             rail(open: open)
             card
             EdgeRailLabel(model: model, shown: open && cardTool == nil)
+                // The rail's buttons already carry the names.
+                .accessibilityHidden(true)
         }
         .frame(width: EdgeRailMetrics.width, height: model.metrics.height, alignment: .topLeading)
         // Hidden as the island is (`IslandRootView`); the controller has already closed the rail and stops the dwell.
         .opacity(model.hidden ? 0 : 1)
+        .accessibilityHidden(model.hidden)
     }
-
-    private static let yellow = Color(hex: "#FFD60A") ?? .yellow
 
     /// The screen edge the rail lives on, for the scale anchors.
     private var edge: UnitPoint { model.metrics.side == .left ? .leading : .trailing }
 
-    /// 44 wide, black, fully rounded, 1 pt outline at 12% white; one 40 pt row per tool.
+    /// 44 wide, black, fully rounded, 1 pt outline at 12% white; one 40 pt row per tool. The tool whose card is open
+    /// is the selected one for VoiceOver; with Differentiate Without Color the yellow icon also sits on a disc.
     private func rail(open: Bool) -> some View {
         let rail = model.metrics.rail
-        // Closed, it waits 64 pt out toward the screen edge.
-        let tucked: CGFloat = model.metrics.side == .left ? -64 : 64
+        // Closed, it waits 64 pt out toward the screen edge; with Reduce Motion it fades in place.
+        let tucked: CGFloat = reduceMotion ? 0 : (model.metrics.side == .left ? -64 : 64)
         let tools = model.state.tools
         return VStack(spacing: 0) {
             ForEach(tools, id: \.self) { tool in
+                let selected = tool == model.state.selected
                 Button { model.onToolClick?(tool) } label: {
                     Image(systemName: tool.symbol)
                         .font(.system(size: 19))
-                        .foregroundStyle(tool == model.state.selected ? Self.yellow : Color.white.opacity(0.86))
+                        .foregroundStyle(selected ? EdgeRailInk.yellow : Color.white.opacity(0.86))
                         .frame(width: rail.width, height: 40)
+                        .background {
+                            if selected, withoutColor { Circle().fill(Color.white.opacity(0.18)).frame(width: 34, height: 34) }
+                        }
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(tool.title)
+                .accessibilityAddTraits(tool == cardTool ? .isSelected : [])
             }
         }
         .padding(.vertical, 12)
         .frame(width: rail.width, height: rail.height)
+        // One shape for the fill and the outline, so the ends match exactly (step 2 ledger minor).
         .background(Capsule(style: .continuous).fill(Color.black))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
-        .scaleEffect(open ? 1 : 0.9, anchor: edge)
+        .overlay(Capsule(style: .continuous).strokeBorder(EdgeRailInk.outline(contrast), lineWidth: 1))
+        .scaleEffect(open || reduceMotion ? 1 : 0.9, anchor: edge)
         .offset(x: rail.minX + (open ? 0 : tucked), y: rail.minY)
         .opacity(open ? 1 : 0)
         .animation(open ? IslandMotion.hoverIn.animation : IslandMotion.collapse.animation, value: open)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Island tools")
+        .accessibilityHidden(!open)
     }
 
     /// The open card, 12 left of the rail beside its tool. It grows in from the rail with `expand`, swaps its page with
-    /// `contentIn` / `contentOut` when another tool is clicked, and leaves with `collapse`.
+    /// `contentIn` / `contentOut` when another tool is clicked, and leaves with `collapse`; with Reduce Motion it fades
+    /// in place.
     @ViewBuilder
     private var card: some View {
         let cardTool = cardTool
@@ -81,7 +106,7 @@ struct EdgeRailView: View {
             }
         }
         .frame(width: EdgeRailMetrics.width, height: model.metrics.height, alignment: .topLeading)
-        .scaleEffect(cardTool == nil ? 0.9 : 1, anchor: edge)
+        .scaleEffect(cardTool == nil && !reduceMotion ? 0.9 : 1, anchor: edge)
         .opacity(cardTool == nil ? 0 : 1)
         .animation(cardTool == nil ? IslandMotion.collapse.animation : IslandMotion.expand.animation, value: cardTool)
     }
@@ -104,13 +129,14 @@ private struct EdgeRailLabel: View {
     /// The rail is open with no card: the label may be seen.
     let shown: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     /// The tool whose name is drawn and whose row it sits on. Follows `selected` with animation only once the label has
     /// settled in; on appearing it is set at once so the label never glides in from the previous session's tool.
     @State private var drawn: EdgeRailTool?
     /// The label has been shown and not yet left: a change of tool may glide.
     @State private var settled = false
 
-    private static let yellow = Color(hex: "#FFD60A") ?? .yellow
     private static let slide: CGFloat = 10
 
     private func sync(_ tool: EdgeRailTool?) {
@@ -148,7 +174,8 @@ private struct EdgeRailLabel: View {
             let align: Alignment = left ? .leading : .trailing
             // The hidden copy sizes the backing, which therefore animates its width when the name changes.
             name(tool).opacity(0)
-                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.black.opacity(0.42)))
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(EdgeRailInk.labelBacking(contrast, reduceTransparency: reduceTransparency)))
                 .overlay(alignment: align) {
                     name(tool)
                         .id(tool)
@@ -171,10 +198,35 @@ private struct EdgeRailLabel: View {
         Text(tool.title.uppercased())
             .font(.system(size: 11, weight: .semibold))
             .tracking(1.2)
-            .foregroundStyle(Self.yellow)
+            .foregroundStyle(EdgeRailInk.yellow)
             .lineLimit(1)
             .fixedSize()
             .padding(.vertical, 3)
             .padding(.horizontal, 8)
+    }
+}
+
+/// The rail's colours that answer to the accessibility settings (stress test 2026-11-11, Isaac 2026-11-11). The rail,
+/// card and tab are opaque black, so only the label's backing and the outlines change.
+enum EdgeRailInk {
+    static let yellow = Color(hex: "#FFD60A") ?? .yellow
+
+    /// The rail's and the card's 1 pt outline: 12% white, 50% (above 5:1 on black) with Increase Contrast.
+    static func outline(_ contrast: ColorSchemeContrast) -> Color {
+        .white.opacity(contrast == .increased ? 0.5 : 0.12)
+    }
+
+    /// The tab's hairline: light enough to find the black tab on dark content (36% white is 3:1 on black), and 70%
+    /// with Increase Contrast.
+    static func tabOutline(_ contrast: ColorSchemeContrast) -> Color {
+        .white.opacity(contrast == .increased ? 0.7 : 0.36)
+    }
+
+    static func tabOutlineWidth(_ contrast: ColorSchemeContrast) -> CGFloat { contrast == .increased ? 1.5 : 1 }
+
+    /// The label's backing. At 72% black the yellow 11 pt name is about 6.5:1 even over white (the prototype's 42%
+    /// gave under 3:1); 92% with Increase Contrast or Reduce Transparency, about 13:1.
+    static func labelBacking(_ contrast: ColorSchemeContrast, reduceTransparency: Bool) -> Color {
+        .black.opacity(contrast == .increased || reduceTransparency ? 0.92 : 0.72)
     }
 }

@@ -62,11 +62,16 @@ public struct MediaKeyContext: Equatable, Sendable {
     public var tapActive: Bool
     public var volumeAvailable: Bool
     public var brightnessAvailable: Bool
+    /// The display under the pointer shows a top island, where Island's HUD draws. On a rail display the key passes
+    /// through and macOS's own overlay shows there instead (stress test 2026-11-11, Isaac 2026-11-11: decided per key
+    /// press by the display under the pointer).
+    public var pointerOnTopIsland: Bool
 
-    public init(tapActive: Bool, volumeAvailable: Bool, brightnessAvailable: Bool) {
+    public init(tapActive: Bool, volumeAvailable: Bool, brightnessAvailable: Bool, pointerOnTopIsland: Bool = true) {
         self.tapActive = tapActive
         self.volumeAvailable = volumeAvailable
         self.brightnessAvailable = brightnessAvailable
+        self.pointerOnTopIsland = pointerOnTopIsland
     }
 }
 
@@ -99,7 +104,7 @@ public enum MediaKeyPolicy {
 
     /// `fine` is Option+Shift held. Key ups for keys Island takes are consumed too, so apps never see half a press.
     public static func decide(_ event: MediaKeyEvent, fine: Bool, context: MediaKeyContext) -> MediaKeyDecision {
-        guard context.tapActive else { return .passThrough }
+        guard context.tapActive, context.pointerOnTopIsland else { return .passThrough }
         let available = event.key.isVolume ? context.volumeAvailable : context.brightnessAvailable
         guard available else { return .passThrough }
         guard event.isDown else { return .consume(nil) }

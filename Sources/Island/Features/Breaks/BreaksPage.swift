@@ -52,6 +52,7 @@ private struct BreakCountdownCard: View {
     @ObservedObject var breaks: BreaksFeature
     let now: Date
     @Binding var choosingPause: Bool
+    @Environment(\.narrowPage) private var narrow
 
     private var amber: Color { TimerPage.amber }
     private var scheduler: BreakScheduler { breaks.scheduler }
@@ -92,14 +93,16 @@ private struct BreakCountdownCard: View {
                 .foregroundStyle(amber)
                 .frame(width: 28, height: 28)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(amber.opacity(0.2)))
+            // A long title ("Paused: recording the screen", a call app's name) wraps at a word in the edge rail's
+            // card rather than ending in an ellipsis mid word (stress test 2026-11-11); one line in the panel.
             Text(title)
                 .font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
-                .lineLimit(1).minimumScaleFactor(0.8)
+                .lineLimit(narrow ? 2 : 1).minimumScaleFactor(0.8)
                 .padding(.leading, 10)
             Spacer(minLength: 0)
             pausePill.padding(.leading, 8)
         }
-        .frame(height: 28)
+        .frame(minHeight: 28)
     }
 
     @ViewBuilder private var pausePill: some View {

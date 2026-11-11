@@ -60,6 +60,9 @@ final class AppModel: ObservableObject {
     /// The displays whose edge rail shows its Now Playing card, which never expands the machine (final review
     /// 2026-11-10). Set by `EdgeRailController`.
     private var railMediaDisplays: Set<CGDirectDisplayID> = []
+    /// The displays whose edge rail shows its Tray card. The Tray's selection and open stacks last while one does, as
+    /// they do while the panel's Tray tab is open (stress test 2026-11-11). Set by `EdgeRailController`.
+    private var railTrayDisplays: Set<CGDirectDisplayID> = []
     private var arbiter = ActivityArbiter()
     private var features: [IslandFeature] = []
     private var ticker: Timer?
@@ -125,9 +128,11 @@ final class AppModel: ObservableObject {
         }
         breaks.mediaIsPlaying = { [weak self] in self?.media.nowPlaying?.isPlaying ?? false }
         breaks.sendMedia = { [weak self] command in self?.media.send(command) }
+        // An open rail card folds away too, so the AirDrop picker never shows under it (stress test 2026-11-11).
         tray.collapseIsland = { [weak self] in
-            guard let self, self.machine.isExpanded else { return }
-            self.send(.escape)
+            guard let self else { return }
+            if self.machine.isExpanded { self.send(.escape) }
+            self.onCollapseRails?()
         }
         agents.onWorkingChange = { [weak self] working in
             guard let self, self.agentsWorking != working else { return }
@@ -150,10 +155,15 @@ final class AppModel: ObservableObject {
     var shapeKind: IslandShapeKind { activeScene?.shapeKind ?? .idle }
     var child: LiveActivity? { activeScene?.child }
 
-    /// Whether any display shows a top island, set by `IslandWindowManager` after each sync. False on a Mac with only
-    /// the rail: the HUD then leaves the volume and brightness keys to macOS (final review 2026-11-10).
-    var hasTopIsland = true {
-        didSet { if hasTopIsland != oldValue { hud.topIslandShown = hasTopIsland } }
+    /// The displays that show a top island, set by `IslandWindowManager` after each sync. With none (only the rail) the
+    /// HUD leaves the volume and brightness keys to macOS (final review 2026-11-10); with some, it takes a key only
+    /// while the pointer is on one of them, so on a rail display the keys reach macOS and its own overlay shows there
+    /// (stress test 2026-11-11, Isaac 2026-11-11).
+    var topIslandDisplays: Set<CGDirectDisplayID> = [] {
+        didSet {
+            hud.topIslandShown = !topIslandDisplays.isEmpty
+            hud.topIslandDisplays = topIslandDisplays
+        }
     }
 
     /// The window manager's islands changed. An active display that went away closes the panel (`ActiveDisplay`).
@@ -257,7 +267,7 @@ final class AppModel: ObservableObject {
             enabledFeatures = enabled
             // A tab switched off moves the panel to the first visible one.
             machine.hiddenTabs = FeatureSwitch.hiddenTabs(enabled: enabled)
-            if machine.selectedTab != .tray { tray.clearSelection() }
+            if machine.selectedTab != .tray, railTrayDisplays.isEmpty { tray.clearSelection() }
             syncStats()
         }
         objectWillChange.send()
@@ -318,25 +328,23 @@ final class AppModel: ObservableObject {
         // Opening with no top island to show the panel, or with the pointer on a rail display: that rail opens the
         // card for the tab instead and the panel stays shut, so no top island elsewhere opens even for a moment
         // (final review 2026-11-10).
-        if !wasExpanded, next.isExpanded, opensOnRail?(next.selectedTab) == true { return }
+        // A click (on the island or its child) or a swipe down (also what the menu bar item and debug URLs send) is
+        // explicit intent; opening on hover is not, so a hover-opened panel takes the keyboard only once it is clicked
+        // or the tray has a selection (`IslandWindowController`). A rail card opened in its place follows the same rule.
+        let explicit = inputs.contains { input in
+            if case .clickChild = input { return true }
+            return input == .click || input == .swipeDown
+        }
+        if !wasExpanded, next.isExpanded, opensOnRail?(next.selectedTab, explicit) == true { return }
         machine = next
-        // The tray's selection and open stacks last only while the Tray tab is open.
-        if !machine.isExpanded || machine.selectedTab != .tray {
+        // The tray's selection and open stacks last only while the Tray tab, or a rail's Tray card, is open.
+        if !machine.isExpanded || machine.selectedTab != .tray, railTrayDisplays.isEmpty {
             tray.clearSelection()
             if !machine.isExpanded, !tray.openStacks.isEmpty { tray.openStacks = [] }
         }
         syncStats()
         refresh()
-        if machine.isExpanded != wasExpanded {
-            // A click (on the island or its child) or a swipe down (also what the menu bar item and debug URLs send)
-            // is explicit intent; opening on hover is not, so a hover-opened panel takes the keyboard only once it is
-            // clicked or the tray has a selection (`IslandWindowController`).
-            let explicit = inputs.contains { input in
-                if case .clickChild = input { return true }
-                return input == .click || input == .swipeDown
-            }
-            onExpandedChange?(machine.isExpanded, explicit)
-        }
+        if machine.isExpanded != wasExpanded { onExpandedChange?(machine.isExpanded, explicit) }
     }
 
     /// The rail on `display` opened or left its Now Playing card.
@@ -345,6 +353,17 @@ final class AppModel: ObservableObject {
         guard next != railMediaDisplays else { return }
         railMediaDisplays = next
         syncStats()
+    }
+
+    /// The rail on `display` opened or left its Tray card. With no Tray card left open and no Tray tab showing, the
+    /// selection and open stacks are cleared, as the panel clears them when it closes (stress test 2026-11-11).
+    func setRailShowsTray(_ shows: Bool, on display: CGDirectDisplayID) {
+        let next = shows ? railTrayDisplays.union([display]) : railTrayDisplays.subtracting([display])
+        guard next != railTrayDisplays else { return }
+        railTrayDisplays = next
+        guard next.isEmpty, !(machine.isExpanded && machine.selectedTab == .tray) else { return }
+        tray.clearSelection()
+        if !tray.openStacks.isEmpty { tray.openStacks = [] }
     }
 
     private func syncStats() {
@@ -365,9 +384,14 @@ final class AppModel: ObservableObject {
     var onExpandedChange: ((Bool, Bool) -> Void)?
     /// Set by the window controller: makes the open panel key, for a tray selection made in a panel opened on hover.
     var onWantsKeyboard: (() -> Void)?
+    /// Set by the window manager: the Tray selection changed, for the rails, whose Tray card holds open and takes the
+    /// keyboard while it has one (stress test 2026-11-11).
+    var onTraySelectionChange: (() -> Void)?
+    /// Set by the window manager: closes every open rail, as `collapseIsland` closes the panel.
+    var onCollapseRails: (() -> Void)?
     /// Set by the window manager (`PanelRoute`): opens a rail's card for the tab the panel was about to open on and
-    /// returns true, or returns false to leave it to the top island.
-    var opensOnRail: ((PanelTab) -> Bool)?
+    /// returns true, or returns false to leave it to the top island. Arguments: the tab, opened by explicit intent.
+    var opensOnRail: ((PanelTab, Bool) -> Bool)?
 
     /// Recomputes the winning activity and every island's shape; animates only when something visible changes.
     func refresh(now: Date = Date()) {
@@ -398,6 +422,7 @@ final class AppModel: ObservableObject {
     /// The panel holds open while the Tray tab has a selection. When the hold ends with the pointer already outside
     /// (Done, or the last selected item removed), the panel closes as if the pointer had just left.
     func syncTrayHold() {
+        onTraySelectionChange?()
         let hold = machine.isExpanded && machine.selectedTab == .tray && !tray.selection.isEmpty
         // A selection is for the keyboard too (Escape, Command-A, Command-C), even in a panel opened on hover.
         if hold { onWantsKeyboard?() }

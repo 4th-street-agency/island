@@ -180,23 +180,24 @@ struct ClipRow: View {
     var isChosen = false
     @State private var hovering = false
     @State private var copied = false
+    @Environment(\.narrowPage) private var narrow
 
     var body: some View {
         HStack(spacing: 8) {
             leading.frame(width: 22, height: 22)
-            Text(entry.preview.isEmpty ? " " : entry.preview)
-                .font(.system(size: 12)).foregroundStyle(.white).lineLimit(1)
-            Spacer(minLength: 6)
-            if entry.pinned {
-                Image(systemName: "pin.fill").font(.system(size: 9)).foregroundStyle(.white.opacity(0.6))
+            if narrow {
+                // The edge rail's card left about eleven characters of the preview beside the pin, the app and the
+                // time, so they move under it there (stress test 2026-11-11).
+                VStack(alignment: .leading, spacing: 2) {
+                    previewText
+                    HStack(spacing: 5) { details }
+                }
+                Spacer(minLength: 6)
+            } else {
+                previewText
+                Spacer(minLength: 6)
+                details
             }
-            if let icon = clipboard.appIcon(for: entry.sourceApp) {
-                Image(nsImage: icon).resizable().frame(width: 14, height: 14)
-            }
-            Text(entry.copiedAt, style: .relative)
-                .font(.system(size: 10).monospacedDigit()).foregroundStyle(.white.opacity(0.4))
-                .lineLimit(1)
-                .frame(width: 84, alignment: .trailing)
             Button(action: copy) {
                 Image(systemName: copied ? "checkmark" : "doc.on.doc")
                     .font(.system(size: 10, weight: .semibold))
@@ -225,6 +226,25 @@ struct ClipRow: View {
             Divider()
             Button("Delete", role: .destructive) { clipboard.delete(entry) }
         }
+    }
+
+    private var previewText: some View {
+        Text(entry.preview.isEmpty ? " " : entry.preview)
+            .font(.system(size: 12)).foregroundStyle(.white).lineLimit(1)
+    }
+
+    /// The pin, the source app's icon and the time copied. In the narrow row the time keeps its own width.
+    @ViewBuilder private var details: some View {
+        if entry.pinned {
+            Image(systemName: "pin.fill").font(.system(size: 9)).foregroundStyle(.white.opacity(0.6))
+        }
+        if let icon = clipboard.appIcon(for: entry.sourceApp) {
+            Image(nsImage: icon).resizable().frame(width: narrow ? 12 : 14, height: narrow ? 12 : 14)
+        }
+        Text(entry.copiedAt, style: .relative)
+            .font(.system(size: 10).monospacedDigit()).foregroundStyle(.white.opacity(0.4))
+            .lineLimit(1)
+            .frame(width: narrow ? nil : 84, alignment: .trailing)
     }
 
     /// Puts the entry back on the pasteboard and shows a checkmark on the row's copy button for a moment.

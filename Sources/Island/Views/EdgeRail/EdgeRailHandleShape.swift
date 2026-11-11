@@ -25,6 +25,7 @@ struct EdgeRailHandleShape: Shape {
     func outline(in rect: CGRect) -> Path {
         let depth = rect.width
         let r = depth / 2
+        // The cubic Bezier handle length for a quarter circle or ellipse, as a fraction of its radius.
         let k: CGFloat = 0.5523
         let top = rect.minY + flare, bottom = rect.maxY - flare
         let edge = rect.maxX, face = rect.minX
@@ -60,15 +61,18 @@ struct EdgeRailHandleOutline: Shape {
     }
 }
 
-/// The resting tab as drawn: black, with a 1 pt outline at 16% white that stops at the flare tips. Drawn for the right
-/// edge; on the left edge it is flipped about its vertical center (Isaac 2026-11-11). The rail window and the floating
-/// copy a drag moves both draw this.
+/// The resting tab as drawn: black, with a light hairline that stops at the flare tips, so the tab never vanishes on
+/// dark content, stronger with Increase Contrast (`EdgeRailInk`; stress test 2026-11-11, it was 16% white). Drawn for
+/// the right edge; on the left edge it is flipped about its vertical center (Isaac 2026-11-11). The rail window and
+/// the floating copy a drag moves both draw this.
 struct EdgeRailTab: View {
+    @Environment(\.colorSchemeContrast) private var contrast
+
     var body: some View {
         EdgeRailHandleShape(flare: EdgeRailMetrics.handleFlare)
             .fill(Color.black)
             .overlay(
                 EdgeRailHandleOutline(flare: EdgeRailMetrics.handleFlare)
-                    .stroke(Color.white.opacity(0.16), lineWidth: 1))
+                    .stroke(EdgeRailInk.tabOutline(contrast), lineWidth: EdgeRailInk.tabOutlineWidth(contrast)))
     }
 }

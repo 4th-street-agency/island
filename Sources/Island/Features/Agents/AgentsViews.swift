@@ -59,26 +59,12 @@ struct AgentsPage: View {
 struct AgentRow: View {
     let session: AgentSession
     let onTap: () -> Void
+    @Environment(\.narrowPage) private var narrow
 
     var body: some View {
         Button(action: onTap) {
-            HStack(spacing: 10) {
-                StateDot(state: session.state)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(session.title)
-                        .font(.system(size: 13, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
-                    Text(detail)
-                        .font(.system(size: 11)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
-                }
-                Spacer(minLength: 8)
-                Text(badge)
-                    .font(.system(size: 10, weight: .semibold)).foregroundStyle(.white.opacity(0.55))
-                    .padding(.horizontal, 6).padding(.vertical, 2)
-                    .background(Capsule().fill(.white.opacity(0.08)))
-                Text(session.updatedAt, style: .relative)
-                    .font(.system(size: 10).monospacedDigit()).foregroundStyle(.white.opacity(0.4))
-                    .lineLimit(1)
-                    .frame(width: 84, alignment: .trailing)
+            Group {
+                if narrow { narrowLayout } else { wideLayout }
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
@@ -89,6 +75,59 @@ struct AgentRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PressScaleStyle())
+    }
+
+    private var wideLayout: some View {
+        HStack(spacing: 10) {
+            StateDot(state: session.state)
+            VStack(alignment: .leading, spacing: 1) {
+                titleText
+                detailText.lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            badgeText
+            timeText.frame(width: 84, alignment: .trailing)
+        }
+    }
+
+    /// The edge rail's card: one line beside the dot left about ten characters for the title and the message, so the
+    /// source and the time move under them and a waiting message may take two lines (stress test 2026-11-11).
+    private var narrowLayout: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            StateDot(state: session.state)
+                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+            VStack(alignment: .leading, spacing: 1) {
+                titleText
+                detailText.lineLimit(2)
+                HStack(spacing: 6) {
+                    badgeText
+                    timeText
+                }
+                .padding(.top, 3)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private var titleText: some View {
+        Text(session.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
+    }
+
+    private var detailText: some View {
+        Text(detail).font(.system(size: 11)).foregroundStyle(.white.opacity(0.55))
+    }
+
+    private var badgeText: some View {
+        Text(badge)
+            .font(.system(size: 10, weight: .semibold)).foregroundStyle(.white.opacity(0.55))
+            .padding(.horizontal, 6).padding(.vertical, 2)
+            .background(Capsule().fill(.white.opacity(0.08)))
+    }
+
+    private var timeText: some View {
+        Text(session.updatedAt, style: .relative)
+            .font(.system(size: 10).monospacedDigit()).foregroundStyle(.white.opacity(0.4))
+            .lineLimit(1)
     }
 
     private var detail: String {
@@ -132,17 +171,22 @@ struct UsageFooter: View {
     let claudeToday: TokenTally
     let claude: ClaudeRateLimits?
     let codex: CodexRateLimits?
+    @Environment(\.narrowPage) private var narrow
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
                 Text("Claude").frame(width: 42, alignment: .leading)
                 if let claude, !claude.isEmpty {
-                    if let window = claude.fiveHour {
-                        LimitMeter(label: "5h", used: window.usedPercent, resetsAt: window.resetsAt, resetStyle: .time)
-                    }
-                    if let window = claude.sevenDay {
-                        LimitMeter(label: "Week", used: window.usedPercent, resetsAt: window.resetsAt, resetStyle: .weekday)
+                    meters {
+                        if let window = claude.fiveHour {
+                            LimitMeter(label: "5h", used: window.usedPercent, resetsAt: window.resetsAt, resetStyle: .time,
+                                       labelWidth: labelWidth)
+                        }
+                        if let window = claude.sevenDay {
+                            LimitMeter(label: "Week", used: window.usedPercent, resetsAt: window.resetsAt, resetStyle: .weekday,
+                                       labelWidth: labelWidth)
+                        }
                     }
                 } else {
                     Text("\(TokenText.short(claudeToday.billable)) tokens today")
@@ -150,13 +194,17 @@ struct UsageFooter: View {
                 Spacer(minLength: 0)
             }
             if let codex, codex.primary != nil || codex.secondary != nil {
-                HStack(spacing: 12) {
+                HStack(alignment: .top, spacing: 12) {
                     Text("Codex").frame(width: 42, alignment: .leading)
-                    if let window = codex.primary {
-                        LimitMeter(label: "5h", used: window.usedPercent, resetsAt: window.resetsAt, resetStyle: .time)
-                    }
-                    if let window = codex.secondary {
-                        LimitMeter(label: "Week", used: window.usedPercent, resetsAt: window.resetsAt, resetStyle: .weekday)
+                    meters {
+                        if let window = codex.primary {
+                            LimitMeter(label: "5h", used: window.usedPercent, resetsAt: window.resetsAt, resetStyle: .time,
+                                       labelWidth: labelWidth)
+                        }
+                        if let window = codex.secondary {
+                            LimitMeter(label: "Week", used: window.usedPercent, resetsAt: window.resetsAt, resetStyle: .weekday,
+                                       labelWidth: labelWidth)
+                        }
                     }
                     Spacer(minLength: 0)
                 }
@@ -166,6 +214,19 @@ struct UsageFooter: View {
         .foregroundStyle(.white.opacity(0.6))
         .lineLimit(1)
     }
+
+    /// Side by side in the panel; in the edge rail's card one meter a line, their bars aligned, since the pair is
+    /// about 260 pt beside the 42 pt name in a 272 pt page (stress test 2026-11-11).
+    @ViewBuilder
+    private func meters(@ViewBuilder _ content: () -> some View) -> some View {
+        if narrow {
+            VStack(alignment: .leading, spacing: 4) { content() }
+        } else {
+            HStack(spacing: 12) { content() }
+        }
+    }
+
+    private var labelWidth: CGFloat? { narrow ? 28 : nil }
 }
 
 struct LimitMeter: View {
@@ -174,12 +235,14 @@ struct LimitMeter: View {
     let used: Double
     let resetsAt: Date
     let resetStyle: ResetStyle
+    /// A fixed width for the label, so stacked meters line their bars up; nil sizes it to the text.
+    var labelWidth: CGFloat? = nil
 
     var body: some View {
         let isReset = resetsAt < Date()
         let shown = isReset ? 0 : used
         HStack(spacing: 5) {
-            Text(label)
+            Text(label).frame(width: labelWidth, alignment: .leading)
             ZStack(alignment: .leading) {
                 Capsule().fill(.white.opacity(0.15))
                 Capsule().fill(color(shown)).frame(width: 36 * min(1, shown / 100))
