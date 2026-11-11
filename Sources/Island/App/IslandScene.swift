@@ -5,6 +5,10 @@ extension EnvironmentValues {
     /// The metrics of the screen an island window draws on (all displays, 2026-11-02). Nil outside an island window
     /// (the Settings previews), where views keep the model's own metrics.
     @Entry var islandMetrics: IslandMetrics? = nil
+    /// The page is in the edge rail's 300 pt card, 272 pt of content (narrower than `MediaPage.singleColumnBelow`):
+    /// rows give their main text the width and move the rest to a second line, and bars stack (stress test
+    /// 2026-11-11). False in the panel.
+    @Entry var narrowPage = false
 }
 
 /// What one island window draws (all displays, 2026-11-02): its screen's metrics, and the shape, primary activity,
