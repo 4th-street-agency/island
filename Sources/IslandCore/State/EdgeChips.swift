@@ -1,7 +1,7 @@
 import Foundation
 
-/// One chip on the edge rail (Edge Rail step 3, 2026-11-11): a live activity or a notice drawn small as a pill on the
-/// rail's column at the screen edge (Isaac 2026-11-11), instead of popping out into the screen.
+/// One live activity or notice drawn small: since Isaac 2026-11-11 one menu bar item each (`EdgeChips.menuBar`), no
+/// longer a pill on the edge rail. The name stays from Edge Rail step 3.
 public struct EdgeChip: Equatable, Sendable {
     public var id: String
     public var kind: ActivityKind
@@ -10,7 +10,7 @@ public struct EdgeChip: Equatable, Sendable {
     public var progress: Double?
     /// The activity's subtitle when it is short enough to sit in the chip ("12m", "4:12", "30s"); nil otherwise.
     public var value: String?
-    /// Everything the chip says, shown in the rail's label while the pointer is over it.
+    /// Everything the chip says, the menu bar item's tooltip.
     public var text: String
     /// The VoiceOver label, the activity's own ("Timer, 4:59").
     public var spokenLabel: String
@@ -20,7 +20,7 @@ public struct EdgeChip: Equatable, Sendable {
 }
 
 public enum EdgeChips {
-    /// The longest subtitle that fits a 40 pt chip as its value.
+    /// The longest subtitle that fits a chip as its value.
     static let valueLimit = 5
 
     /// The chips for a rail: `above` the handle (a notice, or a primary that is not ongoing: a peek, an agent waiting,
@@ -51,6 +51,14 @@ public enum EdgeChips {
             below.append(chip(activity))
         }
         return (above, below)
+    }
+
+    /// The menu bar items, left to right (Isaac 2026-11-11: live activities move from the rail to the menu bar, one
+    /// item each): `make`'s above chip first, then its below chips highest ranked first, cut to `max`.
+    public static func menuBar(primary: LiveActivity?, ranked: [LiveActivity], nativeIsland: Bool,
+                               max: Int = 3) -> [EdgeChip] {
+        let chips = make(primary: primary, ranked: ranked, nativeIsland: nativeIsland, maxBelow: max)
+        return Array((chips.above + chips.below).prefix(Swift.max(0, max)))
     }
 
     /// What a Dynamic Island already shows: volume and brightness, Bluetooth and AirPods, charging and low battery,

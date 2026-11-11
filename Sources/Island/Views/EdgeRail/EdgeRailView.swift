@@ -86,7 +86,7 @@ struct EdgeRailView: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Island tools")
         .accessibilityHidden(!open)
-        // Closed or closing it sits over the chips and must not take their clicks (fix round 1, 2026-11-11).
+        // Closed or closing it takes no clicks and lets them through to the tab (fix round 1, 2026-11-11).
         .allowsHitTesting(open)
     }
 
@@ -201,18 +201,16 @@ private struct EdgeRailLabel: View {
     }
 }
 
-/// The label's type: 11 pt semibold, tracked, uppercase, in the rail's yellow, one line unless `lines` says more, padded 3 by 8. Shared by the
-/// tool label.
+/// The tool label's type: 11 pt semibold, tracked, uppercase, in the rail's yellow, one line, padded 3 by 8.
 private struct EdgeLabelText: View {
     let text: String
-    var lines = 1
 
     var body: some View {
         Text(text.uppercased())
             .font(.system(size: 11, weight: .semibold))
             .tracking(1.2)
             .foregroundStyle(EdgeRailInk.yellow)
-            .lineLimit(lines)
+            .lineLimit(1)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.vertical, 3)
             .padding(.horizontal, 8)

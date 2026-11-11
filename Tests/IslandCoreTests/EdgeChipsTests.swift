@@ -171,4 +171,42 @@ import Testing
         let other = activity("n", .notice, .peek, expires: 5, title: "Hi")
         #expect(EdgeChips.make(primary: focus, ranked: [focus, other], nativeIsland: true).above.isEmpty)
     }
+
+    // Menu bar live activities (Isaac 2026-11-11): one item each, the waiting one first, then the ongoing ones.
+
+    func menuBar(_ items: [LiveActivity], native: Bool = false, max: Int = 3) -> [EdgeChip] {
+        var arbiter = ActivityArbiter()
+        items.forEach { arbiter.apply(.upsert($0)) }
+        return EdgeChips.menuBar(primary: arbiter.primary(now: t0), ranked: arbiter.ranked(now: t0), nativeIsland: native, max: max)
+    }
+
+    @Test func menuBarReadsAgentThenTimerThenBreak() {
+        let agent = activity("agent", .agentWaiting, title: "Claude", subtitle: "Needs you")
+        #expect(menuBar([breakLive, timer, agent]).map(\.id) == ["agent", "timer", "break.next"])
+        #expect(menuBar([breakLive, timer, agent]).map(\.kind) == [.agentWaiting, .timer, .screenBreak])
+    }
+
+    @Test func menuBarStopsAtMax() {
+        let agent = activity("agent", .agentWaiting, title: "Claude", subtitle: "Needs you")
+        #expect(menuBar([breakLive, timer, agent], max: 2).map(\.id) == ["agent", "timer"])
+        #expect(menuBar([breakLive, timer], max: 1).map(\.id) == ["timer"])
+    }
+
+    @Test func menuBarDropsNowPlayingWithANativeIsland() {
+        let media = activity("media", .nowPlaying, title: "Song")
+        #expect(menuBar([media, timer], native: true).map(\.id) == ["timer"])
+        #expect(menuBar([media], native: true).isEmpty)
+        #expect(menuBar([media, timer]).map(\.id) == ["timer", "media"])
+    }
+
+    @Test func menuBarIsEmptyWithNoActivities() {
+        #expect(EdgeChips.menuBar(primary: nil, ranked: [], nativeIsland: false).isEmpty)
+        #expect(EdgeChips.menuBar(primary: nil, ranked: [], nativeIsland: true).isEmpty)
+    }
+
+    @Test func menuBarIdsAreTheActivitiesIds() {
+        let agent = activity("agent.42", .agentWaiting, title: "Claude", subtitle: "Needs you")
+        let items = menuBar([agent, timer, breakLive])
+        #expect(Set(items.map(\.id)) == Set([agent.id, timer.id, breakLive.id]))
+    }
 }

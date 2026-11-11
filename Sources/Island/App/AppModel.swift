@@ -392,10 +392,11 @@ final class AppModel: ObservableObject {
     /// Set by the window manager (`PanelRoute`): opens a rail's card for the tab the panel was about to open on and
     /// returns true, or returns false to leave it to the top island. Arguments: the tab, opened by explicit intent.
     var opensOnRail: ((PanelTab, Bool) -> Bool)?
-    /// What the rails build their chips from (Edge Rail step 3, 2026-11-11): the winning activity as `refresh` asked
-    /// for it and every live activity by rank. Each rail filters it for its own display.
+    /// What the menu bar activity items consume (Isaac 2026-11-11: live activities move to the menu bar, one item
+    /// each): the winning activity as `refresh` asked for it and every live activity by rank.
     private(set) var chipSource: (primary: LiveActivity?, ranked: [LiveActivity]) = (nil, [])
-    /// Set by the window manager: hands `chipSource` to every rail after each refresh; a rail publishes only on a change.
+    /// Set by the window manager: hands `chipSource` to the menu bar items after each refresh; an item whose chip is
+    /// unchanged redraws nothing.
     var onChipSourceChange: (() -> Void)?
 
     /// Recomputes the winning activity and every island's shape; animates only when something visible changes.

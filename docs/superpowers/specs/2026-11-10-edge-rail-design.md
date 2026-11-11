@@ -81,11 +81,13 @@ A card is the existing panel page for that tool (`PanelTab` pages, Capture's too
 
 The Timer card's length and the Now Playing card's volume get a ruler: a horizontal strip of ticks under a fixed yellow needle, the value large above it. One scroll step moves one tick (1 minute, or 1/16 of the volume, 1/64 with Option and Shift as the keys do today). The value applies as it changes, with the same haptic tick. Setting the volume this way shows no macOS overlay (measured 2026-11-06: only a key press does), so the card's own number is the feedback.
 
+### Drop zone
+
+A file drag reaching the hot zone opens the rail with the Tray tool selected and its card as the drop target.
+
 ### Live activities in the menu bar
 
-Isaac 2026-11-11: the edge chips (live activities and notices as pills above and below the tab) are removed; the rail is the tab and its tools again. Live activities show as menu bar items instead, built by the menu bar activities plan (`docs/superpowers/plans/2026-11-11-menu-bar-activities.md`). The arbiter, `ActivityArbiter.ranked` and `EdgeChips.make` stay as the source those items read.
-
-- **Drop zone:** a file drag reaching the hot zone opens the rail with the Tray tool selected and its card as the drop target.
+Isaac 2026-11-11: the edge chips (live activities and notices as pills above and below the tab) are removed; the rail is the tab and its tools again. Live activities show as menu bar items instead, built by the menu bar activities plan (`docs/superpowers/plans/2026-11-11-menu-bar-activities.md`). The arbiter, `ActivityArbiter.ranked` and `EdgeChips.make` stay as the source those items read: `EdgeChips.menuBar` gives one black capsule item per activity, left to right, the waiting one first (`MenuBarActivitiesController`).
 
 ### Left to the native island
 

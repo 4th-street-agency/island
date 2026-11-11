@@ -1,0 +1,181 @@
+import AppKit
+import SwiftUI
+import IslandCore
+
+/// The live activities as their own menu bar items (Isaac 2026-11-11: they move from chips on the screen edge to the
+/// menu bar, one item each). One variable length `NSStatusItem` per `EdgeChips.menuBar` chip, kept by the chip's id
+/// across refreshes so a ticking timer only updates its content, and created in reverse so they read left to right in
+/// `menuBar` order. They show only while there is at least one edge rail and Island is not hidden. A click on an agent
+/// waiting jumps to its app, falling back to the Agents card; any other chip with a tool opens its card on the rail of
+/// the display the click came from. Owned by `IslandWindowManager`, which refreshes it on every `chipSource` change,
+/// rail change and hide or show. Separate from `StatusItemController`, Island's own optional capsule icon.
+@MainActor
+final class MenuBarActivitiesController: NSObject {
+    private let model: AppModel
+    private let rails: () -> [EdgeRailController]
+    /// In menu bar order, left to right.
+    private var items: [Entry] = []
+
+    private final class Entry {
+        let item: NSStatusItem
+        let content: MenuBarActivityContent
+        let host: PassThroughHostingView<MenuBarActivityView>
+
+        init(item: NSStatusItem, content: MenuBarActivityContent, host: PassThroughHostingView<MenuBarActivityView>) {
+            self.item = item
+            self.content = content
+            self.host = host
+        }
+    }
+
+    init(model: AppModel, rails: @escaping () -> [EdgeRailController]) {
+        self.model = model
+        self.rails = rails
+        super.init()
+    }
+
+    /// Makes the items match the activities: updates the ones that stay, rebuilds the row when the ids or their order
+    /// change, removes everything with no rail or while hidden.
+    func refresh() {
+        let rails = rails()
+        let chips: [EdgeChip]
+        if rails.isEmpty || model.isUserHidden {
+            chips = []
+        } else {
+            let source = model.chipSource
+            chips = EdgeChips.menuBar(primary: source.primary, ranked: source.ranked,
+                                      nativeIsland: rails.contains { Self.hasNativeIsland($0.displayID) })
+        }
+        if chips.map(\.id) == items.map(\.content.chip.id) {
+            for (entry, chip) in zip(items, chips) where entry.content.chip != chip { update(entry, to: chip) }
+            return
+        }
+        // A new status item lands left of the ones already there: rebuild the row from its right end.
+        removeAll()
+        items = chips.reversed().map(makeEntry).reversed()
+    }
+
+    func removeAll() {
+        for entry in items { NSStatusBar.system.removeStatusItem(entry.item) }
+        items = []
+    }
+
+    /// Whether a display has a native Dynamic Island: built in, with a camera gap under the limit, as
+    /// `IslandPlacement.default` decides. The menu bar drops what that island already shows (Isaac 2026-11-10).
+    private static func hasNativeIsland(_ displayID: CGDirectDisplayID) -> Bool {
+        guard let screen = NSScreen.screens.first(where: { $0.displayID == displayID }), screen.isBuiltIn,
+              let gap = screen.cameraGap else { return false }
+        return gap < IslandPlacement.nativeIslandGapLimit
+    }
+
+    private func makeEntry(_ chip: EdgeChip) -> Entry {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        let content = MenuBarActivityContent(chip: chip)
+        let host = PassThroughHostingView(rootView: MenuBarActivityView(content: content))
+        let entry = Entry(item: item, content: content, host: host)
+        if let button = item.button {
+            host.translatesAutoresizingMaskIntoConstraints = true
+            host.autoresizingMask = [.width, .height]
+            host.frame = button.bounds
+            button.addSubview(host)
+            button.target = self
+            button.action = #selector(clicked(_:))
+            button.identifier = NSUserInterfaceItemIdentifier(chip.id)
+        }
+        update(entry, to: chip)
+        return entry
+    }
+
+    private func update(_ entry: Entry, to chip: EdgeChip) {
+        entry.content.chip = chip
+        entry.item.length = MenuBarActivityView.width(of: chip) + 2 * MenuBarActivityView.outerInset
+        entry.item.button?.toolTip = chip.text
+        entry.item.button?.setAccessibilityLabel(chip.spokenLabel)
+    }
+
+    /// An agent waiting jumps to its app as a click on its pill in the island does, falling back to the Agents card;
+    /// any other chip with a tool opens that card on the rail whose display holds the clicked button (else the first
+    /// rail). A chip with no tool does nothing.
+    @objc private func clicked(_ sender: NSStatusBarButton) {
+        guard let id = sender.identifier?.rawValue, let chip = items.first(where: { $0.content.chip.id == id })?.content.chip else { return }
+        if chip.kind == .agentWaiting, model.agents.focus(activityID: chip.id) { return }
+        guard let tool = chip.tool else { return }
+        let rails = rails()
+        let display = sender.window?.screen?.displayID
+        guard let rail = rails.first(where: { $0.displayID == display }) ?? rails.first else { return }
+        rail.open(tool)
+    }
+}
+
+/// The chip one item draws; published so a ticking value redraws without rebuilding the item.
+@MainActor
+final class MenuBarActivityContent: ObservableObject {
+    @Published var chip: EdgeChip
+
+    init(chip: EdgeChip) { self.chip = chip }
+}
+
+/// A hosting view that draws but never takes the mouse, so a click lands on the status bar button around it.
+final class PassThroughHostingView<Content: View>: NSHostingView<Content> {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+/// One item's look (Isaac 2026-11-11): a black capsule like the one macOS draws for Now Playing in the menu bar, 22 pt
+/// tall with 8 pt side padding, holding a 14 pt progress ring (the child circle's own `ProgressRing`, at
+/// `ChildGlyph.ringWidth`) or else the activity's symbol in its tint, then the short value in 12 pt monospaced digits
+/// when there is one. The button around it carries the tooltip and the spoken label. Measured 2026-11-11 on macOS 26:
+/// the menu bar composites status items additively, so the black capsule does not show over the wallpaper (a red one
+/// showed, washed toward white); the content still reads.
+struct MenuBarActivityView: View {
+    @ObservedObject var content: MenuBarActivityContent
+
+    static let height: CGFloat = 22
+    static let padding: CGFloat = 8
+    static let glyph: CGFloat = 14
+    static let spacing: CGFloat = 5
+    static let valueSize: CGFloat = 12
+    /// Clear space left and right of the capsule inside its item, so neighbouring capsules never touch.
+    static let outerInset: CGFloat = 2
+
+    /// The capsule's width for a chip: the padding, the glyph and, with a value, the gap and the value's width.
+    static func width(of chip: EdgeChip) -> CGFloat {
+        guard let value = chip.value else { return 2 * padding + glyph }
+        let font = NSFont.monospacedDigitSystemFont(ofSize: valueSize, weight: .semibold)
+        let text = (value as NSString).size(withAttributes: [.font: font]).width
+        return 2 * padding + glyph + spacing + ceil(text)
+    }
+
+    private var tint: Color { content.chip.tintHex.flatMap { Color(hex: $0) } ?? .white }
+
+    var body: some View {
+        let chip = content.chip
+        HStack(spacing: Self.spacing) {
+            glyph(chip)
+                .frame(width: Self.glyph, height: Self.glyph)
+            if let value = chip.value {
+                Text(value)
+                    .font(.system(size: Self.valueSize, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(Color.white)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+        }
+        .padding(.horizontal, Self.padding)
+        .frame(width: Self.width(of: chip), height: Self.height)
+        .background(Capsule(style: .continuous).fill(Color.black))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private func glyph(_ chip: EdgeChip) -> some View {
+        if let progress = chip.progress {
+            ProgressRing(progress: progress, tint: tint, lineWidth: ChildGlyph.ringWidth)
+                .padding(ChildGlyph.ringWidth / 2)
+        } else if let symbol = chip.symbol {
+            Image(systemName: symbol)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(tint)
+        }
+    }
+}
