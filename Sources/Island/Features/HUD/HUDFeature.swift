@@ -325,6 +325,9 @@ final class HUDFeature: IslandFeature {
         guard volume != lastVolume || muted != lastMuted else { return }
         if case let .volume(level, echoMuted)? = keyTap?.recentChange(within: Self.echoWindow),
            abs(level - volume) < 0.002, echoMuted == muted { return }
+        // A key passed to macOS for a rail display: macOS's overlay shows it there, so Island's does not show it again
+        // on another display's island (review of feat/rail-polish, 2026-11-11).
+        if keyTap?.passedVolumeKeyRecently() == true { return }
         show(title: "Volume", level: Double(volume), symbol: HUDSymbols.volume(level: Double(volume), muted: muted), muted: muted)
     }
 
@@ -338,6 +341,7 @@ final class HUDFeature: IslandFeature {
                   BrightnessPoll.shouldShow(from: last, to: level, secondsSinceKeyPress: sinceKey) else { continue }
             if case let .brightness(set, keyDisplay)? = keyTap?.recentChange(within: Self.echoWindow),
                keyDisplay == display, abs(set - level) < 0.004 { continue }
+            if keyTap?.passedBrightnessKeyRecently(on: display) == true { continue }
             show(title: "Brightness", level: Double(level), symbol: HUDSymbols.brightness(level: Double(level)), muted: false)
             return
         }

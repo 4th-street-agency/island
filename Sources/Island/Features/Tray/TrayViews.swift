@@ -384,9 +384,12 @@ struct SelectionBar: View {
 
     var body: some View {
         HStack(spacing: 6) {
+            // In the edge rail's card a three digit count ran about 4 pt past the page beside the fixed pills, so the
+            // count shrinks a little rather than overflowing (review of feat/rail-polish, 2026-11-11).
             Text("\(tray.selection.count) selected")
                 .font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
-                .lineLimit(1).fixedSize()
+                .lineLimit(1).minimumScaleFactor(0.75)
+                .layoutPriority(1)
             Spacer(minLength: 4)
             Group {
                 Button("Copy") { tray.copySelection() }

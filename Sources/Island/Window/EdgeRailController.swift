@@ -778,6 +778,9 @@ final class EdgeRailController {
         float?.close()
         float = nil
         model.setRailShowsMedia(false, on: displayID)
+        // A rail closed with its Tray card open (placement switched to Top, the display gone, clamshell) must not
+        // keep the selection alive for good (review of feat/rail-polish, 2026-11-11).
+        model.setRailShowsTray(false, on: displayID)
         for monitor in monitors { NSEvent.removeMonitor(monitor) }
         monitors = []
         updateEscapeWatch()

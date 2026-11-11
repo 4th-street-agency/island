@@ -28,6 +28,8 @@ final class MediaKeyTap: @unchecked Sendable {
     private var lastBrightnessKey: Date?
     /// The displays with a top island; nil while unknown, when every key counts as on one (stress test 2026-11-11).
     private var topIslandDisplays: Set<CGDirectDisplayID>?
+    /// Keys passed to macOS because the pointer was not on a top island (`MediaKeyPassThroughs`).
+    private var passThroughs = MediaKeyPassThroughs()
 
     func setTopIslandDisplays(_ displays: Set<CGDirectDisplayID>?) {
         lock.withLock { topIslandDisplays = displays }
@@ -59,9 +61,19 @@ final class MediaKeyTap: @unchecked Sendable {
         }
     }
 
-    /// Seconds since a brightness key went down, whether Island took the press or let it through; nil if none yet.
+    /// Seconds since a brightness key Island took went down; nil if none yet.
     func secondsSinceBrightnessKey() -> TimeInterval? {
         lock.withLock { lastBrightnessKey.map { Date().timeIntervalSince($0) } }
+    }
+
+    /// A volume key passed to macOS for a rail display in the last second: its change is not Island's to show.
+    func passedVolumeKeyRecently() -> Bool {
+        lock.withLock { passThroughs.suppressesVolume(at: Date()) }
+    }
+
+    /// The same for a brightness key on `display`.
+    func passedBrightnessKeyRecently(on display: CGDirectDisplayID) -> Bool {
+        lock.withLock { passThroughs.suppressesBrightness(on: display, at: Date()) }
     }
 
     var isRunning: Bool { lock.withLock { tap != nil } }
@@ -143,10 +155,6 @@ final class MediaKeyTap: @unchecked Sendable {
             return Unmanaged.passUnretained(event)
         }
 
-        if key.isDown, key.key == .brightnessUp || key.key == .brightnessDown {
-            lock.withLock { lastBrightnessKey = Date() }
-        }
-
         let fine = flags.contains(.maskAlternate) && flags.contains(.maskShift)
         let device = key.key.isVolume ? AudioOutput.defaultDevice() : nil
         // Volume is not tied to a display, so it follows the pointer's display too: the HUD has to show where the
@@ -166,6 +174,15 @@ final class MediaKeyTap: @unchecked Sendable {
             let onChange = onChange
             DispatchQueue.main.async { MainActor.assumeIsolated { onChange(change) } }
             return true
+        }
+        // Only a key Island took counts as a key press for the brightness poll; one passed to macOS because the
+        // pointer is on a rail display quiets Island's HUD for its change instead, since macOS shows its own overlay
+        // there (review of feat/rail-polish, 2026-11-11).
+        if consume, key.isDown, !key.key.isVolume {
+            lock.withLock { lastBrightnessKey = Date() }
+        }
+        if !consume, !onTopIsland, context.tapActive {
+            lock.withLock { passThroughs.record(key, display: pointerDisplay, at: Date()) }
         }
         return consume ? nil : Unmanaged.passUnretained(event)
     }
