@@ -23,11 +23,12 @@ public enum EdgeChips {
     /// The longest subtitle that fits a chip as its value.
     static let valueLimit = 5
 
-    /// The chips for a rail: `above` the handle (a notice, or a primary that is not ongoing: a peek, an agent waiting,
-    /// the pre-break countdown, a capture card) and `below` it (up to `maxBelow` ongoing activities, highest first, one
-    /// per kind, never the one shown above). On a rail whose display has a native Dynamic Island, the kinds that island
-    /// already shows are dropped (Isaac 2026-11-10: "this variant of the bar should drop any activities that conflict
-    /// with what the native dynamic island already covers"). A top island on another display keeps them.
+    /// The chips in two groups, which `menuBar` reads in order (Isaac 2026-11-11): `above`, the waiting one (a notice,
+    /// or a primary that is not ongoing: a peek, an agent waiting, the pre-break countdown, a capture card), and `below`
+    /// (up to `maxBelow` ongoing activities, highest first, one per kind, never the one in `above`). With a native
+    /// Dynamic Island on a rail display, the kinds that island already shows are dropped (Isaac 2026-11-10: "this
+    /// variant of the bar should drop any activities that conflict with what the native dynamic island already
+    /// covers"). The names are the edge rail's, from Edge Rail step 3.
     public static func make(primary: LiveActivity?, ranked: [LiveActivity], nativeIsland: Bool,
                             maxBelow: Int = 2) -> (above: [EdgeChip], below: [EdgeChip]) {
         let kept: (LiveActivity) -> Bool = { !(nativeIsland && isCoveredByNativeIsland($0)) }

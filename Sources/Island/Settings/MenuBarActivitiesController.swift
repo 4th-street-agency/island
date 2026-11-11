@@ -46,13 +46,24 @@ final class MenuBarActivitiesController: NSObject {
             chips = EdgeChips.menuBar(primary: source.primary, ranked: source.ranked,
                                       nativeIsland: rails.contains { Self.hasNativeIsland($0.displayID) })
         }
-        if chips.map(\.id) == items.map(\.content.chip.id) {
-            for (entry, chip) in zip(items, chips) where entry.content.chip != chip { update(entry, to: chip) }
-            return
+        // The smallest change (fix round 1): an item that stays keeps its status item, so a click or VoiceOver focus
+        // on it survives a peek leaving or an activity ending.
+        switch MenuBarPlan.make(old: items.map(\.content.chip.id), new: chips.map(\.id)) {
+        case .update:
+            break
+        case .remove(let gone):
+            let gone = Set(gone)
+            for entry in items where gone.contains(entry.content.chip.id) { NSStatusBar.system.removeStatusItem(entry.item) }
+            items.removeAll { gone.contains($0.content.chip.id) }
+        case .prepend(let ids):
+            // A new status item lands left of the ones already there: create the new ones from the right.
+            let added = chips.prefix(ids.count)
+            items = Array(added.reversed().map(makeEntry).reversed()) + items
+        case .rebuild:
+            removeAll()
+            items = chips.reversed().map(makeEntry).reversed()
         }
-        // A new status item lands left of the ones already there: rebuild the row from its right end.
-        removeAll()
-        items = chips.reversed().map(makeEntry).reversed()
+        for (entry, chip) in zip(items, chips) where entry.content.chip != chip { update(entry, to: chip) }
     }
 
     func removeAll() {
@@ -60,12 +71,11 @@ final class MenuBarActivitiesController: NSObject {
         items = []
     }
 
-    /// Whether a display has a native Dynamic Island: built in, with a camera gap under the limit, as
-    /// `IslandPlacement.default` decides. The menu bar drops what that island already shows (Isaac 2026-11-10).
+    /// Whether a display has a native Dynamic Island (`IslandPlacement.hasNativeIsland`). The menu bar drops what that
+    /// island already shows (Isaac 2026-11-10).
     private static func hasNativeIsland(_ displayID: CGDirectDisplayID) -> Bool {
-        guard let screen = NSScreen.screens.first(where: { $0.displayID == displayID }), screen.isBuiltIn,
-              let gap = screen.cameraGap else { return false }
-        return gap < IslandPlacement.nativeIslandGapLimit
+        guard let screen = NSScreen.screens.first(where: { $0.displayID == displayID }) else { return false }
+        return IslandPlacement.hasNativeIsland(isBuiltIn: screen.isBuiltIn, cameraGap: screen.cameraGap)
     }
 
     private func makeEntry(_ chip: EdgeChip) -> Entry {
@@ -88,7 +98,8 @@ final class MenuBarActivitiesController: NSObject {
 
     private func update(_ entry: Entry, to chip: EdgeChip) {
         entry.content.chip = chip
-        entry.item.length = MenuBarActivityView.width(of: chip) + 2 * MenuBarActivityView.outerInset
+        let length = MenuBarActivityView.width(of: chip) + 2 * MenuBarActivityView.outerInset
+        if entry.item.length != length { entry.item.length = length }
         entry.item.button?.toolTip = chip.text
         entry.item.button?.setAccessibilityLabel(chip.spokenLabel)
     }
