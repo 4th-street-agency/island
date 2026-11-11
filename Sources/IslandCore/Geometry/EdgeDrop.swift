@@ -21,4 +21,14 @@ public enum EdgeDrop {
         let upper = max(lower, visibleHeight - EdgeRailMetrics.anchorMargin)
         return min(max(pointerY - visibleMinY, lower), upper) / visibleHeight
     }
+
+    /// `point` kept `margin` inside `frame` on every side; the frame's center when it is smaller than the margins. The
+    /// floating tab is kept on its own screen by its shadow's reach this way (review of feat/rail-drag, 2026-11-11).
+    public static func clamped(_ point: CGPoint, to frame: CGRect, margin: CGSize) -> CGPoint {
+        func clamp(_ v: CGFloat, _ lower: CGFloat, _ upper: CGFloat) -> CGFloat {
+            lower > upper ? (lower + upper) / 2 : min(max(v, lower), upper)
+        }
+        return CGPoint(x: clamp(point.x, frame.minX + margin.width, frame.maxX - margin.width),
+                       y: clamp(point.y, frame.minY + margin.height, frame.maxY - margin.height))
+    }
 }

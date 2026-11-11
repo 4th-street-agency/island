@@ -126,4 +126,74 @@ import Testing
         #expect(EdgeTabPress.clickSlop == 4)
         #expect(EdgeTabPress.liftScale == 1.15)
     }
+
+    // MARK: Review of feat/rail-drag (2026-11-11)
+
+    /// A release swallowed by the system (screen lock, Mission Control, a hot corner) ends the press once the button
+    /// has read up for the grace, so the press can never outlive the button.
+    @Test func aLostReleaseEndsThePressAfterTheGrace() {
+        var press = EdgeTabPress(at: origin, time: 0)
+        let lost = [press.button(isDown: true, time: 0.1), press.button(isDown: false, time: 0.2),
+                    press.button(isDown: false, time: 0.34), press.button(isDown: false, time: 0.36)]
+        #expect(lost == [false, false, false, true])
+        #expect(EdgeTabPress.lostReleaseGrace == 0.15)
+    }
+
+    /// A release still on its way (the button reads up a moment before the mouse up arrives) is not lost: the grace
+    /// starts over whenever the button reads down again.
+    @Test func aButtonReadingDownAgainRestartsTheGrace() {
+        var press = EdgeTabPress(at: origin, time: 0)
+        let lost = [press.button(isDown: false, time: 0.1), press.button(isDown: true, time: 0.2),
+                    press.button(isDown: false, time: 0.3), press.button(isDown: false, time: 0.44),
+                    press.button(isDown: false, time: 0.46)]
+        #expect(lost == [false, false, false, false, true])
+    }
+
+    /// The tab stays under the finger where it was grabbed: its center is the pointer less the grab offset.
+    @Test func theTabKeepsTheGrabOffset() {
+        let press = EdgeTabPress(at: CGPoint(x: 1730, y: 520), time: 0, tabCenter: CGPoint(x: 1733.5, y: 500))
+        #expect(press.grabOffset == CGSize(width: -3.5, height: 20))
+        #expect(press.tabCenter(for: CGPoint(x: 1730, y: 520)) == CGPoint(x: 1733.5, y: 500))
+        #expect(press.tabCenter(for: CGPoint(x: 900, y: 300)) == CGPoint(x: 903.5, y: 280))
+        // Without a tab center the pointer is the center.
+        #expect(EdgeTabPress(at: origin, time: 0).tabCenter(for: CGPoint(x: 7, y: 9)) == CGPoint(x: 7, y: 9))
+    }
+}
+
+@Suite struct EdgeRailPlacingTests {
+    /// The floating tab is kept on its own screen by its shadow's reach, so nothing of it shows on the next display.
+    @Test func aPointIsClampedInsideAFrameByAMargin() {
+        let screen = CGRect(x: -1736, y: 307, width: 1736, height: 1133)
+        let margin = CGSize(width: 11, height: 53)
+        #expect(EdgeDrop.clamped(CGPoint(x: -800, y: 900), to: screen, margin: margin) == CGPoint(x: -800, y: 900))
+        #expect(EdgeDrop.clamped(CGPoint(x: 400, y: 900), to: screen, margin: margin) == CGPoint(x: -11, y: 900))
+        #expect(EdgeDrop.clamped(CGPoint(x: -3000, y: 0), to: screen, margin: margin) == CGPoint(x: -1725, y: 360))
+        #expect(EdgeDrop.clamped(CGPoint(x: -800, y: 5000), to: screen, margin: margin) == CGPoint(x: -800, y: 1387))
+        #expect(EdgeDrop.clamped(CGPoint(x: 400, y: 900), to: screen, margin: .zero) == CGPoint(x: 0, y: 900))
+        // A frame smaller than the margins keeps its center.
+        #expect(EdgeDrop.clamped(CGPoint(x: 50, y: 50), to: CGRect(x: 0, y: 0, width: 10, height: 10), margin: margin)
+            == CGPoint(x: 5, y: 5))
+    }
+
+    /// A drop that lands where the tab already was changes nothing, so no preference is written.
+    @Test func aDropOntoTheSamePlaceIsTheSamePlace() {
+        let here = EdgeRailMetrics(height: 1088, toolCount: 9, anchor: 0.5)
+        #expect(here.isSamePlace(as: EdgeRailMetrics(height: 1088, toolCount: 9, anchor: 544.2 / 1088)))
+        #expect(!here.isSamePlace(as: EdgeRailMetrics(height: 1088, toolCount: 9, anchor: 545 / 1088)))
+        #expect(!here.isSamePlace(as: EdgeRailMetrics(height: 1088, toolCount: 9, anchor: 0.5, side: .left)))
+        // Anchors that clamp to the same height are the same place.
+        let top = EdgeRailMetrics(height: 1088, toolCount: 9, anchor: 0)
+        #expect(top.isSamePlace(as: EdgeRailMetrics(height: 1088, toolCount: 9, anchor: 0.01)))
+    }
+
+    /// After a drop the rail does not open by itself: a dwell may arm only once the pointer has left the hot zone.
+    @Test func theDwellWaitsForThePointerToLeaveAfterADrop() {
+        var gate = EdgeDwellGate()
+        let before = gate.pointer(inHotZone: true)
+        gate.hold()
+        let after = [gate.pointer(inHotZone: true), gate.pointer(inHotZone: true), gate.pointer(inHotZone: false),
+                     gate.pointer(inHotZone: true)]
+        #expect(before)
+        #expect(after == [false, false, false, true])
+    }
 }

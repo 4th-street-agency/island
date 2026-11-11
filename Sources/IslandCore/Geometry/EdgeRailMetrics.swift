@@ -182,6 +182,12 @@ public struct EdgeRailMetrics: Equatable, Sendable {
         return placed(CGRect(x: rightRail.minX - Self.cardGap - Self.cardWidth, y: y, width: Self.cardWidth, height: h))
     }
 
+    /// The same side with the handle within half a point: a drop that lands here changes nothing, so nothing is
+    /// written (review of feat/rail-drag, 2026-11-11).
+    public func isSamePlace(as other: EdgeRailMetrics) -> Bool {
+        side == other.side && abs(anchorY - other.anchorY) < 0.5
+    }
+
     /// A right edge frame as it sits on this metrics' side.
     private func placed(_ rect: CGRect) -> CGRect {
         guard side == .left else { return rect }

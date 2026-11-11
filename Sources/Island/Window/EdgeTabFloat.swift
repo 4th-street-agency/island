@@ -12,6 +12,15 @@ final class EdgeTabFloat {
     private let model: EdgeTabFloatModel
     /// Room for the lifted tab and its shadow.
     private static let size = CGSize(width: 64, height: 128)
+    static let shadowRadius: CGFloat = 8
+    static let shadowDrop: CGFloat = 3
+
+    /// How far the lifted tab and its shadow reach from its center: the margin that keeps them on their own screen
+    /// (review of feat/rail-drag, 2026-11-11).
+    static func reach(tab: CGSize) -> CGSize {
+        CGSize(width: tab.width * EdgeTabPress.liftScale / 2 + shadowRadius,
+               height: tab.height * EdgeTabPress.liftScale / 2 + shadowRadius + shadowDrop)
+    }
 
     /// Over `tab` (the resting tab's frame), drawn for `side`.
     init(tab: CGRect, side: EdgeSide, sharing: NSWindow.SharingType) {
@@ -107,7 +116,8 @@ private struct EdgeTabFloatView: View {
         EdgeRailTab()
             .frame(width: model.tabSize.width, height: model.tabSize.height)
             .scaleEffect(x: (model.side == .left ? -1 : 1) * scale, y: scale)
-            .shadow(color: .black.opacity(model.lifted ? 0.45 : 0), radius: model.lifted ? 8 : 0, y: model.lifted ? 3 : 0)
+            .shadow(color: .black.opacity(model.lifted ? 0.45 : 0), radius: model.lifted ? EdgeTabFloat.shadowRadius : 0,
+                    y: model.lifted ? EdgeTabFloat.shadowDrop : 0)
             .offset(model.offset)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

@@ -30,6 +30,13 @@ final class EdgeRailController {
     /// The press on the tab from mouse down to mouse up (rail drag, Isaac 2026-11-11).
     private var press: EdgeTabPress?
     private var liftTimer: Timer?
+    /// Checks the button every 0.1 s for the length of a press, so a press whose release the system swallowed ends
+    /// even when no events arrive (review of feat/rail-drag, 2026-11-11).
+    private var pressWatchdog: Timer?
+    /// Holds the dwell after a drop until the pointer has left the hot zone once.
+    private var dwellGate = EdgeDwellGate()
+    /// The session resigning and the screens sleeping end a press (they can swallow its release).
+    private var systemObservers: [NSObjectProtocol] = []
     /// The floating copy of the tab while lifted, snapping or being put back.
     private var float: EdgeTabFloat?
     /// From a drop or a put back until the rail window shows its tab in place.
@@ -52,6 +59,12 @@ final class EdgeRailController {
         panel.ignoresMouseEvents = true
         panel.orderFrontRegardless()
         startMonitors()
+        let workspace = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.screensDidSleepNotification] {
+            systemObservers.append(workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.abandonPress() }
+            })
+        }
     }
 
     private func startMonitors() {
@@ -96,8 +109,15 @@ final class EdgeRailController {
             let command = event.modifierFlags.contains(.command)
             let character = event.charactersIgnoringModifiers?.lowercased()
             let handled = MainActor.assumeIsolated { () -> Bool in
+                guard let self else { return false }
+                // During a drag Escape puts the tab back whichever of Island's windows has the keyboard: the rail is
+                // closed then, so the check below would let it through (review of feat/rail-drag, 2026-11-11).
+                if keyCode == Self.escapeKey, self.isDragging {
+                    self.escapePressed()
+                    return true
+                }
                 // Escape typed in another of Island's windows (Settings) belongs to that window.
-                guard let self, self.railModel.state.isOpen, event.window === self.panel else { return false }
+                guard self.railModel.state.isOpen, event.window === self.panel else { return false }
                 if keyCode == Self.escapeKey {
                     self.escapePressed()
                     return true
@@ -210,6 +230,8 @@ final class EdgeRailController {
 
     /// One pass over the pointer for every move: the dwell, the hovered tool, the close delay and the mouse switch.
     private func update() {
+        // A press whose release was lost ends here (and has refreshed the mouse).
+        if press != nil, releaseWasLost() { return }
         // A press on the tab, and a tab snapping into place, have the pointer to themselves.
         guard press == nil, !placing else {
             refreshMouse()
@@ -223,7 +245,8 @@ final class EdgeRailController {
         let p = localPointer
         let state = railModel.state
         if !state.isOpen {
-            if inHotZone(p) {
+            // After a drop the dwell waits for the pointer to leave the hot zone once (`EdgeDwellGate`).
+            if dwellGate.pointer(inHotZone: inHotZone(p)) {
                 if dwellTimer == nil {
                     dwellTimer = Timer.scheduledTimer(withTimeInterval: EdgeRailMetrics.hoverDelay, repeats: false) { [weak self] _ in
                         MainActor.assumeIsolated { self?.dwelled() }
@@ -447,23 +470,59 @@ final class EdgeRailController {
 
     /// A mouse down in this window: a press on the tab begins (true), anything else is left alone (false). A dwell
     /// timer still pending is stopped here, so the rail cannot open under the press (controller ruling, 2026-11-11).
+    /// The press keeps where on the tab it was grabbed, and a watchdog runs until it ends.
     private func pressBegan() -> Bool {
         guard press == nil, !placing, !railModel.hidden,
               Self.contains(railModel.metrics.handleBounds, localPointer) else { return false }
         cancelDwell()
-        press = EdgeTabPress(at: NSEvent.mouseLocation, time: now)
-        let timer = Timer(timeInterval: EdgeTabPress.liftDelay, repeats: false) { [weak self] _ in
+        let tab = Self.screenRect(railModel.metrics.handleBounds, in: panel.frame)
+        press = EdgeTabPress(at: NSEvent.mouseLocation, time: now, tabCenter: CGPoint(x: tab.midX, y: tab.midY))
+        let lift = Timer(timeInterval: EdgeTabPress.liftDelay, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.pressTick() }
         }
-        RunLoop.main.add(timer, forMode: .common)
-        liftTimer = timer
+        RunLoop.main.add(lift, forMode: .common)
+        liftTimer = lift
+        let watchdog = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { _ = self?.releaseWasLost() }
+        }
+        RunLoop.main.add(watchdog, forMode: .common)
+        pressWatchdog = watchdog
         refreshMouse()
         return true
     }
 
+    /// Reads the button for the press. True when the release was lost (the button has read up for
+    /// `EdgeTabPress.lostReleaseGrace` with no mouse up arriving): the press has then been abandoned here.
+    private func releaseWasLost() -> Bool {
+        guard var next = press else { return false }
+        let lost = next.button(isDown: NSEvent.pressedMouseButtons & 1 != 0, time: now)
+        press = next
+        if lost { abandonPress() }
+        return lost
+    }
+
+    /// Ends a press that will get no release (lost, the session resigned, the screens slept): a lifted tab goes back
+    /// where it was, and nothing else happens. The window stops taking the mouse beyond the tab.
+    private func abandonPress() {
+        guard let ended = press else { return }
+        endPress()
+        if ended.phase == .lifted, !placing { putBack() }
+        updateEscapeWatch()
+        refreshMouse()
+    }
+
+    /// The press is over: it and its timers go.
+    private func endPress() {
+        press = nil
+        liftTimer?.invalidate()
+        liftTimer = nil
+        pressWatchdog?.invalidate()
+        pressWatchdog = nil
+    }
+
     private func pressTick() {
         liftTimer = nil
-        guard var next = press else { return }
+        guard !releaseWasLost(), var next = press else { return }
         next.held(time: now)
         apply(next)
     }
@@ -480,30 +539,31 @@ final class EdgeRailController {
     }
 
     private func pressMoved() {
-        guard var next = press else { return }
+        guard !releaseWasLost(), var next = press else { return }
         next.moved(to: NSEvent.mouseLocation, time: now)
         apply(next)
-        guard isDragging, let screen, let float else { return }
-        let point = clampedPointer(on: screen)
-        float.follow(point, side: EdgeDrop.side(pointerX: point.x, screenMinX: screen.frame.minX, screenMaxX: screen.frame.maxX))
+        guard isDragging, let screen, let float, let press else { return }
+        let center = press.tabCenter(for: NSEvent.mouseLocation)
+        let landing = dropPoint(center, on: screen)
+        float.follow(floatPoint(center, on: screen),
+                     side: EdgeDrop.side(pointerX: landing.x, screenMinX: screen.frame.minX, screenMaxX: screen.frame.maxX))
     }
 
     private func pressEnded() {
         guard var next = press else { return }
-        let outcome = next.released(at: NSEvent.mouseLocation, time: now)
+        let pointer = NSEvent.mouseLocation
+        let outcome = next.released(at: pointer, time: now)
         // A long hold whose timer had not ticked lifts here, so the drop has a floating tab to snap.
         apply(next)
+        let center = next.tabCenter(for: pointer)
+        // The button is up: the window stops taking the mouse beyond the tab while the tab snaps.
+        endPress()
         switch outcome {
-        case .click:
-            press = nil
-            clicked()
-        case .drop:
-            // The button is up: the window stops taking the mouse while the tab snaps.
-            press = nil
-            drop()
-        case .none:
-            press = nil
+        case .click: clicked()
+        case .drop: drop(center: center)
+        case .none: break
         }
+        updateEscapeWatch()
         refreshMouse()
     }
 
@@ -521,25 +581,27 @@ final class EdgeRailController {
         if !wasOpen, railModel.state.isOpen { enteredSinceOpen = true }
     }
 
-    /// The pointer, kept so the lifted tab stays inside this screen: on another screen it stays at the nearest point
-    /// of its own.
-    private func clampedPointer(on screen: NSScreen) -> CGPoint {
-        let p = NSEvent.mouseLocation
-        let f = screen.frame
-        let size = railModel.metrics.handleBounds.size
-        let halfW = size.width * EdgeTabPress.liftScale / 2, halfH = size.height * EdgeTabPress.liftScale / 2
-        return CGPoint(x: min(max(p.x, f.minX + halfW), f.maxX - halfW), y: min(max(p.y, f.minY + halfH), f.maxY - halfH))
+    /// Where the floating tab is drawn for a tab center: kept on this screen by its shadow's reach, so nothing of it
+    /// shows on the next display (review of feat/rail-drag, 2026-11-11).
+    private func floatPoint(_ center: CGPoint, on screen: NSScreen) -> CGPoint {
+        EdgeDrop.clamped(center, to: screen.frame, margin: EdgeTabFloat.reach(tab: railModel.metrics.handleBounds.size))
+    }
+
+    /// Where a drop lands for a tab center: on this screen, so a pointer on another screen counts at the nearest point
+    /// of its own. Not inset, so a still hold lands exactly where the tab was.
+    private func dropPoint(_ center: CGPoint, on screen: NSScreen) -> CGPoint {
+        EdgeDrop.clamped(center, to: screen.frame, margin: .zero)
     }
 
     /// The press held for 0.25 s: an open rail and any card fold away on `collapse` at that moment (the views animate
-    /// the change to rest on it), the window's own tab gives way to a floating copy that lifts and follows the pointer,
-    /// and Escape is watched to put it back (controller ruling, 2026-11-11). Nothing opens again until the drop: the
-    /// dwell is stopped while a press lasts.
+    /// the change to rest on it), the window's own tab gives way to a floating copy that lifts where it was grabbed and
+    /// follows the pointer, and Escape is watched to put it back (controller ruling, 2026-11-11). Nothing opens again
+    /// until the drop: the dwell is stopped while a press lasts.
     private func lift() {
         cancelDwell()
         if railModel.state.isOpen { send(.tabLifted) }
-        guard let screen else { return }
-        startFloat().lift(to: clampedPointer(on: screen))
+        guard let screen, let press else { return }
+        startFloat().lift(to: floatPoint(press.tabCenter(for: NSEvent.mouseLocation), on: screen))
         updateEscapeWatch()
     }
 
@@ -552,13 +614,14 @@ final class EdgeRailController {
         return float
     }
 
-    /// Let go: the nearer side of the screen at the pointer's height.
-    private func drop() {
+    /// Let go: the nearer side of the screen at the tab's height, the tab's center being the pointer less where it was
+    /// grabbed.
+    private func drop(center: CGPoint) {
         guard let screen else {
             putBack()
             return
         }
-        let point = clampedPointer(on: screen)
+        let point = dropPoint(center, on: screen)
         let visible = screen.visibleFrame
         place(side: EdgeDrop.side(pointerX: point.x, screenMinX: screen.frame.minX, screenMaxX: screen.frame.maxX),
               anchor: EdgeDrop.anchor(pointerY: visible.maxY - point.y, visibleMinY: 0, visibleHeight: visible.height))
@@ -567,18 +630,22 @@ final class EdgeRailController {
     /// The drop path, also for `island://debug?rail=place`: the floating tab (from the resting tab when nothing was
     /// lifted) glides to `side` at `anchor` on `peekOpen`, then this display's placement and anchor are written (no
     /// other display's, and never Top) and the manager re-places the rail; the floating tab goes once the rail window
-    /// shows its own tab there.
+    /// shows its own tab there. Landing where the tab already is changes nothing and writes nothing.
     func place(side: EdgeSide, anchor: CGFloat) {
         guard !placing, !closed else { return }
         guard let screen, let uuid = screen.uuidString else {
             putBack()
             return
         }
+        let target = EdgeRailMetrics(height: screen.visibleFrame.height, toolCount: railModel.state.tools.count,
+                                     anchor: anchor, side: side)
+        if target.isSamePlace(as: railModel.metrics) {
+            putBack()
+            return
+        }
         placing = true
         cancelDwell()
         if railModel.state.isOpen { send(.escape) }
-        let target = EdgeRailMetrics(height: screen.visibleFrame.height, toolCount: railModel.state.tools.count,
-                                     anchor: anchor, side: side)
         let tab = Self.screenRect(target.handleBounds, in: Self.frame(on: screen, side: side))
         let stored = target.anchor
         updateEscapeWatch()
@@ -591,7 +658,7 @@ final class EdgeRailController {
         }
     }
 
-    /// Escape during a drag, or a drop with nowhere to go: the tab glides back to where it was.
+    /// Escape during a drag, a lost release, or a drop with nowhere new to go: the tab glides back to where it was.
     private func putBack() {
         guard let float else {
             railModel.tabHidden = false
@@ -606,10 +673,14 @@ final class EdgeRailController {
     }
 
     /// The rail window shows its tab again, and the floating copy goes a moment later, once the window has drawn it.
+    /// The pointer that placed the tab is likely still on it, so the dwell waits for it to leave the hot zone first
+    /// (review of feat/rail-drag, 2026-11-11).
     private func finishPlacing() {
         railModel.tabHidden = false
         placing = false
-        // After a put back the press ends at the release still to come (`.none`).
+        dwellGate.hold()
+        cancelDwell()
+        // After a put back by Escape the press ends at the release still to come (`.none`).
         if let float {
             self.float = nil
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { MainActor.assumeIsolated { float.close() } }
@@ -621,9 +692,9 @@ final class EdgeRailController {
     /// Ends the window, for a display that went away or changed placement.
     func close() {
         closed = true
-        liftTimer?.invalidate()
-        liftTimer = nil
-        press = nil
+        endPress()
+        for observer in systemObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
+        systemObservers = []
         float?.close()
         float = nil
         model.setRailShowsMedia(false, on: displayID)

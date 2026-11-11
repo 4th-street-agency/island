@@ -11,6 +11,9 @@ public struct EdgeTabPress: Equatable, Sendable {
     public static let clickSlop: CGFloat = 4
     /// The lifted tab's scale (Isaac 2026-11-11).
     public static let liftScale: CGFloat = 1.15
+    /// How long the button may read up with no release arriving before the release counts as lost (review of
+    /// feat/rail-drag, 2026-11-11). Long enough for a release already on its way to arrive first.
+    public static let lostReleaseGrace: TimeInterval = 0.15
 
     public enum Phase: Equatable, Sendable {
         case pressing, lifted
@@ -24,11 +27,36 @@ public struct EdgeTabPress: Equatable, Sendable {
 
     public let start: CGPoint
     public let startTime: TimeInterval
+    /// The pointer less the tab's center at the press, so the tab stays under the finger where it was grabbed (review
+    /// of feat/rail-drag, 2026-11-11). Zero when no center is given.
+    public let grabOffset: CGSize
     public private(set) var phase: Phase = .pressing
+    /// When the button was first read up with the press still on; nil while it reads down.
+    private var upSince: TimeInterval?
 
-    public init(at point: CGPoint, time: TimeInterval) {
+    public init(at point: CGPoint, time: TimeInterval, tabCenter: CGPoint? = nil) {
         start = point
         startTime = time
+        let center = tabCenter ?? point
+        grabOffset = CGSize(width: point.x - center.x, height: point.y - center.y)
+    }
+
+    /// Where the tab's center goes for a pointer.
+    public func tabCenter(for pointer: CGPoint) -> CGPoint {
+        CGPoint(x: pointer.x - grabOffset.width, y: pointer.y - grabOffset.height)
+    }
+
+    /// The watchdog's reading of the button. True once it has read up for `lostReleaseGrace` with no release: the
+    /// system swallowed the mouse up (a screen lock, Mission Control, a hot corner), and the press is over. Reading
+    /// down again starts the grace over.
+    public mutating func button(isDown: Bool, time: TimeInterval) -> Bool {
+        guard !isDown else {
+            upSince = nil
+            return false
+        }
+        let since = upSince ?? time
+        upSince = since
+        return time - since >= Self.lostReleaseGrace
     }
 
     /// The clock ticked with the button still down: a press held for the lift delay lifts.
@@ -60,5 +88,26 @@ public struct EdgeTabPress: Equatable, Sendable {
 
     private func distance(to point: CGPoint) -> CGFloat {
         hypot(point.x - start.x, point.y - start.y)
+    }
+}
+
+/// After a drop the rail does not open by itself under the pointer that just placed the tab: a dwell may be armed only
+/// once the pointer has left the hot zone (review of feat/rail-drag, 2026-11-11). Hover to open is otherwise unchanged.
+public struct EdgeDwellGate: Equatable, Sendable {
+    public private(set) var held = false
+
+    public init() {}
+
+    public mutating func hold() {
+        held = true
+    }
+
+    /// The pointer moved: true when a dwell may be armed. Leaving the hot zone lets go of a hold.
+    public mutating func pointer(inHotZone: Bool) -> Bool {
+        guard inHotZone else {
+            held = false
+            return false
+        }
+        return !held
     }
 }

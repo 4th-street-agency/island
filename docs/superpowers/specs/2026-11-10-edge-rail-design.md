@@ -115,6 +115,18 @@ Isaac 2026-11-11: "for the studio display arrangement it sits between the two di
 - **Dropping.** Releasing snaps the tab to the nearer side of the screen (the pointer left or right of the screen's midline) at the pointer's height, clamped 40 pt clear of the visible frame's ends as `EdgeRailMetrics` clamps the anchor (`EdgeDrop`). The floating tab glides there on `IslandMotion.peekOpen`, then the placement and the anchor are written and the window manager places the rail again; the floating tab goes once the rail window shows its tab there. Escape during a drag puts the tab back. A drag never changes another display's placement and never sets Top.
 - **Debug route.** `island://debug?rail=place&side=left|right&anchor=<0..1>` runs the same drop path (snap, preferences, re-place) for the first rail, for checks without a pointer.
 
+Ruling on hover and press (Isaac 2026-11-11, through the controller and the branch review):
+
+- Hover still opens the rail: resting on the hot zone, the tab included, for 0.15 s opens it as before.
+- Holding the tab for 0.25 s lifts it, and an open rail and any open card fold away on `IslandMotion.collapse` at that same moment, so the rail folds away as the tab comes off the edge.
+- A press on the tab cancels a dwell still pending, and no dwell runs while the press lasts.
+- A click on the tab opens the rail on the nearest tool; on a rail that is already open it leaves it as it is.
+- At rest the tab strip takes clicks and scrolls instead of the app behind it. That is the cost of being able to grab it.
+- The tab keeps the grab offset: it stays under the finger where it was grabbed, and the drop uses the tab's center, not the pointer. A still hold and release lands where the tab was, which changes nothing and writes no preference.
+- After a drop the dwell waits until the pointer has left the hot zone once, so the rail does not open by itself under the pointer that placed the tab.
+- A press never outlives its button: if the release is lost (a screen lock, Mission Control, a hot corner), the press ends once the button has read up for 0.15 s, checked every 0.1 s, and a lifted tab goes back. The session resigning and the screens sleeping do the same. Escape puts a dragged tab back even while Island is the active app.
+- The floating tab and its shadow stay on their own screen.
+
 ### Displays, full screen and Spaces
 
 Everything the top island does for these carries over: one window per placed display, hidden on a display whose current Space is a full screen app's when "Hide in full screen apps" is on, on all Spaces, and moved when the display's frame changes.
