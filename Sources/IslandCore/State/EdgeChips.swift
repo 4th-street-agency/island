@@ -1,0 +1,67 @@
+import Foundation
+
+/// One chip on the edge rail (Edge Rail step 3, 2026-11-11): a live activity or a notice drawn small, flush with the
+/// screen edge, instead of popping out into the screen.
+public struct EdgeChip: Equatable, Sendable {
+    public var id: String
+    public var kind: ActivityKind
+    public var symbol: String?
+    public var tintHex: String?
+    public var progress: Double?
+    /// The activity's subtitle when it is short enough to sit in the chip ("12m", "4:12", "30s"); nil otherwise.
+    public var value: String?
+    /// Everything the chip says, shown in the rail's label while the pointer is over it.
+    public var text: String
+    public var isNotice: Bool
+    /// The tool a click opens; nil when the kind has no card.
+    public var tool: EdgeRailTool?
+}
+
+public enum EdgeChips {
+    /// The longest subtitle that fits a 40 pt chip as its value.
+    static let valueLimit = 5
+
+    /// The chips for a rail: `above` the handle (a notice, or a primary that is not ongoing: a peek, an agent waiting,
+    /// the pre-break countdown, a capture card) and `below` it (up to `maxBelow` ongoing activities, highest first, one
+    /// per kind, never the one shown above). On a rail whose display has a native Dynamic Island, the kinds that island
+    /// already shows are dropped (Isaac 2026-11-10: "this variant of the bar should drop any activities that conflict
+    /// with what the native dynamic island already covers"). A top island on another display keeps them.
+    public static func make(primary: LiveActivity?, ranked: [LiveActivity], nativeIsland: Bool,
+                            maxBelow: Int = 2) -> (above: [EdgeChip], below: [EdgeChip]) {
+        let kept: (LiveActivity) -> Bool = { !(nativeIsland && isCoveredByNativeIsland($0)) }
+        var above: [EdgeChip] = []
+        var shownAbove: String?
+        if let primary, primary.isNotice || !primary.isOngoing, kept(primary) {
+            above = [chip(primary)]
+            shownAbove = primary.id
+        }
+        var below: [EdgeChip] = []
+        var kinds = Set<ActivityKind>()
+        for activity in ranked where below.count < maxBelow {
+            guard activity.isOngoing, activity.id != shownAbove, kept(activity), kinds.insert(activity.kind).inserted else { continue }
+            below.append(chip(activity))
+        }
+        return (above, below)
+    }
+
+    /// What a Dynamic Island already shows: volume and brightness, Bluetooth and AirPods, charging and low battery,
+    /// Now Playing and the Focus change (the posted notice `id == "focus"`).
+    static func isCoveredByNativeIsland(_ activity: LiveActivity) -> Bool {
+        switch activity.kind {
+        case .hud, .accessory, .charging, .nowPlaying: return true
+        default: return activity.id == "focus"
+        }
+    }
+
+    private static func chip(_ activity: LiveActivity) -> EdgeChip {
+        let subtitle = activity.subtitle.flatMap { $0.isEmpty ? nil : $0 }
+        let value = subtitle.flatMap { $0.count <= valueLimit ? $0 : nil }
+        let words = [activity.title, subtitle].compactMap { $0 }.filter { !$0.isEmpty }
+        let tab = activity.kind.clickTab ?? activity.kind.tab
+        return EdgeChip(id: activity.id, kind: activity.kind, symbol: activity.symbol, tintHex: activity.tintHex,
+                        progress: activity.progress, value: value,
+                        text: words.isEmpty ? activity.kind.spokenName : words.joined(separator: " · "),
+                        isNotice: activity.isNotice,
+                        tool: tab.flatMap { tab in EdgeRailTool.allCases.first { $0.tab == tab } })
+    }
+}

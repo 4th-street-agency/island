@@ -92,7 +92,7 @@ The arbiter is unchanged; only the drawing differs.
 
 ### Left to the native island
 
-While a display with a native Dynamic Island is connected and awake, Island leaves to macOS everything that island shows (Isaac 2026-11-10), on every display:
+While a display with a native Dynamic Island is connected and awake, Island leaves to macOS everything that island shows (Isaac 2026-11-10: "this variant of the bar should drop any activities that conflict with what the native dynamic island already covers"). The ruling is per rail: the rail on a display with a native island drops those activities from its chips, and a top island on another display (the Studio Display) keeps showing them. Charging and low battery are included. The chips drop `.hud`, `.accessory`, `.charging`, `.nowPlaying` and the Focus notice (`id == "focus"`; `EdgeChips.make`). The volume and brightness keys follow the pointer's display. The table below is what the native island covers:
 
 | Activity | Today | With a native island |
 |---|---|---|

@@ -1,0 +1,138 @@
+import Foundation
+import Testing
+@testable import IslandCore
+
+/// Edge Rail step 3 (2026-11-11): the chips a rail shows for the live activities, and what a native island leaves out.
+@Suite struct EdgeChipsTests {
+    let t0 = Date(timeIntervalSince1970: 1_000_000)
+
+    func activity(_ id: String, _ kind: ActivityKind, _ presentation: LiveActivity.Presentation = .compact,
+                  at offset: TimeInterval = 0, priority: Int? = nil, ongoing: Bool? = nil,
+                  expires: TimeInterval? = nil, title: String? = nil, subtitle: String? = nil) -> LiveActivity {
+        LiveActivity(id: id, kind: kind, presentation: presentation, startedAt: t0 + offset,
+                     expiresAt: expires.map { t0 + $0 }, title: title, subtitle: subtitle,
+                     symbol: "star", tintHex: "#FFD60A", progress: 0.5, priority: priority, ongoing: ongoing)
+    }
+
+    var timer: LiveActivity { activity("timer", .timer, title: "Timer", subtitle: "12m") }
+    var breakLive: LiveActivity { activity("break.next", .screenBreak, priority: 35, ongoing: true, subtitle: "Next break in 12 minutes") }
+
+    func chips(_ items: [LiveActivity], native: Bool = false, now: Date? = nil) -> (above: [EdgeChip], below: [EdgeChip]) {
+        var arbiter = ActivityArbiter()
+        items.forEach { arbiter.apply(.upsert($0)) }
+        let now = now ?? t0
+        return EdgeChips.make(primary: arbiter.primary(now: now), ranked: arbiter.ranked(now: now), nativeIsland: native)
+    }
+
+    @Test func aTimerAndABreakAreTwoChipsBelowHighestRankFirst() {
+        let result = chips([breakLive, timer])
+        #expect(result.above.isEmpty)
+        #expect(result.below.map(\.id) == ["timer", "break.next"])
+        #expect(result.below.first?.tool == .timer)
+        #expect(result.below.last?.tool == .breaks)
+    }
+
+    @Test func aChargingPeekIsDroppedWithANativeIslandAndKeptWithout() {
+        let peek = activity("charging", .charging, .peek, priority: 70, expires: 5, title: "Charging", subtitle: "80%")
+        #expect(chips([peek], native: true).above.isEmpty)
+        let kept = chips([peek]).above
+        #expect(kept.map(\.id) == ["charging"])
+        #expect(kept.first?.isNotice == true)
+    }
+
+    @Test func theFocusNoticeIsDroppedWithANativeIsland() {
+        let focus = activity("focus", .notice, .peek, expires: 5, title: "Do Not Disturb")
+        #expect(chips([focus], native: true).above.isEmpty)
+        #expect(chips([focus]).above.map(\.id) == ["focus"])
+    }
+
+    @Test func nowPlayingNeverAppearsBelowWithANativeIsland() {
+        let media = activity("media", .nowPlaying, title: "Song")
+        #expect(chips([media, timer], native: true).below.map(\.id) == ["timer"])
+        #expect(chips([media, timer]).below.map(\.id) == ["timer", "media"])
+    }
+
+    @Test func hudAndAccessoryAreDroppedWithANativeIsland() {
+        let hud = activity("hud", .hud, .compactWide, expires: 30)
+        let accessory = activity("acc", .accessory, .card, priority: 70, expires: 5)
+        #expect(chips([hud, accessory], native: true).above.isEmpty)
+    }
+
+    @Test func anAgentWaitingGoesAboveWithTheAgentsTool() {
+        let agent = activity("agent", .agentWaiting, title: "Claude", subtitle: "Needs you")
+        let result = chips([agent, timer])
+        #expect(result.above.map(\.id) == ["agent"])
+        #expect(result.above.first?.tool == .agents)
+        #expect(result.below.map(\.id) == ["timer"])
+    }
+
+    @Test func anOngoingPrimaryShowsBelowNotAbove() {
+        let result = chips([timer])
+        #expect(result.above.isEmpty)
+        #expect(result.below.map(\.id) == ["timer"])
+    }
+
+    @Test func twoActivitiesOfOneKindGiveOneChip() {
+        let other = activity("timer2", .timer, at: 5, title: "Timer", subtitle: "3m")
+        let result = chips([timer, other])
+        #expect(result.below.count == 1)
+        #expect(result.below.first?.id == "timer2")
+    }
+
+    @Test func belowStopsAtMaxBelow() {
+        var arbiter = ActivityArbiter()
+        [timer, breakLive, activity("dl", .download), activity("keep", .keepAwake)].forEach { arbiter.apply(.upsert($0)) }
+        let ranked = arbiter.ranked(now: t0)
+        #expect(EdgeChips.make(primary: nil, ranked: ranked, nativeIsland: false).below.count == 2)
+        #expect(EdgeChips.make(primary: nil, ranked: ranked, nativeIsland: false, maxBelow: 3).below.count == 3)
+    }
+
+    @Test func valueKeepsAShortSubtitleAndDropsALongOne() {
+        #expect(chips([timer]).below.first?.value == "12m")
+        let long = chips([breakLive]).below.first
+        #expect(long?.value == nil)
+        #expect(long?.text == "Next break in 12 minutes")
+    }
+
+    @Test func textJoinsTitleAndSubtitleAndFallsBackToTheKind() {
+        #expect(chips([timer]).below.first?.text == "Timer · 12m")
+        let bare = activity("dl", .download)
+        #expect(chips([bare]).below.first?.text == ActivityKind.download.spokenName)
+    }
+
+    @Test func aChipCarriesTheActivitysLook() {
+        let chip = chips([timer]).below[0]
+        #expect(chip.symbol == "star" && chip.tintHex == "#FFD60A" && chip.progress == 0.5 && chip.kind == .timer)
+        #expect(!chip.isNotice)
+    }
+
+    @Test func aKindWithNoToolHasNone() {
+        let notice = activity("n", .notice, .peek, expires: 5, title: "Hi")
+        #expect(chips([notice]).above.first?.tool == nil)
+    }
+
+    @Test func rankedOrdersByRankThenStartTime() {
+        var arbiter = ActivityArbiter()
+        let older = activity("a", .download, at: 0)
+        let newer = activity("b", .download, at: 5)
+        let high = activity("c", .timer, at: 1)
+        [older, newer, high].forEach { arbiter.apply(.upsert($0)) }
+        #expect(arbiter.ranked(now: t0 + 10).map(\.id) == ["c", "b", "a"])
+    }
+
+    @Test func rankedStartsNoNoticeClock() {
+        var arbiter = ActivityArbiter()
+        let notice = activity("n", .notice, .peek, expires: 5)
+        arbiter.apply(.upsert(notice))
+        #expect(arbiter.ranked(now: t0 + 40).map(\.id) == ["n"])
+        // Asked through `ranked` at 40 s, then shown at 50 s: still its full 5 s from the first `primary`.
+        #expect(arbiter.primary(now: t0 + 50)?.id == "n")
+        #expect(arbiter.primary(now: t0 + 54)?.id == "n")
+        #expect(arbiter.primary(now: t0 + 56) == nil)
+    }
+
+    @Test func emptyInputGivesNoChips() {
+        let result = EdgeChips.make(primary: nil, ranked: [], nativeIsland: true)
+        #expect(result.above.isEmpty && result.below.isEmpty)
+    }
+}
