@@ -10,6 +10,9 @@ final class EdgeRailModel: ObservableObject {
     @Published var cardHeight: CGFloat
     /// The user hid Island from the menu bar item: the handle fades out with the island (final review 2026-11-10).
     @Published var hidden = false
+    /// The tab is being dragged or is snapping to its new place: a floating copy draws it, so the rail window leaves
+    /// its own out until it is placed (rail drag, Isaac 2026-11-11).
+    @Published var tabHidden = false
     /// A click on a tool icon; set by the controller, which decides between a card and the capture menu.
     var onToolClick: ((EdgeRailTool) -> Void)?
 

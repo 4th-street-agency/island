@@ -11,7 +11,8 @@ final class IslandWindowManager {
     private let model: AppModel
     /// In island order (screen order, the menu bar display first).
     private(set) var controllers: [IslandWindowController] = []
-    /// One rail window per right edge display (Edge Rail step 2, 2026-11-10), kept by display ID.
+    /// One rail window per edge display (Edge Rail step 2, 2026-11-10; either edge since Isaac 2026-11-11), kept by
+    /// display ID.
     private(set) var rails: [EdgeRailController] = []
     private var tracker: MouseTracker?
     private var dragWatcher: DragWatcher?
@@ -72,6 +73,17 @@ final class IslandWindowManager {
             let tool = note.object as? String
             MainActor.assumeIsolated {
                 for rail in self?.rails ?? [] { rail.debugSetOpen(tool != nil, tool: tool.flatMap(EdgeRailTool.init(rawValue:))) }
+            }
+        })
+
+        // `rail=place`: the first rail runs the drop path to that side and height.
+        observers.append(NotificationCenter.default.addObserver(
+            forName: .islandRailPlaceDebug, object: nil, queue: .main
+        ) { [weak self] note in
+            let request = note.object as? RailPlaceRequest
+            MainActor.assumeIsolated {
+                guard let request, let rail = self?.rails.first else { return }
+                rail.place(side: request.side, anchor: request.anchor ?? rail.anchor)
             }
         })
 
@@ -149,9 +161,10 @@ final class IslandWindowManager {
         let chosen = ScreenLocator.screens(for: Prefs.string(.display))
         // With no screen at all, keep the windows where they are; the next screen change places them.
         guard !chosen.isEmpty else { return }
-        // A Right edge display gets the rail instead of the island; the island logic below sees the Top screens only.
+        // An edge display (left or right) gets the rail instead of the island; the island logic below sees the Top
+        // screens only.
         let screens = chosen.filter { $0.placement == .top }
-        syncRails(on: chosen.filter { $0.placement == .rightEdge })
+        syncRails(on: chosen.filter { $0.placement.edgeSide != nil })
         let wanted = screens.map(\.displayID)
         var kept: [IslandWindowController] = []
         var spare = controllers.filter { !wanted.contains($0.displayID) }
@@ -186,8 +199,8 @@ final class IslandWindowManager {
         model.hasTopIsland = !kept.isEmpty
     }
 
-    /// Makes the rail windows match the Right edge screens: one per display, created and closed as displays and
-    /// placements change.
+    /// Makes the rail windows match the edge screens: one per display, created and closed as displays and placements
+    /// change. A rail moving from one edge to the other is the same window, placed again.
     private func syncRails(on screens: [NSScreen]) {
         let wanted = Set(screens.map(\.displayID))
         for rail in rails where !wanted.contains(rail.displayID) { rail.close() }
@@ -195,6 +208,8 @@ final class IslandWindowManager {
         for screen in screens {
             let rail = rails.first { $0.displayID == screen.displayID }
                 ?? EdgeRailController(model: model, displayID: screen.displayID)
+            // A dropped tab wrote its placement and anchor: place every window from them now, not a turn later.
+            rail.onPlaced = { [weak self] in self?.sync() }
             rail.reposition(on: screen)
             rail.applySharing()
             kept.append(rail)
@@ -217,7 +232,7 @@ final class IslandWindowManager {
         }
         for rail in rails {
             let frame = rail.panel.frame
-            log.notice("display=\(rail.displayID) placement=right frame=\(Int(frame.minX)),\(Int(frame.minY)),\(Int(frame.width))x\(Int(frame.height))")
+            log.notice("display=\(rail.displayID) placement=\(rail.side.rawValue, privacy: .public) anchor=\(Double(rail.anchor)) frame=\(Int(frame.minX)),\(Int(frame.minY)),\(Int(frame.width))x\(Int(frame.height)) placements=\(Prefs.string(.placements), privacy: .public) anchors=\(Prefs.string(.edgeAnchors), privacy: .public)")
         }
     }
 }

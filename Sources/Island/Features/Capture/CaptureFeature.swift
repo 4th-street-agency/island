@@ -456,8 +456,9 @@ final class CaptureFeature: ObservableObject, IslandFeature {
 
     /// `fromShortcut`: ⌥⇧5, so the menu drops from the island under the pointer. From the panel's button it drops
     /// from the active island, where the panel was. `hangingLeftOf`: the edge rail's Capture icon, so the menu hangs
-    /// left of the rail from that point (its top right corner) instead (final review 2026-11-10).
-    func showMenu(fromShortcut: Bool = false, hangingLeftOf railAnchor: NSPoint? = nil) {
+    /// left of the rail from that point (its top right corner) instead (final review 2026-11-10). `hangsRight`: the rail
+    /// is on the left edge, so the menu hangs right of it from that point (its top left corner; Isaac 2026-11-11).
+    func showMenu(fromShortcut: Bool = false, hangingLeftOf railAnchor: NSPoint? = nil, hangsRight: Bool = false) {
         if fromShortcut { activateDisplayUnderPointer() }
         let menu = NSMenu()
         menu.autoenablesItems = false
@@ -501,10 +502,11 @@ final class CaptureFeature: ObservableObject, IslandFeature {
         // The menu needs Island active; the app in front gets the keyboard back after it (final review #3).
         let previous = CaptureOverlayController.frontmostOtherApp()
         NSApp.activate()
-        // Centred under the island, so it drops down from it; beside the rail, its right edge on the rail's anchor.
+        // Centred under the island, so it drops down from it; beside the rail, its right edge on the rail's anchor, or
+        // its left edge when the rail is on the left edge (`hangsRight`, Isaac 2026-11-11).
         let point: NSPoint
         if let railAnchor {
-            point = NSPoint(x: railAnchor.x - menu.size.width, y: railAnchor.y)
+            point = NSPoint(x: hangsRight ? railAnchor.x : railAnchor.x - menu.size.width, y: railAnchor.y)
         } else {
             point = menuAnchor().map { NSPoint(x: $0.x - menu.size.width / 2, y: $0.y) } ?? NSEvent.mouseLocation
         }

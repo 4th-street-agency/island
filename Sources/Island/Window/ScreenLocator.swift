@@ -62,4 +62,11 @@ extension NSScreen {
         guard let uuid = uuidString else { return .default(isBuiltIn: isBuiltIn, cameraGap: cameraGap) }
         return PlacementStore.placement(for: uuid, stored: stored, isBuiltIn: isBuiltIn, cameraGap: cameraGap)
     }
+
+    /// Where the rail's handle sits on this display, a 0 to 1 fraction of the visible frame from its top: the height
+    /// the tab was last dropped at, else the middle (rail drag, Isaac 2026-11-11).
+    var edgeAnchor: CGFloat {
+        guard let uuid = uuidString else { return EdgeAnchorStore.defaultAnchor }
+        return EdgeAnchorStore.anchor(for: uuid, stored: Prefs.string(.edgeAnchors))
+    }
 }

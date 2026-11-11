@@ -4,7 +4,7 @@ import IslandCore
 enum Prefs {
     static func registerDefaults() {
         let defaults: [PrefKey: Any] = [
-            .expandOnHover: false, .hoverDelay: 0.1, .display: "main", .placements: "", .hideInFullScreen: true,
+            .expandOnHover: false, .hoverDelay: 0.1, .display: "main", .placements: "", .edgeAnchors: "", .hideInFullScreen: true,
             .hideFromScreenCapture: false, .contrastOutline: false, .glassPanel: false, .longTitles: LongTitleMode.prefDefault.rawValue, .welcome: true,
             .mediaEnabled: true, .mediaPeekOnChange: true,
             .calendarEnabled: true, .calendarLeadMinutes: 5,

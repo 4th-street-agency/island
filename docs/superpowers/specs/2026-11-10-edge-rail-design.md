@@ -31,7 +31,6 @@ So on this display Island moves out of the native island's way, to the right edg
 
 ## Non-goals
 
-- The left edge. The setting is shaped for it (`Placement.edge(.left)`), but only Right edge ships in this round (Isaac chose right).
 - Talking to the native island in any way, or covering it.
 - A rail and a top island on the same display at once.
 - New features. The rail is a new way into the tools Island already has.
@@ -55,9 +54,9 @@ So on this display Island moves out of the native island's way, to the right edg
 | Card | 300 x up to 420 | 12 left of the rail, top aligned with the selected tool, clamped inside the visible frame |
 | Edge chips | 40 wide, 40 tall (a notice 52), left corners rounded 14, right edge square | flush with the edge, 6 apart: notices stacked upward from 6 above the handle, live indicators downward from 6 below it |
 
-`anchorY` defaults to the middle of the visible frame and is stored per display after the handle is dragged vertically (`island.edgeAnchor.<display UUID>`, a 0 to 1 fraction).
+`anchorY` defaults to the middle of the visible frame and is stored per display when the tab is dropped (`island.edgeAnchors`, see "Moving the rail"). A non-finite anchor is the middle (stress test of main, 2026-11-11).
 
-The window is one borderless, non activating panel at the island's level, 380 pt wide (the card's 300 plus its 12 gap, the rail's 44 and its 8 inset make 364, and the rest leaves room for the card's shadow) and the visible frame's height, flush with the right edge. It is click through everywhere except the handle, the rail, the label and the card, through the `hitTest` the window manager already supports.
+The window is one borderless, non activating panel at the island's level, 380 pt wide (the card's 300 plus its 12 gap, the rail's 44 and its 8 inset make 364, and the rest leaves room for the card's shadow) and the visible frame's height, flush with the screen's own right edge (the screen frame, not the visible frame, so a Dock kept on that side never pushes the rail off the edge; stress test of main, 2026-11-11). It is click through everywhere except the handle, the rail, the label and the card, through the `hitTest` the window manager already supports.
 
 ### States
 
@@ -105,6 +104,17 @@ While a display with a native Dynamic Island is connected and awake, Island leav
 
 `NativeIslandPolicy` (IslandCore, tested) answers `covers(_ kind: ActivityKind) -> Bool` and `lets keys through` from one input, whether such a display is active, and the arbiter drops covered activities before ranking. The settings for these features keep their values and show a line: "Shown by the Dynamic Island on this Mac." With the lid closed (clamshell on the Studio Display) no native island is showing, so Island's top island shows all of them as today.
 
+### Moving the rail
+
+Isaac 2026-11-11: "for the studio display arrangement it sits between the two displays, can we make it draggable so I can relocate it on demand?" He chose either edge, left or right, of the same screen, at any height. The Studio Display keeps its top island. On his desk the Studio Display sits to the right of the MacBook, so the MacBook's right edge is the inner edge between the screens.
+
+- **Placement gains Left edge.** `IslandPlacement.leftEdge` (stored `"left"`). Settings, General offers Top, Left edge and Right edge for each display. The default is unchanged: Right edge on a built-in display with a camera cutout under 100 pt, Top elsewhere.
+- **Height per display.** `island.edgeAnchors` holds `UUID=0.42,...`, a 0 to 1 fraction of the visible frame's height from its top, parsed as `PlacementStore` parses placements (damaged or non-finite entries dropped, sorted stable encoding, four places). The default is 0.5.
+- **Everything mirrors on the left edge.** `EdgeRailMetrics` takes a side: on the left the window sits flush with the screen's left edge, the handle and hot zone hug x = 0, the label sits 10 right of the rail and the card 12 right of it. Every frame is the right edge frame mirrored about the window's vertical center line (x' = width - x - w). The tab's sloped shape mirrors, and so do the label's slide and the rail's slide in, always toward and away from the screen edge the rail lives on. The capture menu hangs right of the rail.
+- **Click and drag the tab.** At rest the tab itself (its body plus the 8 pt slopes, `handleBounds`) takes the mouse; everywhere else stays click through. Pressed and released within 0.25 s and under 4 pt of movement is a click: the rail opens on the tool nearest the pointer's height, as the dwell does. Held for 0.25 s the tab lifts (`EdgeTabPress`): it scales to 1.15 with a soft shadow, the rail closes and cannot open, and a floating copy of the tab (a small click through, non-activating panel at the rail's level) follows the pointer anywhere on that screen, clamped inside it, while the rail window hides its own tab. Moving 4 pt or more before 0.25 s is neither a click nor a lift.
+- **Dropping.** Releasing snaps the tab to the nearer side of the screen (the pointer left or right of the screen's midline) at the pointer's height, clamped 40 pt clear of the visible frame's ends as `EdgeRailMetrics` clamps the anchor (`EdgeDrop`). The floating tab glides there on `IslandMotion.peekOpen`, then the placement and the anchor are written and the window manager places the rail again; the floating tab goes once the rail window shows its tab there. Escape during a drag puts the tab back. A drag never changes another display's placement and never sets Top.
+- **Debug route.** `island://debug?rail=place&side=left|right&anchor=<0..1>` runs the same drop path (snap, preferences, re-place) for the first rail, for checks without a pointer.
+
 ### Displays, full screen and Spaces
 
 Everything the top island does for these carries over: one window per placed display, hidden on a display whose current Space is a full screen app's when "Hide in full screen apps" is on, on all Spaces, and moved when the display's frame changes.
@@ -133,4 +143,5 @@ By hand on the MacBook Pro: no overlap with the native island; volume, brightnes
 1. This spec and the prototype, for Isaac's sign off.
 2. Placement setting, `EdgeRailMetrics`, the window on the right edge, rest and open states, tool icons and labels, cards from the existing pages. Fixes the clash.
 3. Edge chips for live indicators and notices, `NativeIslandPolicy`, full screen.
-4. Scroll selection and haptics, rulers, the drop zone, dragging the handle, Settings and the welcome tour's copy, a DMG.
+4. Scroll selection and haptics, rulers, the drop zone, Settings and the welcome tour's copy, a DMG.
+5. Moving the rail: the left edge and dragging the tab to either edge at any height (Isaac 2026-11-11, branch `feat/rail-drag`).

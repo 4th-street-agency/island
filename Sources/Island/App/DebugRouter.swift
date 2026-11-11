@@ -11,6 +11,15 @@ extension Notification.Name {
     static let islandRailDebug = Notification.Name("IslandRailDebug")
     /// `island://debug?rail=card&tool=<raw value>`: every edge rail opens that tool's card (object: the tool).
     static let islandRailCardDebug = Notification.Name("IslandRailCardDebug")
+    /// `island://debug?rail=place&side=left|right&anchor=<0..1>`: the first rail runs the drop path (object: a
+    /// `RailPlaceRequest`).
+    static let islandRailPlaceDebug = Notification.Name("IslandRailPlaceDebug")
+}
+
+/// Where `rail=place` puts the first rail's tab; no anchor keeps its height.
+struct RailPlaceRequest {
+    let side: EdgeSide
+    let anchor: CGFloat?
 }
 
 /// `island://debug?...` forces states so layouts can be checked without waiting for real events.
@@ -122,6 +131,12 @@ extension AppModel {
         // for the pointer before it closes).
         if query["rail"] == "card", let tool = query["tool"] {
             NotificationCenter.default.post(name: .islandRailCardDebug, object: tool)
+        }
+        // `rail=place&side=left&anchor=0.3` drops the first rail's tab there through the same path a drag's release
+        // takes (snap animation, preferences, re-place), for checks without a pointer (Isaac 2026-11-11).
+        if query["rail"] == "place", let side = query["side"].flatMap(EdgeSide.init(rawValue:)) {
+            let anchor = query["anchor"].flatMap(Double.init).map { CGFloat($0) }
+            NotificationCenter.default.post(name: .islandRailPlaceDebug, object: RailPlaceRequest(side: side, anchor: anchor))
         }
         // Demos that change the drag state return that input, so it joins the batch below.
         var inputs: [IslandInput] = query["demo"].map { runDemo($0, query: query) } ?? []
