@@ -69,7 +69,8 @@ public enum PlacementStore {
 /// `PrefKey.edgeAnchors`: where the rail's handle sits on each display, as a 0 to 1 fraction of the visible frame's
 /// height from its top, stored as `UUID=0.42,UUID=0.5` (rail drag, Isaac 2026-11-11). Parsed as `PlacementStore`
 /// parses placements: entries that do not parse are dropped, values are clamped to 0 through 1, and `encode` sorts by
-/// UUID and keeps four places so the string is stable.
+/// UUID and keeps four places so the string is stable. A value that is not finite is never kept: it is dropped when
+/// read and stored as the middle when written (stress test of main, 2026-11-11).
 public enum EdgeAnchorStore {
     public static let defaultAnchor: CGFloat = 0.5
 
@@ -98,5 +99,5 @@ public enum EdgeAnchorStore {
         return encode(map)
     }
 
-    private static func clamped(_ value: CGFloat) -> CGFloat { min(max(value, 0), 1) }
+    private static func clamped(_ value: CGFloat) -> CGFloat { value.isFinite ? min(max(value, 0), 1) : defaultAnchor }
 }

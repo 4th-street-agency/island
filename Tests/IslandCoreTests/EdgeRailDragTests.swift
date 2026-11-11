@@ -34,6 +34,17 @@ import Testing
         #expect(EdgeDrop.anchor(pointerY: 100, visibleMinY: 0, visibleHeight: 0) == 0.5)
     }
 
+    /// A pointer or frame that is not a number drops at the middle (stress test of main, 2026-11-11).
+    @Test func aNonFiniteDropIsTheMiddle() {
+        for bad in [CGFloat.nan, .infinity, -.infinity] {
+            #expect(EdgeDrop.anchor(pointerY: bad, visibleMinY: 38, visibleHeight: 1088) == 0.5)
+            #expect(EdgeDrop.anchor(pointerY: 600, visibleMinY: bad, visibleHeight: 1088) == 0.5)
+            #expect(EdgeDrop.anchor(pointerY: 600, visibleMinY: 38, visibleHeight: bad) == 0.5)
+        }
+        // A side is still chosen: the right, where the rail starts.
+        #expect(EdgeDrop.side(pointerX: .nan, screenMinX: 0, screenMaxX: 1728) == .right)
+    }
+
     @Test func theDroppedAnchorPutsTheHandleUnderThePointer() {
         for y: CGFloat in [10, 38, 200, 600, 1000, 1126, 2000] {
             let anchor = EdgeDrop.anchor(pointerY: y, visibleMinY: 38, visibleHeight: 1088)

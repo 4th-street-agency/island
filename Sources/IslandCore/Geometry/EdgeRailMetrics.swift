@@ -100,15 +100,19 @@ public struct EdgeRailMetrics: Equatable, Sendable {
     public init(height: CGFloat, toolCount: Int, anchor: CGFloat = 0.5, side: EdgeSide = .right) {
         self.height = height
         self.toolCount = max(0, toolCount)
-        self.anchor = anchor
+        self.anchor = Self.finite(anchor)
         self.side = side
     }
+
+    /// A non-finite anchor is the middle: NaN or an infinity would put the handle and rail nowhere, out of reach
+    /// (stress test of main, 2026-11-11; a drag's pointer maths or a damaged stored value could make one).
+    static func finite(_ anchor: CGFloat) -> CGFloat { anchor.isFinite ? anchor : 0.5 }
 
     /// The handle's vertical center, kept 40 pt clear of the top and bottom.
     public var anchorY: CGFloat {
         let lower = Self.anchorMargin
         let upper = max(lower, height - Self.anchorMargin)
-        return min(max(height * anchor, lower), upper)
+        return min(max(height * Self.finite(anchor), lower), upper)
     }
 
     public var handle: CGRect {

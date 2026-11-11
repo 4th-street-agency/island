@@ -83,6 +83,16 @@ import Testing
         #expect(EdgeAnchorStore.setting(-2, for: "A", in: "") == "A=0.0")
     }
 
+    /// Non-finite values never reach the store or come out of it (stress test of main, 2026-11-11).
+    @Test func nonFiniteFractionsAreTheMiddle() {
+        #expect(EdgeAnchorStore.decode("A=nan,B=inf,C=-inf,D=infinity,E=0.4") == ["E": 0.4])
+        #expect(EdgeAnchorStore.anchor(for: "B", stored: "B=inf") == 0.5)
+        #expect(EdgeAnchorStore.setting(.nan, for: "A", in: "") == "A=0.5")
+        #expect(EdgeAnchorStore.setting(.infinity, for: "A", in: "") == "A=0.5")
+        #expect(EdgeAnchorStore.setting(-.infinity, for: "A", in: "") == "A=0.5")
+        #expect(EdgeAnchorStore.encode(["A": .nan, "B": .infinity]) == "A=0.5,B=0.5")
+    }
+
     @Test func settingOneDisplayKeepsTheOthers() {
         let stored = EdgeAnchorStore.setting(0.3, for: "A", in: "B=0.7")
         #expect(stored == "A=0.3,B=0.7")

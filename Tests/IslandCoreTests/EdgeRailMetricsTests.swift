@@ -130,6 +130,25 @@ import Testing
         #expect(m.card(for: 2, height: 220) == CGRect(x: 64, y: 436, width: 300, height: 220))
     }
 
+    /// A non-finite anchor (pointer maths, a damaged stored value) is the middle, so the handle never vanishes
+    /// (stress test of main, 2026-11-11).
+    @Test func aNonFiniteAnchorIsTheMiddle() {
+        let middle = EdgeRailMetrics(height: 1088, toolCount: 9)
+        for bad in [CGFloat.nan, .infinity, -.infinity] {
+            for side in EdgeSide.allCases {
+                let m = EdgeRailMetrics(height: 1088, toolCount: 9, anchor: bad, side: side)
+                #expect(m.anchor == 0.5)
+                #expect(m.anchorY == 544)
+                #expect(m.handle == EdgeRailMetrics(height: 1088, toolCount: 9, side: side).handle)
+                #expect(m.rail.minY.isFinite && m.hotZone.minY.isFinite)
+            }
+            var changed = middle
+            changed.anchor = bad
+            #expect(changed.anchorY == 544)
+            #expect(changed.rail == middle.rail)
+        }
+    }
+
     @Test func toolsAreFoundOnMirroredPoints() {
         for anchor: CGFloat in [0.5, 0.1] {
             let right = EdgeRailMetrics(height: 1088, toolCount: 9, anchor: anchor)
