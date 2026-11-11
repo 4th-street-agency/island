@@ -1,7 +1,7 @@
 import Foundation
 
-/// One chip on the edge rail (Edge Rail step 3, 2026-11-11): a live activity or a notice drawn small, flush with the
-/// screen edge, instead of popping out into the screen.
+/// One chip on the edge rail (Edge Rail step 3, 2026-11-11): a live activity or a notice drawn small as a pill on the
+/// rail's column at the screen edge (Isaac 2026-11-11), instead of popping out into the screen.
 public struct EdgeChip: Equatable, Sendable {
     public var id: String
     public var kind: ActivityKind
