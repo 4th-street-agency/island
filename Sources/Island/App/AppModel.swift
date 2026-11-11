@@ -285,28 +285,52 @@ final class AppModel: ObservableObject {
     }
 
     func send(_ input: IslandInput) {
-        // A click on the recording's countdown cancels it; on the recording's pill, opens its controls (the controls
-        // card's own buttons take their clicks).
-        if input == .click, !machine.isExpanded, primary?.id == RecordingFlow.activityID, primary?.presentation != .card {
-            if capture.recording.isRecording { capture.recording.showControls(true) } else { capture.recording.stop() }
-            return
-        }
-        // A click on the capture countdown cancels it.
-        if input == .click, !machine.isExpanded, primary?.id == CaptureFeature.timerID {
-            capture.cancelTimer()
-            return
-        }
-        // The "Allow Screen Recording" peek opens the Screen Recording pane instead of the panel.
-        if input == .click, !machine.isExpanded, primary?.id == CaptureFeature.permissionID {
-            capture.openPrivacy()
-            return
-        }
-        // One click on a waiting agent jumps straight to its app instead of opening the panel.
-        if input == .click, !machine.isExpanded, let current = primary, current.kind == .agentWaiting,
-           agents.focus(activityID: current.id) {
-            return
-        }
+        // A click on the collapsed island acts on its activity when that activity has its own click; otherwise it
+        // opens the panel.
+        if input == .click, !machine.isExpanded, let id = primary?.id, activateActivity(id) { return }
         send([input])
+    }
+
+    /// What a click on an activity does when it does something other than open a card (final review 2026-11-11: the
+    /// island and the menu bar items share it). True when it acted, false to leave the click to the caller, which
+    /// opens the panel or the card.
+    /// - The recording's countdown cancels; its pill opens its controls (the controls card's own buttons take their
+    ///   clicks, so the card itself is left alone).
+    /// - The capture countdown cancels.
+    /// - The "Allow Screen Recording" peek opens the Screen Recording pane.
+    /// - A waiting agent jumps straight to its app, when that app can be found.
+    func activateActivity(_ id: String) -> Bool {
+        switch id {
+        case RecordingFlow.activityID:
+            guard arbiter.activities[id]?.presentation != .card else { return false }
+            if capture.recording.isRecording { capture.recording.showControls(true) } else { capture.recording.stop() }
+            return true
+        case CaptureFeature.timerID:
+            capture.cancelTimer()
+            return true
+        case CaptureFeature.permissionID:
+            capture.openPrivacy()
+            return true
+        default:
+            return arbiter.activities[id]?.kind == .agentWaiting && agents.focus(activityID: id)
+        }
+    }
+
+    /// What `activateActivity` would do for `id`, for VoiceOver's help on a menu bar item (final review 2026-11-11);
+    /// nil when the click is left to the caller.
+    func activityHelp(_ id: String) -> String? {
+        switch id {
+        case RecordingFlow.activityID:
+            guard arbiter.activities[id]?.presentation != .card else { return nil }
+            return capture.recording.isRecording ? "Shows the recording controls" : "Cancels the recording countdown"
+        case CaptureFeature.timerID:
+            return "Cancels the capture countdown"
+        case CaptureFeature.permissionID:
+            return "Opens Screen Recording in Privacy & Security settings"
+        default:
+            guard arbiter.activities[id]?.kind == .agentWaiting, let name = agents.appName(activityID: id) else { return nil }
+            return "Switches to \(name)"
+        }
     }
 
     /// Applies several inputs as one state update. Mutating a local copy and publishing it once, instead of
@@ -392,6 +416,12 @@ final class AppModel: ObservableObject {
     /// Set by the window manager (`PanelRoute`): opens a rail's card for the tab the panel was about to open on and
     /// returns true, or returns false to leave it to the top island. Arguments: the tab, opened by explicit intent.
     var opensOnRail: ((PanelTab, Bool) -> Bool)?
+    /// What the menu bar activity items consume (Isaac 2026-11-11: live activities move to the menu bar, one item
+    /// each): the winning activity as `refresh` asked for it and every live activity by rank.
+    private(set) var chipSource: (primary: LiveActivity?, ranked: [LiveActivity]) = (nil, [])
+    /// Set by the window manager: hands `chipSource` to the menu bar items after each refresh; an item whose chip is
+    /// unchanged redraws nothing.
+    var onChipSourceChange: (() -> Void)?
 
     /// Recomputes the winning activity and every island's shape; animates only when something visible changes.
     func refresh(now: Date = Date()) {
@@ -401,6 +431,8 @@ final class AppModel: ObservableObject {
         // circle (`LiveActivity.preferSideCircle`) while a floating island shows it as its pill.
         let activeStyle = activeScene?.metrics.isNotchStyle ?? metrics.isNotchStyle
         let shared = arbiter.primary(now: now, notchStyle: activeStyle)
+        chipSource = (shared, arbiter.ranked(now: now))
+        onChipSourceChange?()
         var moved = false
         for scene in scenes {
             let notchStyle = scene.metrics.isNotchStyle

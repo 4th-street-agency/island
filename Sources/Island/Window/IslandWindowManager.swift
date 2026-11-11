@@ -14,6 +14,8 @@ final class IslandWindowManager {
     /// One rail window per edge display (Edge Rail step 2, 2026-11-10; either edge since Isaac 2026-11-11), kept by
     /// display ID.
     private(set) var rails: [EdgeRailController] = []
+    /// The live activities as menu bar items, one each (Isaac 2026-11-11), shown while there is a rail.
+    private var menuBarActivities: MenuBarActivitiesController?
     private var tracker: MouseTracker?
     private var dragWatcher: DragWatcher?
     private var fullScreenWatcher: FullScreenWatcher?
@@ -22,6 +24,8 @@ final class IslandWindowManager {
 
     init(model: AppModel) {
         self.model = model
+        menuBarActivities = MenuBarActivitiesController(model: model, rails: { [weak self] in self?.rails ?? [] },
+                                                        islands: { [weak self] in self?.controllers.map(\.displayID) ?? [] })
         sync()
 
         tracker = MouseTracker(
@@ -101,6 +105,7 @@ final class IslandWindowManager {
         model.onHiddenChange = { [weak self] in
             self?.tracker?.update()
             for rail in self?.rails ?? [] { rail.hiddenChanged() }
+            self?.menuBarActivities?.refresh()
         }
         // On the next turn of the run loop: a hover change can publish to the hub, which refreshes the model again.
         model.onShapeChange = { [weak self] in
@@ -119,6 +124,8 @@ final class IslandWindowManager {
         model.onTraySelectionChange = { [weak self] in
             for rail in self?.rails ?? [] { rail.trayHoldChanged() }
         }
+        // The menu bar items follow the activities on every refresh; an item whose chip is unchanged redraws nothing.
+        model.onChipSourceChange = { [weak self] in self?.menuBarActivities?.refresh() }
         model.onCollapseRails = { [weak self] in
             for rail in self?.rails ?? [] { rail.collapse() }
         }
@@ -202,6 +209,8 @@ final class IslandWindowManager {
         if changed { model.setScenes(kept.map(\.scene), underPointer: ScreenLocator.displayUnderPointer()) }
         // A rail coming or going changes what the full screen watcher covers, as an island does.
         if changed || rails.map(\.displayID) != railsBefore { fullScreenWatcher?.check() }
+        // The menu bar items show only while there is a rail, and drop what a native island on a rail display shows.
+        if rails.map(\.displayID) != railsBefore { menuBarActivities?.refresh() }
         if changed { tracker?.update() }
         model.sceneMetricsChanged(styleChanged: styleChanged)
         model.topIslandDisplays = Set(kept.map(\.displayID))

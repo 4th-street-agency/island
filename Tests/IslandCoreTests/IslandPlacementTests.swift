@@ -13,6 +13,14 @@ import Testing
         #expect(IslandPlacement.default(isBuiltIn: true, cameraGap: nil) == .top)
     }
 
+    @Test func hasNativeIslandIsABuiltInDisplayWithACameraGapUnderTheLimit() {
+        #expect(IslandPlacement.hasNativeIsland(isBuiltIn: true, cameraGap: 59))
+        #expect(!IslandPlacement.hasNativeIsland(isBuiltIn: true, cameraGap: 185))
+        #expect(!IslandPlacement.hasNativeIsland(isBuiltIn: true, cameraGap: IslandPlacement.nativeIslandGapLimit))
+        #expect(!IslandPlacement.hasNativeIsland(isBuiltIn: false, cameraGap: 59))
+        #expect(!IslandPlacement.hasNativeIsland(isBuiltIn: true, cameraGap: nil))
+    }
+
     @Test func storedChoicesRoundTripAndWinOverTheDefault() {
         let stored = PlacementStore.setting(.top, for: "A-1", in: PlacementStore.setting(.rightEdge, for: "B-2", in: ""))
         #expect(PlacementStore.decode(stored) == ["A-1": .top, "B-2": .rightEdge])

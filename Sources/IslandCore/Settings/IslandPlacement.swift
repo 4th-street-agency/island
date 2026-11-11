@@ -32,8 +32,14 @@ public enum IslandPlacement: String, CaseIterable, Sendable {
     /// Right edge on a built-in display whose camera gap is under `nativeIslandGapLimit`, so the rail sits beside the
     /// system's own island; Top for notches, external displays and plain screens (no gap).
     public static func `default`(isBuiltIn: Bool, cameraGap: CGFloat?) -> IslandPlacement {
-        guard isBuiltIn, let gap = cameraGap, gap < nativeIslandGapLimit else { return .top }
-        return .rightEdge
+        hasNativeIsland(isBuiltIn: isBuiltIn, cameraGap: cameraGap) ? .rightEdge : .top
+    }
+
+    /// Whether a display has a native Dynamic Island: built in, with a camera gap under `nativeIslandGapLimit`. The
+    /// default placement and the menu bar items (which drop what that island shows, Isaac 2026-11-10) both ask this.
+    public static func hasNativeIsland(isBuiltIn: Bool, cameraGap: CGFloat?) -> Bool {
+        guard isBuiltIn, let gap = cameraGap else { return false }
+        return gap < nativeIslandGapLimit
     }
 }
 

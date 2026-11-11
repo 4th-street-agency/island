@@ -379,6 +379,8 @@ final class EdgeRailController {
     /// the active top island, which in a mixed setup is on the other display; right of the rail on the left edge, Isaac
     /// 2026-11-11). Settings closes the rail and opens Settings, as the panel header's gear does.
     private func toolClicked(_ tool: EdgeRailTool) {
+        // A closed or closing rail takes no clicks (fix round 1, 2026-11-11).
+        guard railModel.state.isOpen else { return }
         switch tool {
         case .capture:
             let anchor = menuAnchor(for: tool)
@@ -510,6 +512,13 @@ final class EdgeRailController {
         guard let tool = EdgeRailTool.allCases.first(where: { $0.tab == tab && tools.contains($0) })
             ?? (tools.contains(.media) ? .media : tools.first(where: { $0.tab != nil })) else { return }
         open(tool, takesKeyboard: explicit)
+    }
+
+    /// Whether the open card is the one for `tab`: a second click on its menu bar item closes it (final review
+    /// 2026-11-11).
+    func showsCard(for tab: PanelTab) -> Bool {
+        if case .card(let tool) = railModel.state.phase { return tool.tab == tab }
+        return false
     }
 
     /// Something asked the island to fold away (the Tray's AirDrop, before the share picker shows): an open rail or

@@ -86,6 +86,8 @@ struct EdgeRailView: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Island tools")
         .accessibilityHidden(!open)
+        // Closed or closing it takes no clicks and lets them through to the tab (fix round 1, 2026-11-11).
+        .allowsHitTesting(open)
     }
 
     /// The open card, 12 left of the rail beside its tool. It grows in from the rail with `expand`, swaps its page with

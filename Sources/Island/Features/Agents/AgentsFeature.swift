@@ -131,21 +131,33 @@ final class AgentsFeature: ObservableObject, IslandFeature {
 
     @discardableResult
     func focus(_ session: AgentSession) -> Bool {
-        if let pid = session.ownerPID, let app = ProcessTree.owningApp(of: pid) { return app.activate() }
-        if let bundle = session.ownerBundleID,
-           let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first { return app.activate() }
-        if session.entrypoint == "claude-desktop",
-           let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.anthropic.claudefordesktop").first {
-            return app.activate()
-        }
-        return false
+        owningApp(session)?.activate() ?? false
     }
 
     func focus(activityID: String) -> Bool {
-        guard let session = sessions.first(where: {
-            activityID == "agent.\($0.id)" || activityID == "agentPeek.\($0.id)"
-        }) else { return false }
+        guard let session = session(activityID: activityID) else { return false }
         return focus(session)
+    }
+
+    /// The name of the app `focus(activityID:)` would switch to, for a menu bar item's VoiceOver help (final review
+    /// 2026-11-11); nil when there is none.
+    func appName(activityID: String) -> String? {
+        session(activityID: activityID).flatMap(owningApp)?.localizedName
+    }
+
+    /// The app that runs a session: its owner process, else its owner bundle, else Claude for desktop.
+    private func owningApp(_ session: AgentSession) -> NSRunningApplication? {
+        if let pid = session.ownerPID, let app = ProcessTree.owningApp(of: pid) { return app }
+        if let bundle = session.ownerBundleID,
+           let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first { return app }
+        if session.entrypoint == "claude-desktop" {
+            return NSRunningApplication.runningApplications(withBundleIdentifier: "com.anthropic.claudefordesktop").first
+        }
+        return nil
+    }
+
+    private func session(activityID: String) -> AgentSession? {
+        sessions.first { activityID == "agent.\($0.id)" || activityID == "agentPeek.\($0.id)" }
     }
 
     // MARK: Polling
