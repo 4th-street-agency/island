@@ -158,7 +158,15 @@ final class HUDFeature: IslandFeature {
         }
     }
 
-    /// Whether any display shows a top island, set through `AppModel.hasTopIsland`. With only the rail there is
+    /// The displays that show a top island, set through `AppModel.topIslandDisplays`. The key tap takes a key only while
+    /// the pointer is on one of them; on a rail display the key reaches macOS, whose overlay shows where the user is
+    /// looking (stress test 2026-11-11, Isaac 2026-11-11: decided per key press by the display under the pointer).
+    /// Nil until the window manager's first sync, when the tap takes every key as before.
+    var topIslandDisplays: Set<CGDirectDisplayID>? {
+        didSet { if topIslandDisplays != oldValue { keyTap?.setTopIslandDisplays(topIslandDisplays) } }
+    }
+
+    /// Whether any display shows a top island, set through `AppModel.topIslandDisplays`. With only the rail there is
     /// nowhere to draw the HUD, so "Hide the macOS overlay" counts as off and the keys pass through to macOS's own
     /// overlay (controller ruling, final review 2026-11-10, until step 3's native island policy).
     var topIslandShown = true {
@@ -188,6 +196,7 @@ final class HUDFeature: IslandFeature {
             onChange: { [weak self] change in self?.keyTapChanged(change) },
             onTrustLost: { [weak self] in self?.syncWithPrefs() })
         keyTap = tap
+        tap.setTopIslandDisplays(topIslandDisplays)
         if tap.start() { return true }
         if !loggedTapFailure {
             loggedTapFailure = true

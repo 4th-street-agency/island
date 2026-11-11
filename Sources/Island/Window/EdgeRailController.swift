@@ -23,6 +23,12 @@ final class EdgeRailController {
     /// dwelling starts entered; one opened by `open(_:)` (menu bar item, debug route) waits for the pointer, and the
     /// close delay arms only after that first entry. Reset when the rail returns to rest.
     private var enteredSinceOpen = false
+    /// A mouse down landed in the open rail or card and its button may still be held: a scrub bar, the timer ruler or
+    /// a held button. The card stays open and keeps the mouse until the release (stress test 2026-11-11, Isaac
+    /// 2026-11-11). Read together with the button itself, so a release the window never saw cannot hold it open.
+    private var cardPress = false
+    /// The phase VoiceOver last heard of, so a card opening or closing is announced once.
+    private var announcedPhase: EdgeRailState.Phase = .rest
     private static let escapeKey: UInt16 = 53
     /// The tab was dropped (or placed from the debug route) and the preferences written: the manager re-places the
     /// rails from them.
@@ -56,6 +62,7 @@ final class EdgeRailController {
         host.frame = NSRect(x: 0, y: 0, width: EdgeRailMetrics.width, height: 0)
         panel.contentView = host
         railModel.onToolClick = { [weak self] tool in self?.toolClicked(tool) }
+        railModel.onTabActivate = { [weak self] in self?.tabActivated() }
         panel.ignoresMouseEvents = true
         panel.orderFrontRegardless()
         startMonitors()
@@ -81,7 +88,14 @@ final class EdgeRailController {
                     self.pressMoved()
                     return true
                 case .leftMouseUp:
-                    guard self.press != nil else { return false }
+                    guard self.press != nil else {
+                        // A press that began in the card ended: the close delay may arm again.
+                        if self.cardPress {
+                            self.cardPress = false
+                            self.update()
+                        }
+                        return false
+                    }
                     self.pressEnded()
                     return true
                 default: return false
@@ -144,8 +158,9 @@ final class EdgeRailController {
         // panel key, as a click in the island's open panel does, so Escape, Command-A and Command-C reach it.
         if let m = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown, handler: { [weak self] event in
             MainActor.assumeIsolated {
-                guard let self, event.window === self.panel, self.railModel.state.isOpen, !self.panel.isKeyWindow else { return }
-                self.panel.makeKey()
+                guard let self, event.window === self.panel, self.railModel.state.isOpen, self.press == nil else { return }
+                self.cardPress = true
+                if !self.panel.isKeyWindow { self.panel.makeKey() }
             }
             return event
         }) { monitors.append(m) }
@@ -162,10 +177,42 @@ final class EdgeRailController {
         if railModel.state.phase == .card(.tray), !tray.selection.isEmpty { tray.clearSelection() } else { send(.escape) }
     }
 
-    /// For a tray selection made in a card opened without a click (the rail route of `onWantsKeyboard`).
-    func takeKeyboard() {
-        guard case .card = railModel.state.phase, !panel.isKeyWindow else { return }
+    /// A card opened without the pointer (menu bar item, hotkey, VoiceOver) or a Tray selection takes the keyboard, so
+    /// Escape, Command-A and Command-C reach it and Full Keyboard Access and VoiceOver can move into it (stress test
+    /// 2026-11-11). It is given back on closing, as before.
+    private func takeKeyboard() {
+        guard railModel.state.isOpen, !panel.isKeyWindow else { return }
         panel.makeKey()
+    }
+
+    /// What keeps an open rail or card from closing when the pointer leaves it (stress test 2026-11-11, Isaac
+    /// 2026-11-11): a selection in the Tray card, as the panel's `holdsOpen` does; a press that began in the card with
+    /// its button still down; text typed into a field in the card, which closing would throw away.
+    private var holdsOpen: Bool {
+        guard railModel.state.isOpen else { return false }
+        if railModel.state.phase == .card(.tray), !model.tray.selection.isEmpty { return true }
+        if cardPress, NSEvent.pressedMouseButtons & 1 != 0 { return true }
+        return isTyping
+    }
+
+    /// A text field in the card has the keyboard and holds text (the Clipboard card's search). That field takes the
+    /// keyboard as soon as the card does, so an empty one does not count: there is nothing to lose.
+    private var isTyping: Bool {
+        guard panel.isKeyWindow, let editor = panel.firstResponder as? NSTextView, editor.isFieldEditor else { return false }
+        return !editor.string.isEmpty
+    }
+
+    /// The Tray selection changed. A selection in this rail's Tray card holds it open and takes the keyboard; once the
+    /// selection ends with the pointer away, the close delay arms as if the pointer had just left.
+    func trayHoldChanged() {
+        guard railModel.state.phase == .card(.tray) else { return }
+        if model.tray.selection.isEmpty {
+            update()
+        } else {
+            closeTimer?.invalidate()
+            closeTimer = nil
+            takeKeyboard()
+        }
     }
 
     /// Escape also closes the open rail while another app is in front, through a global monitor that exists only
@@ -261,7 +308,7 @@ final class EdgeRailController {
             if let index = railModel.metrics.toolIndex(at: p), index < state.tools.count, state.selected != state.tools[index] {
                 send(.hovered(state.tools[index]))
             }
-            if inHotZone(p) || isOverRail(p) {
+            if inHotZone(p) || isOverRail(p) || holdsOpen {
                 closeTimer?.invalidate()
                 closeTimer = nil
             } else if enteredSinceOpen, closeTimer == nil {
@@ -301,7 +348,7 @@ final class EdgeRailController {
     private func closeDelayPassed() {
         closeTimer = nil
         let p = localPointer
-        guard railModel.state.isOpen, enteredSinceOpen, !inHotZone(p), !isOverRail(p) else { return }
+        guard railModel.state.isOpen, enteredSinceOpen, !inHotZone(p), !isOverRail(p), !holdsOpen else { return }
         send(.left)
     }
 
@@ -315,7 +362,9 @@ final class EdgeRailController {
     private func refreshMouse() {
         let p = localPointer
         let onTab = !railModel.hidden && !placing && Self.contains(railModel.metrics.handleBounds, p)
-        let wantsMouse = press != nil || onTab || (railModel.state.isOpen && isOverRail(p))
+        // A press that began in the card keeps the mouse until its release, wherever the pointer goes.
+        let cardHeld = railModel.state.isOpen && cardPress && NSEvent.pressedMouseButtons & 1 != 0
+        let wantsMouse = press != nil || onTab || cardHeld || (railModel.state.isOpen && isOverRail(p))
         if panel.ignoresMouseEvents == wantsMouse { panel.ignoresMouseEvents = !wantsMouse }
     }
 
@@ -361,12 +410,19 @@ final class EdgeRailController {
             if railModel.cardHeight != height { railModel.cardHeight = height }
         }
         model.setRailShowsMedia(railModel.state.phase == .card(.media), on: displayID)
+        // The Tray card's selection and open stacks last only while it is open, as the panel's do on its Tray tab.
+        model.setRailShowsTray(railModel.state.phase == .card(.tray), on: displayID)
         let open = railModel.state.isOpen
         updateEscapeWatch()
+        if railModel.state.phase != announcedPhase {
+            announcedPhase = railModel.state.phase
+            if let view = panel.contentView { NSAccessibility.post(element: view, notification: .layoutChanged) }
+        }
         if open { cancelDwell() } else {
             closeTimer?.invalidate()
             closeTimer = nil
             enteredSinceOpen = false
+            cardPress = false
             // Give the keyboard back to the app in front, as the island's panel does on closing.
             if panel.isKeyWindow {
                 panel.orderOut(nil)
@@ -413,8 +469,9 @@ final class EdgeRailController {
     }
 
     /// Hide Island in the menu bar item hides the rail as it does the island (final review 2026-11-10): the handle fades,
-    /// an open rail or card closes and nothing opens until it shows again. Full screen hiding is step 3; this reads
-    /// `isHidden(on:)` so it applies here once the full screen watcher covers rail displays.
+    /// an open rail or card closes and nothing opens until it shows again. "Hide in full screen apps" does the same on
+    /// a display showing a full screen app, now that the full screen watcher covers rail displays (stress test
+    /// 2026-11-11).
     func hiddenChanged() {
         let hidden = model.isHidden(on: displayID)
         if railModel.hidden != hidden { railModel.hidden = hidden }
@@ -430,22 +487,45 @@ final class EdgeRailController {
         if panel.sharingType != sharing { panel.sharingType = sharing }
     }
 
-    /// Opens the card for `tool`.
-    func open(_ tool: EdgeRailTool) {
+    /// Opens the card for `tool`. Opened from elsewhere (not by the pointer), it stays until the pointer has come and
+    /// gone, and a close delay already running stops, so it cannot close the card it just opened. An explicit open (a
+    /// menu, a hotkey, a click on the island) takes the keyboard as the island's panel does, so Escape works without
+    /// the Accessibility permission (stress test 2026-11-11). The debug route passes false, so a check never takes
+    /// the keyboard from the app in front.
+    func open(_ tool: EdgeRailTool, takesKeyboard: Bool = true) {
         guard !railModel.hidden else { return }
-        let wasOpen = railModel.state.isOpen
         send(.open(tool))
-        // Opened from elsewhere (not by the pointer): it stays until the pointer has come and gone.
-        if !wasOpen { enteredSinceOpen = false }
+        guard railModel.state.phase == .card(tool) else { return }
+        closeTimer?.invalidate()
+        closeTimer = nil
+        enteredSinceOpen = pointerIsOverRail
+        if takesKeyboard { takeKeyboard() }
     }
 
     /// The panel was asked to open with no top island to show it (Right edge on every chosen display): the card of the
-    /// tool for `tab` opens instead, Now Playing when `tab` has no tool on this rail.
-    func openForPanel(tab: PanelTab) {
+    /// tool for `tab` opens instead, Now Playing when `tab` has no tool on this rail. `explicit` as for the island: a
+    /// click, a swipe down (the menu bar item, a hotkey, a debug URL) or a click on a child circle.
+    func openForPanel(tab: PanelTab, explicit: Bool) {
         let tools = railModel.state.tools
         guard let tool = EdgeRailTool.allCases.first(where: { $0.tab == tab && tools.contains($0) })
             ?? (tools.contains(.media) ? .media : tools.first(where: { $0.tab != nil })) else { return }
-        open(tool)
+        open(tool, takesKeyboard: explicit)
+    }
+
+    /// Something asked the island to fold away (the Tray's AirDrop, before the share picker shows): an open rail or
+    /// card closes too (stress test 2026-11-11).
+    func collapse() {
+        if railModel.state.isOpen { send(.escape) }
+    }
+
+    /// The tab's accessibility action (VoiceOver, Voice Control, Switch Control): the rail opens on its first tool and
+    /// takes the keyboard so focus can move into it, and closes on Escape or a click elsewhere (stress test
+    /// 2026-11-11).
+    private func tabActivated() {
+        guard !railModel.hidden, !railModel.state.isOpen, press == nil, !placing else { return }
+        send(.tabClicked(nearest: nil))
+        enteredSinceOpen = false
+        takeKeyboard()
     }
 
     /// `island://debug?rail=open[&tool=...]` opens the rail with `tool` selected (the first when nil) and holds it

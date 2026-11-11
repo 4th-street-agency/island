@@ -15,6 +15,8 @@ final class EdgeRailModel: ObservableObject {
     @Published var tabHidden = false
     /// A click on a tool icon; set by the controller, which decides between a card and the capture menu.
     var onToolClick: ((EdgeRailTool) -> Void)?
+    /// The tab's accessibility action: opens the rail without a pointer (stress test 2026-11-11).
+    var onTabActivate: (() -> Void)?
 
     init(tools: [EdgeRailTool], metrics: EdgeRailMetrics, cardHeight: CGFloat = 0) {
         self.state = EdgeRailState(tools: tools)

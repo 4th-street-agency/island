@@ -26,6 +26,12 @@ final class MediaKeyTap: @unchecked Sendable {
     private var runLoop: CFRunLoop?
     private var lastChange: (change: Change, at: Date)?
     private var lastBrightnessKey: Date?
+    /// The displays with a top island; nil while unknown, when every key counts as on one (stress test 2026-11-11).
+    private var topIslandDisplays: Set<CGDirectDisplayID>?
+
+    func setTopIslandDisplays(_ displays: Set<CGDirectDisplayID>?) {
+        lock.withLock { topIslandDisplays = displays }
+    }
 
     /// One tap run. Created on that run's own thread, used only there and only while its run loop runs, so a
     /// stop then start never shares press state with a callback still finishing on the old thread.
@@ -143,11 +149,16 @@ final class MediaKeyTap: @unchecked Sendable {
 
         let fine = flags.contains(.maskAlternate) && flags.contains(.maskShift)
         let device = key.key.isVolume ? AudioOutput.defaultDevice() : nil
-        let display = key.key.isVolume ? nil : Self.display(at: event.location)
+        // Volume is not tied to a display, so it follows the pointer's display too: the HUD has to show where the
+        // user is looking (Isaac 2026-11-11).
+        let pointerDisplay = Self.display(at: event.location)
+        let display = key.key.isVolume ? nil : pointerDisplay
+        let onTopIsland = lock.withLock { topIslandDisplays?.contains(pointerDisplay) ?? true }
         let context = MediaKeyContext(
             tapActive: isCurrent(run),
             volumeAvailable: device.map { key.key == .mute ? AudioOutput.canMute($0) : AudioOutput.canSetVolume($0) } ?? false,
-            brightnessAvailable: display.map(DisplayBrightness.canChange) ?? false)
+            brightnessAvailable: display.map(DisplayBrightness.canChange) ?? false,
+            pointerOnTopIsland: onTopIsland)
 
         let consume = run.presses.handle(key, fine: fine, context: context) { action in
             guard let change = apply(action, device: device, display: display) else { return false }
