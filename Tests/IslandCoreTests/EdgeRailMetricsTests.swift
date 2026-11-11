@@ -88,6 +88,83 @@ import Testing
         #expect(EdgeRailTool.media.tab == .media)
     }
 
+    // MARK: The left edge (Isaac 2026-11-11)
+
+    private static func mirrored(_ r: CGRect) -> CGRect {
+        CGRect(x: EdgeRailMetrics.width - r.maxX, y: r.minY, width: r.width, height: r.height)
+    }
+
+    /// Every frame on the left is the right edge frame mirrored about the window's vertical center line, on the
+    /// MacBook's 1088 tall visible frame with a full rail, centered and high up.
+    @Test func everyFrameOnTheLeftMirrorsTheRight() {
+        for anchor: CGFloat in [0.5, 0.1] {
+            let right = EdgeRailMetrics(height: 1088, toolCount: 9, anchor: anchor)
+            let left = EdgeRailMetrics(height: 1088, toolCount: 9, anchor: anchor, side: .left)
+            #expect(right.side == .right)
+            #expect(left.anchorY == right.anchorY)
+            #expect(left.handle == Self.mirrored(right.handle), "\(anchor)")
+            #expect(left.handleBounds == Self.mirrored(right.handleBounds), "\(anchor)")
+            #expect(left.hotZone == Self.mirrored(right.hotZone), "\(anchor)")
+            #expect(left.rail == Self.mirrored(right.rail), "\(anchor)")
+            for index in 0..<9 {
+                #expect(left.toolFrame(index) == Self.mirrored(right.toolFrame(index)), "\(anchor) \(index)")
+                for height: CGFloat in [220, 380, 420] {
+                    #expect(left.card(for: index, height: height) == Self.mirrored(right.card(for: index, height: height)))
+                }
+                let label = right.labelCenter(for: index)
+                #expect(left.labelCenter(for: index) == CGPoint(x: EdgeRailMetrics.width - label.x, y: label.y))
+            }
+        }
+    }
+
+    /// Flush with the screen's left edge: the handle and hot zone at x = 0, the rail 8 in, the label 10 and the card
+    /// 12 right of the rail.
+    @Test func theLeftEdgeHugsZero() {
+        let m = EdgeRailMetrics(height: 1088, toolCount: 9, side: .left)
+        #expect(m.handle == CGRect(x: 0, y: 516, width: 5, height: 56))
+        #expect(m.handleBounds.minX == 0)
+        #expect(m.hotZone == CGRect(x: 0, y: 484, width: 6, height: 120))
+        #expect(m.rail == CGRect(x: 8, y: 352, width: 44, height: 384))
+        // The label's leading edge, 10 right of the rail.
+        #expect(m.labelCenter(for: 2) == CGPoint(x: 62, y: 464))
+        #expect(m.card(for: 2, height: 220) == CGRect(x: 64, y: 436, width: 300, height: 220))
+    }
+
+    /// A non-finite anchor (pointer maths, a damaged stored value) is the middle, so the handle never vanishes
+    /// (stress test of main, 2026-11-11).
+    @Test func aNonFiniteAnchorIsTheMiddle() {
+        let middle = EdgeRailMetrics(height: 1088, toolCount: 9)
+        for bad in [CGFloat.nan, .infinity, -.infinity] {
+            for side in EdgeSide.allCases {
+                let m = EdgeRailMetrics(height: 1088, toolCount: 9, anchor: bad, side: side)
+                #expect(m.anchor == 0.5)
+                #expect(m.anchorY == 544)
+                #expect(m.handle == EdgeRailMetrics(height: 1088, toolCount: 9, side: side).handle)
+                #expect(m.rail.minY.isFinite && m.hotZone.minY.isFinite)
+            }
+            var changed = middle
+            changed.anchor = bad
+            #expect(changed.anchorY == 544)
+            #expect(changed.rail == middle.rail)
+        }
+    }
+
+    @Test func toolsAreFoundOnMirroredPoints() {
+        for anchor: CGFloat in [0.5, 0.1] {
+            let right = EdgeRailMetrics(height: 1088, toolCount: 9, anchor: anchor)
+            let left = EdgeRailMetrics(height: 1088, toolCount: 9, anchor: anchor, side: .left)
+            for x in stride(from: CGFloat(300), through: 380, by: 2) {
+                for y in stride(from: right.rail.minY - 4, through: right.rail.maxY + 4, by: 7) {
+                    let mirroredPoint = CGPoint(x: EdgeRailMetrics.width - x, y: y)
+                    #expect(left.toolIndex(at: mirroredPoint) == right.toolIndex(at: CGPoint(x: x, y: y)), "\(x),\(y)")
+                    #expect(left.toolIndex(nearestY: y) == right.toolIndex(nearestY: y))
+                }
+            }
+            #expect(left.toolIndex(at: CGPoint(x: 30, y: left.toolFrame(3).midY)) == 3)
+            #expect(left.toolIndex(at: CGPoint(x: 350, y: left.toolFrame(3).midY)) == nil)
+        }
+    }
+
     @Test func timingsMatchTheSpec() {
         #expect(EdgeRailMetrics.width == 380)
         #expect(EdgeRailMetrics.hoverDelay == 0.15)

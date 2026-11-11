@@ -63,8 +63,10 @@ public enum EdgeRailTool: String, CaseIterable, Sendable {
     }
 }
 
-/// Every frame of the right-edge rail, in points. Window local, top left origin; the window is `width` wide and as
-/// tall as the visible frame, flush right (Edge Rail spec, 2026-11-10).
+/// Every frame of the edge rail, in points. Window local, top left origin; the window is `width` wide and as tall as
+/// the visible frame, flush with the edge it lives on (Edge Rail spec, 2026-11-10). On the left edge (rail drag, Isaac
+/// 2026-11-11) every frame is the right edge frame mirrored about the window's vertical center line,
+/// x' = width - x - w: the handle and hot zone hug x = 0, the label and the card open to the right of the rail.
 public struct EdgeRailMetrics: Equatable, Sendable {
     public static let width: CGFloat = 380
     public static let hoverDelay: TimeInterval = 0.15
@@ -82,6 +84,7 @@ public struct EdgeRailMetrics: Equatable, Sendable {
     static let railPadding: CGFloat = 12
     static let edgeInset: CGFloat = 8
     static let screenMargin: CGFloat = 12
+    /// The handle's center stays this far from the visible frame's top and bottom; `EdgeDrop.anchor` clamps the same.
     static let anchorMargin: CGFloat = 40
     static let labelGap: CGFloat = 10
     static let cardGap: CGFloat = 12
@@ -90,40 +93,49 @@ public struct EdgeRailMetrics: Equatable, Sendable {
 
     public var height: CGFloat
     public var toolCount: Int
-    /// Where the handle sits as a fraction of the height; the middle until dragging lands.
+    /// Where the handle sits as a fraction of the height (`island.edgeAnchors`); the middle until a drag lands.
     public var anchor: CGFloat
+    public var side: EdgeSide
 
-    public init(height: CGFloat, toolCount: Int, anchor: CGFloat = 0.5) {
+    public init(height: CGFloat, toolCount: Int, anchor: CGFloat = 0.5, side: EdgeSide = .right) {
         self.height = height
         self.toolCount = max(0, toolCount)
-        self.anchor = anchor
+        self.anchor = Self.finite(anchor)
+        self.side = side
     }
+
+    /// A non-finite anchor is the middle: NaN or an infinity would put the handle and rail nowhere, out of reach
+    /// (stress test of main, 2026-11-11; a drag's pointer maths or a damaged stored value could make one).
+    static func finite(_ anchor: CGFloat) -> CGFloat { anchor.isFinite ? anchor : 0.5 }
 
     /// The handle's vertical center, kept 40 pt clear of the top and bottom.
     public var anchorY: CGFloat {
         let lower = Self.anchorMargin
         let upper = max(lower, height - Self.anchorMargin)
-        return min(max(height * anchor, lower), upper)
+        return min(max(height * Self.finite(anchor), lower), upper)
     }
 
     public var handle: CGRect {
-        CGRect(x: Self.width - Self.handleSize.width, y: anchorY - Self.handleSize.height / 2,
-               width: Self.handleSize.width, height: Self.handleSize.height)
+        placed(CGRect(x: Self.width - Self.handleSize.width, y: anchorY - Self.handleSize.height / 2,
+                      width: Self.handleSize.width, height: Self.handleSize.height))
     }
 
-    /// The handle plus its flares: the frame the sloped tab is drawn in, 8 taller above and below, same width.
+    /// The handle plus its flares: the frame the sloped tab is drawn in, 8 taller above and below, same width. At rest
+    /// this is also what takes the mouse, for a click or a drag (Isaac 2026-11-11).
     public var handleBounds: CGRect {
         handle.insetBy(dx: 0, dy: -Self.handleFlare)
     }
 
     /// The strip that wakes the rail: the handle's height plus 32 above and below.
     public var hotZone: CGRect {
-        CGRect(x: Self.width - Self.hotZoneWidth, y: handle.minY - Self.hotZoneReach,
-               width: Self.hotZoneWidth, height: Self.handleSize.height + 2 * Self.hotZoneReach)
+        placed(CGRect(x: Self.width - Self.hotZoneWidth, y: anchorY - Self.handleSize.height / 2 - Self.hotZoneReach,
+                      width: Self.hotZoneWidth, height: Self.handleSize.height + 2 * Self.hotZoneReach))
     }
 
     /// 44 wide, 8 in from the edge, centered on the anchor and clamped 12 inside the visible frame.
-    public var rail: CGRect {
+    public var rail: CGRect { placed(rightRail) }
+
+    private var rightRail: CGRect {
         let railHeight = 2 * Self.railPadding + CGFloat(toolCount) * Self.toolHeight
         let y = clampedY(anchorY - railHeight / 2, length: railHeight)
         return CGRect(x: Self.width - Self.edgeInset - Self.railWidth, y: y, width: Self.railWidth, height: railHeight)
@@ -154,18 +166,32 @@ public struct EdgeRailMetrics: Equatable, Sendable {
         return min(max(raw, 0), toolCount - 1)
     }
 
-    /// The label's anchor: x is its trailing edge, 10 left of the rail; y is the tool's center.
+    /// The label's anchor, y the tool's center: on the right edge x is its trailing edge, 10 left of the rail; on the
+    /// left edge x is its leading edge, 10 right of the rail.
     public func labelCenter(for index: Int) -> CGPoint {
-        CGPoint(x: rail.minX - Self.labelGap, y: toolFrame(index).midY)
+        let y = toolFrame(index).midY
+        return side == .left ? CGPoint(x: rail.maxX + Self.labelGap, y: y) : CGPoint(x: rail.minX - Self.labelGap, y: y)
     }
 
-    /// The card beside a tool: 12 left of the rail, top 8 above the tool, clamped 12 inside the visible frame and
-    /// shortened when taller than the room.
+    /// The card beside a tool: 12 into the screen from the rail, top 8 above the tool, clamped 12 inside the visible
+    /// frame and shortened when taller than the room.
     public func card(for index: Int, height cardHeight: CGFloat) -> CGRect {
         let room = max(0, height - 2 * Self.screenMargin)
         let h = min(cardHeight, Self.cardMaxHeight, room)
         let y = clampedY(toolFrame(index).minY - Self.cardLift, length: h)
-        return CGRect(x: rail.minX - Self.cardGap - Self.cardWidth, y: y, width: Self.cardWidth, height: h)
+        return placed(CGRect(x: rightRail.minX - Self.cardGap - Self.cardWidth, y: y, width: Self.cardWidth, height: h))
+    }
+
+    /// The same side with the handle within half a point: a drop that lands here changes nothing, so nothing is
+    /// written (review of feat/rail-drag, 2026-11-11).
+    public func isSamePlace(as other: EdgeRailMetrics) -> Bool {
+        side == other.side && abs(anchorY - other.anchorY) < 0.5
+    }
+
+    /// A right edge frame as it sits on this metrics' side.
+    private func placed(_ rect: CGRect) -> CGRect {
+        guard side == .left else { return rect }
+        return CGRect(x: Self.width - rect.maxX, y: rect.minY, width: rect.width, height: rect.height)
     }
 
     private func clampedY(_ y: CGFloat, length: CGFloat) -> CGFloat {

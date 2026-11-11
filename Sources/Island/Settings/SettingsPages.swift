@@ -58,7 +58,9 @@ struct GeneralSettings: View {
                               caption: IslandPlacement.default(isBuiltIn: entry.screen.isBuiltIn, cameraGap: entry.screen.cameraGap) == .rightEdge
                                   ? "This Mac has a Dynamic Island, so Island sits at the right edge here." : nil,
                               selection: placementBinding(for: entry.screen, uuid: entry.uuid)) {
+                        // Left edge joined with dragging the rail's tab (Isaac 2026-11-11).
                         Text("Top").tag(IslandPlacement.top)
+                        Text("Left edge").tag(IslandPlacement.leftEdge)
                         Text("Right edge").tag(IslandPlacement.rightEdge)
                     }
                 }

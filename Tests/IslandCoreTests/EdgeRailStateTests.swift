@@ -70,4 +70,56 @@ import Testing
         #expect(s.phase == .rest)
         #expect(s.selected == nil)
     }
+
+    // MARK: The tab (controller ruling on Isaac's rail drag, 2026-11-11)
+
+    /// A click on the resting tab opens the rail on the tool nearest the pointer, as the dwell does.
+    @Test func aClickOnTheTabOpensOnTheNearestTool() {
+        var s = fresh()
+        s.handle(.tabClicked(nearest: .agents))
+        #expect(s.phase == .open)
+        #expect(s.selected == .agents)
+        var first = fresh()
+        first.handle(.tabClicked(nearest: nil))
+        #expect(first.phase == .open)
+        #expect(first.selected == EdgeRailTool.allCases.first)
+    }
+
+    /// A plain click on the tab while the rail (or a card) is already open leaves it as it is.
+    @Test func aClickOnTheTabLeavesAnOpenRailOpen() {
+        var s = fresh()
+        s.handle(.dwelled(buttonsDown: false))
+        s.handle(.hovered(.timer))
+        s.handle(.tabClicked(nearest: .tray))
+        #expect(s.phase == .open)
+        #expect(s.selected == .timer)
+        s.handle(.clicked(.media))
+        s.handle(.tabClicked(nearest: .tray))
+        #expect(s.phase == .card(.media))
+        #expect(s.selected == .media)
+    }
+
+    @Test func aClickOnTheTabOfAnEmptyRailDoesNothing() {
+        var s = fresh()
+        s.tools = []
+        s.handle(.tabClicked(nearest: nil))
+        #expect(s.phase == .rest)
+    }
+
+    /// The tab lifting folds the rail and any card away at once; the selection stays for the next open.
+    @Test func liftingTheTabClosesTheRailAndItsCard() {
+        var open = fresh()
+        open.handle(.dwelled(buttonsDown: false))
+        open.handle(.hovered(.calendar))
+        open.handle(.tabLifted)
+        #expect(open.phase == .rest)
+        #expect(open.selected == .calendar)
+        var card = fresh()
+        card.handle(.open(.tray))
+        card.handle(.tabLifted)
+        #expect(card.phase == .rest)
+        var rest = fresh()
+        rest.handle(.tabLifted)
+        #expect(rest.phase == .rest)
+    }
 }

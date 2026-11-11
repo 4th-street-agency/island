@@ -1,4 +1,5 @@
 import SwiftUI
+import IslandCore
 
 /// The rail's resting handle: a tab flush with the screen's right edge whose left end is fully rounded and whose
 /// top and bottom ends slope out into the screen edge (Isaac 2026-11-10, "round out the ends of the side tab and
@@ -56,5 +57,18 @@ struct EdgeRailHandleOutline: Shape {
 
     func path(in rect: CGRect) -> Path {
         EdgeRailHandleShape(flare: flare).outline(in: rect)
+    }
+}
+
+/// The resting tab as drawn: black, with a 1 pt outline at 16% white that stops at the flare tips. Drawn for the right
+/// edge; on the left edge it is flipped about its vertical center (Isaac 2026-11-11). The rail window and the floating
+/// copy a drag moves both draw this.
+struct EdgeRailTab: View {
+    var body: some View {
+        EdgeRailHandleShape(flare: EdgeRailMetrics.handleFlare)
+            .fill(Color.black)
+            .overlay(
+                EdgeRailHandleOutline(flare: EdgeRailMetrics.handleFlare)
+                    .stroke(Color.white.opacity(0.16), lineWidth: 1))
     }
 }

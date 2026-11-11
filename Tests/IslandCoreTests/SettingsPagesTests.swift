@@ -89,8 +89,10 @@ import Testing
             .breaksStateDay, .breaksStateSnoozes, .breaksStateSkipped, .breaksStatePausedUntil, .breaksStateFocus,
             .breaksStateNumber, .breaksStateLastTaken, .breaksStateMisses, .breaksStateSavedAt,
             .onboardingCompleted, .heldPermissions, .captureLastArea, .annotateLastTool, .annotateStyles, .breaksArtQueue, .breaksMufflePermission, .breaksPauseMedia, .captureBubbleOrigin,
-            .displayName,
+            .displayName, .edgeAnchors,
         ])
+        // Set by dragging the rail's tab, not by a control (Isaac 2026-11-11).
+        #expect(SettingsPage.placement(of: .edgeAnchors) == .stored(.general))
         #expect(SettingsPage.placement(of: .breaksStateFocus) == .stored(.breaks))
         #expect(SettingsPage.placement(of: .onboardingCompleted) == .stored(.general))
         #expect(SettingsPage.placement(of: .displayName) == .stored(.general))

@@ -9,6 +9,9 @@ public enum PrefKey: String, CaseIterable, Sendable {
     case displayName = "island.displayName"
     /// Where the island sits on each display, `PlacementStore` ("UUID=right,UUID=top"); "" is every display's default.
     case placements = "island.placements"
+    /// Where the rail's handle sits on each display, `EdgeAnchorStore` ("UUID=0.42"), set by dragging the tab
+    /// (Isaac 2026-11-11); "" is the middle everywhere.
+    case edgeAnchors = "island.edgeAnchors"
     case hideInFullScreen = "island.hideInFullScreen"
     case hideFromScreenCapture = "island.hideFromScreenCapture"
     case contrastOutline = "island.contrastOutline"

@@ -10,6 +10,11 @@ public enum EdgeRailInput: Equatable, Sendable {
     case escape
     /// A hotkey or menu command: straight to that tool's card, from rest or from the open rail.
     case open(EdgeRailTool)
+    /// A click on the resting tab: opens the rail on the tool nearest the pointer (the first when nil), as a dwell
+    /// does; on a rail or card already open it changes nothing (controller ruling on Isaac's rail drag, 2026-11-11).
+    case tabClicked(nearest: EdgeRailTool?)
+    /// The tab was held 0.25 s and lifted: the rail and any card fold away at that moment (same ruling).
+    case tabLifted
 }
 
 /// Rest, open and card state of the edge rail. Pure: the window controller feeds it inputs and draws the phase.
@@ -52,8 +57,12 @@ public struct EdgeRailState: Equatable, Sendable {
             guard isOpen, tools.contains(tool) else { return }
             selected = tool
             phase = .card(tool)
-        case .left, .escape:
+        case .left, .escape, .tabLifted:
             phase = .rest
+        case .tabClicked(let nearest):
+            guard phase == .rest, let first = tools.first else { return }
+            phase = .open
+            selected = nearest.flatMap { tools.contains($0) ? $0 : nil } ?? first
         case .open(let tool):
             guard tools.contains(tool) else { return }
             selected = tool
