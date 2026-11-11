@@ -52,7 +52,7 @@ So on this display Island moves out of the native island's way, to the right edg
 | Rail | 44 wide, 40 per tool plus 12 top and bottom | 8 in from the edge, centered on `anchorY`, clamped inside the visible frame |
 | Label | text, 11 pt semibold, tracked 1.2, uppercase, #FFD60A, on a faint backing (black at 42%, radius 6, padding 3 by 8; Isaac 2026-11-10) | 10 left of the rail, centered on the selected tool |
 | Card | 300 x up to 420 | 12 left of the rail, top aligned with the selected tool, clamped inside the visible frame |
-| Edge chips | 40 wide, 40 tall (a notice 52), left corners rounded 14, right edge square | flush with the edge, 6 apart: notices stacked upward from 6 above the handle, live indicators downward from 6 below it |
+| Edge chips | full pills, 40 wide (a notice 52 tall), centred on the rail's column 10 pt in from the edge (Isaac 2026-11-11) | 6 apart: notices stacked upward from 6 above the handle, live indicators downward from 6 below it |
 
 `anchorY` defaults to the middle of the visible frame and is stored per display when the tab is dropped (`island.edgeAnchors`, see "Moving the rail"). A non-finite anchor is the middle (stress test of main, 2026-11-11).
 

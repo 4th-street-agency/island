@@ -56,16 +56,17 @@ struct EdgeRailView: View {
         let frames = model.metrics.chipFrames(above: lists.above.map(\.isNotice), below: lists.below.map(\.isNotice))
         let shown = Array(zip(lists.above, frames.above)) + Array(zip(lists.below, frames.below))
         let hidden = model.state.isOpen || model.tabHidden
-        let toward: Edge = model.metrics.side == .left ? .leading : .trailing
+        // Out past the edge by the chip's width and its 10 pt inset, so it starts fully off screen.
+        let out: CGFloat = model.metrics.side == .left ? -50 : 50
         return ZStack(alignment: .topLeading) {
             ForEach(shown, id: \.0.id) { chip, frame in
-                EdgeChipView(chip: chip, side: model.metrics.side)
+                EdgeChipView(chip: chip)
                     .frame(width: frame.width, height: frame.height)
                     .offset(x: frame.minX, y: frame.minY)
                     .transition(reduceMotion
                         ? .opacity
-                        : .asymmetric(insertion: .move(edge: toward).animation(IslandMotion.peekOpen.animation),
-                                      removal: .move(edge: toward).animation(IslandMotion.peekClose.animation)))
+                        : .asymmetric(insertion: .offset(x: out).animation(IslandMotion.peekOpen.animation),
+                                      removal: .offset(x: out).animation(IslandMotion.peekClose.animation)))
             }
         }
         .frame(width: EdgeRailMetrics.width, height: model.metrics.height, alignment: .topLeading)

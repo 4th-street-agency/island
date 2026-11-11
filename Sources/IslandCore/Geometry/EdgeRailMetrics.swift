@@ -187,13 +187,13 @@ public struct EdgeRailMetrics: Equatable, Sendable {
         return placed(CGRect(x: rightRail.minX - Self.cardGap - Self.cardWidth, y: y, width: Self.cardWidth, height: h))
     }
 
-    /// The chip frames, flush with the screen edge. Each Bool says whether that chip is a notice (52 tall, else 40).
+    /// The chip frames, centred on the rail's column (10 pt in from the edge; Isaac 2026-11-11). Each Bool says whether that chip is a notice (52 tall, else 40).
     /// `above` stacks upward from 6 over the handle bounds, nearest first; `below` stacks downward from 6 under them.
     /// A chip that would come within 12 pt of the visible frame's top or bottom is left out with every chip after it:
     /// the lists run highest ranked first, so the lowest ranked go (Edge Rail step 3, 2026-11-11).
     public func chipFrames(above: [Bool], below: [Bool]) -> (above: [CGRect], below: [CGRect]) {
         let bounds = handleBounds
-        let x = Self.width - Self.chipWidth
+        let x = Self.width - Self.edgeInset - Self.railWidth / 2 - Self.chipWidth / 2
         func length(_ isNotice: Bool) -> CGFloat { isNotice ? Self.noticeChipHeight : Self.chipHeight }
         var upper: [CGRect] = []
         var top = bounds.minY - Self.chipGap

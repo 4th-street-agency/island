@@ -184,26 +184,26 @@ import Testing
         let m = EdgeRailMetrics(height: 1088, toolCount: 9)
         let f = m.chipFrames(above: [true], below: [false, false])
         // Above: 6 over 508 is 502, a 52 tall notice reaches up to 450. Below: 6 under 580 is 586, then 632.
-        #expect(f.above == [CGRect(x: 340, y: 450, width: 40, height: 52)])
-        #expect(f.below == [CGRect(x: 340, y: 586, width: 40, height: 40),
-                            CGRect(x: 340, y: 632, width: 40, height: 40)])
+        #expect(f.above == [CGRect(x: 330, y: 450, width: 40, height: 52)])
+        #expect(f.below == [CGRect(x: 330, y: 586, width: 40, height: 40),
+                            CGRect(x: 330, y: 632, width: 40, height: 40)])
     }
 
     @Test func mixedHeightsStackNearestFirst() {
         let m = EdgeRailMetrics(height: 1088, toolCount: 9)
         let f = m.chipFrames(above: [false, true], below: [true, false])
-        #expect(f.above == [CGRect(x: 340, y: 462, width: 40, height: 40),
-                            CGRect(x: 340, y: 404, width: 40, height: 52)])
-        #expect(f.below == [CGRect(x: 340, y: 586, width: 40, height: 52),
-                            CGRect(x: 340, y: 644, width: 40, height: 40)])
+        #expect(f.above == [CGRect(x: 330, y: 462, width: 40, height: 40),
+                            CGRect(x: 330, y: 404, width: 40, height: 52)])
+        #expect(f.below == [CGRect(x: 330, y: 586, width: 40, height: 52),
+                            CGRect(x: 330, y: 644, width: 40, height: 40)])
     }
 
     @Test func chipsOnTheLeftEdgeAreMirrored() {
         let m = EdgeRailMetrics(height: 1088, toolCount: 9, side: .left)
         let f = m.chipFrames(above: [true], below: [false, false])
-        #expect(f.above == [CGRect(x: 0, y: 450, width: 40, height: 52)])
-        #expect(f.below == [CGRect(x: 0, y: 586, width: 40, height: 40),
-                            CGRect(x: 0, y: 632, width: 40, height: 40)])
+        #expect(f.above == [CGRect(x: 10, y: 450, width: 40, height: 52)])
+        #expect(f.below == [CGRect(x: 10, y: 586, width: 40, height: 40),
+                            CGRect(x: 10, y: 632, width: 40, height: 40)])
     }
 
     @Test func noChipsGiveNoFrames() {
@@ -218,7 +218,7 @@ import Testing
         let m = EdgeRailMetrics(height: 1088, toolCount: 9, anchor: 0.25)
         let f = m.chipFrames(above: [false, false, false, false, true, false], below: [])
         #expect(f.above.map(\.minY) == [190, 144, 98, 52])
-        #expect(f.above.allSatisfy { $0.height == 40 && $0.minX == 340 })
+        #expect(f.above.allSatisfy { $0.height == 40 && $0.minX == 330 })
     }
 
     @Test func aTabAtTheTopHasNoRoomAbove() {
@@ -239,7 +239,7 @@ import Testing
         // a plain chip (40) would start at 18 and fit, but it comes after the notice, so it goes too.
         let m = EdgeRailMetrics(height: 200, toolCount: 9)
         #expect(m.chipFrames(above: [true, false], below: []).above.isEmpty)
-        #expect(m.chipFrames(above: [false, true], below: []).above == [CGRect(x: 340, y: 18, width: 40, height: 40)])
+        #expect(m.chipFrames(above: [false, true], below: []).above == [CGRect(x: 330, y: 18, width: 40, height: 40)])
     }
 
     @Test func aChipThatFitsAfterOneThatDoesNotIsStillDroppedBelow() {
@@ -247,7 +247,7 @@ import Testing
         // notice (52) would end at 194, too low; a plain chip would end at 182 and fit, but follows the notice.
         let m = EdgeRailMetrics(height: 200, toolCount: 9)
         #expect(m.chipFrames(above: [], below: [true, false]).below.isEmpty)
-        #expect(m.chipFrames(above: [], below: [false, true]).below == [CGRect(x: 340, y: 142, width: 40, height: 40)])
+        #expect(m.chipFrames(above: [], below: [false, true]).below == [CGRect(x: 330, y: 142, width: 40, height: 40)])
     }
 
     @Test func aChipExactlyOnTheMarginStays() {
@@ -255,8 +255,8 @@ import Testing
         // both exactly 12 inside the frame; a second chip each way does not fit.
         let m = EdgeRailMetrics(height: 188, toolCount: 9)
         let f = m.chipFrames(above: [false, false], below: [false, false])
-        #expect(f.above == [CGRect(x: 340, y: 12, width: 40, height: 40)])
-        #expect(f.below == [CGRect(x: 340, y: 136, width: 40, height: 40)])
+        #expect(f.above == [CGRect(x: 330, y: 12, width: 40, height: 40)])
+        #expect(f.below == [CGRect(x: 330, y: 136, width: 40, height: 40)])
     }
 
     @Test func aBelowStackNearTheBottomIsCutToWhatFits() {
