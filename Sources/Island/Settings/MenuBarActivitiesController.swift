@@ -158,12 +158,11 @@ final class PassThroughHostingView<Content: View>: NSHostingView<Content> {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
-/// One item's look (Isaac 2026-11-11): a black capsule like the one macOS draws for Now Playing in the menu bar, 22 pt
-/// tall with 8 pt side padding, holding a 14 pt progress ring (the child circle's own `ProgressRing`, at
-/// `ChildGlyph.ringWidth`) or else the activity's symbol in its tint, then the short value in 12 pt monospaced digits
-/// when there is one. The button around it carries the tooltip and the spoken label. Measured 2026-11-11 on macOS 26:
-/// the menu bar composites status items additively, so the black capsule does not show over the wallpaper (a red one
-/// showed, washed toward white); the content still reads.
+/// One item's look: plain, like the other menu bar items (Isaac 2026-11-12, after a black capsule like the one macOS
+/// draws for Now Playing did not show: the menu bar composites status items additively, measured 2026-11-11). A 14 pt
+/// progress ring (the child circle's own `ProgressRing`, at `ChildGlyph.ringWidth`) or else the activity's symbol in
+/// its tint, then the short value in 12 pt monospaced digits when there is one, 8 pt clear each side. The button around
+/// it carries the tooltip and the spoken label.
 struct MenuBarActivityView: View {
     @ObservedObject var content: MenuBarActivityContent
 
@@ -172,10 +171,10 @@ struct MenuBarActivityView: View {
     static let glyph: CGFloat = 14
     static let spacing: CGFloat = 5
     static let valueSize: CGFloat = 12
-    /// Clear space left and right of the capsule inside its item, so neighbouring capsules never touch.
+    /// Clear space left and right of the content inside its item, so neighbouring items never touch.
     static let outerInset: CGFloat = 2
 
-    /// The capsule's width for a chip: the padding, the glyph and, with a value, the gap and the value's width.
+    /// The content's width for a chip: the padding, the glyph and, with a value, the gap and the value's width.
     static func width(of chip: EdgeChip) -> CGFloat {
         guard let value = chip.value else { return 2 * padding + glyph }
         let font = NSFont.monospacedDigitSystemFont(ofSize: valueSize, weight: .semibold)
@@ -200,7 +199,6 @@ struct MenuBarActivityView: View {
         }
         .padding(.horizontal, Self.padding)
         .frame(width: Self.width(of: chip), height: Self.height)
-        .background(Capsule(style: .continuous).fill(Color.black))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityHidden(true)
     }

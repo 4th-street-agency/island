@@ -87,7 +87,7 @@ A file drag reaching the hot zone opens the rail with the Tray tool selected and
 
 ### Live activities in the menu bar
 
-Isaac 2026-11-11: the edge chips (live activities and notices as pills above and below the tab) are removed; the rail is the tab and its tools again. Live activities show as menu bar items instead, built by the menu bar activities plan (`docs/superpowers/plans/2026-11-11-menu-bar-activities.md`). The arbiter, `ActivityArbiter.ranked` and `EdgeChips.make` stay as the source those items read: `EdgeChips.menuBar` gives one black capsule item per activity (`MenuBarActivitiesController`).
+Isaac 2026-11-11: the edge chips (live activities and notices as pills above and below the tab) are removed; the rail is the tab and its tools again. Live activities show as menu bar items instead, built by the menu bar activities plan (`docs/superpowers/plans/2026-11-11-menu-bar-activities.md`). The arbiter, `ActivityArbiter.ranked` and `EdgeChips.make` stay as the source those items read: `EdgeChips.menuBar` gives one item per activity (`MenuBarActivitiesController`), drawn plain: a symbol or ring and a short value, no capsule. The menu bar blends status item content, so a black fill does not show; Isaac kept the plain look (2026-11-12).
 
 - **When.** The items show only while some display has a rail and Island is not hidden (Hide Island removes them).
 - **At most 3.** Left to right: the ongoing activities, lowest ranked on the left (one per kind); then the waiting agents that are not the primary (`.agentWaiting`, neither ongoing nor a notice, so a peek no longer pushes one out); then the primary notice or waiting one, rightmost. Over 3, the lowest ranked ongoing ones go first, then the lowest waiting agents; the primary is never dropped.
