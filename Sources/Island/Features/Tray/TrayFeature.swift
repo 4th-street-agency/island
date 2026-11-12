@@ -206,12 +206,23 @@ final class TrayFeature: ObservableObject, IslandFeature {
         NotificationCenter.default.post(name: Self.copiesDeleted, object: self, userInfo: [Self.foldersKey: folders])
     }
 
-    func open(_ item: TrayItem) {
-        // Opening hands the item to another app: the selection (and the panel's hold on it) ends here.
+    /// A double click or the menu's Open: a screenshot opens in the Annotate editor rather than Preview while Capture is
+    /// on (Isaac 2026-11-12); anything else, or `inDefaultApp`, opens in its default app.
+    func open(_ item: TrayItem, inDefaultApp: Bool = false) {
+        // Opening hands the item to another app or the editor: the selection (and the panel's hold on it) ends here.
         clearSelection()
         guard !isMissing(item) else { return reportMissing([item]) }
+        if !inDefaultApp, FeatureSwitch.capture.isOn, let edit = onEdit, TrayItem.markupTarget([item]) != nil {
+            return edit(item)
+        }
         if let url = store.fileURL(for: item) { NSWorkspace.shared.open(url) }
         else if let link = item.link, let url = URL(string: link) { NSWorkspace.shared.open(url) }
+    }
+
+    /// The name of the app that opens `item` outside Island, for the card menu ("Open in Preview").
+    func defaultAppName(for item: TrayItem) -> String? {
+        guard let url = store.fileURL(for: item), let app = NSWorkspace.shared.urlForApplication(toOpen: url) else { return nil }
+        return FileManager.default.displayName(atPath: app.path).replacingOccurrences(of: ".app", with: "")
     }
 
     func reveal(_ item: TrayItem) {

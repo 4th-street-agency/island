@@ -260,8 +260,14 @@ struct TrayCard: View {
             addCopyAndRemove(to: menu, ids: [item.id], tray: tray, copy: false)
             return menu
         }
-        menu.addItem(CaptureMenuItem(title: "Open") { tray.open(item) })
-        if item.isImageFile, FeatureSwitch.capture.isOn, let edit = tray.onEdit { menu.addItem(CaptureMenuItem(title: "Edit") { edit(item) }) }
+        if item.isImageFile, FeatureSwitch.capture.isOn, tray.onEdit != nil {
+            // A screenshot opens in the editor; its default app stays one item away (Isaac 2026-11-12).
+            menu.addItem(CaptureMenuItem(title: "Markup") { tray.open(item) })
+            let app = tray.defaultAppName(for: item).map { "Open in \($0)" } ?? "Open in Default App"
+            menu.addItem(CaptureMenuItem(title: app) { tray.open(item, inDefaultApp: true) })
+        } else {
+            menu.addItem(CaptureMenuItem(title: "Open") { tray.open(item) })
+        }
         if item.kind == .file || item.kind == .image {
             menu.addItem(CaptureMenuItem(title: "Reveal in Finder") { tray.reveal(item) })
         }
