@@ -33,6 +33,13 @@ public extension TrayItem {
 
     /// An image Island can edit, paste as image data or stack: kind image and not a movie.
     var isImageFile: Bool { kind == .image && !isMovie }
+
+    /// What the selection bar's Markup button opens in the Annotate editor: the selection when it is exactly one
+    /// image, else nothing (Isaac 2026-11-12).
+    static func markupTarget(_ selected: [TrayItem]) -> TrayItem? {
+        guard selected.count == 1, let item = selected.first, item.isImageFile else { return nil }
+        return item
+    }
 }
 
 /// The tray's index (index.json) and its copied files (one folder per item).
