@@ -68,9 +68,13 @@ extension AppModel {
         case "done": annotate.doneAll()
         default: break
         }
-        // `tray=selectall`, `copy` and `clear` drive the tray selection (for checks without a mouse).
+        // `tray=selectall`, `selectimage` (the first image alone), `markup` (its Markup button), `copy` and `clear` drive the
+        // tray selection (for checks without a mouse).
         switch query["tray"] {
         case "selectall": tray.selectAll()
+        case "selectimage":
+            if let image = tray.items.first(where: \.isImageFile) { tray.click([image.id], modifiers: []) }
+        case "markup": tray.markupSelection()
         case "copy": tray.copySelection()
         case "clear": tray.clearSelection()
         default: break

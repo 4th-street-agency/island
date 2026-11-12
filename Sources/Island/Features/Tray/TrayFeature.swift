@@ -354,6 +354,19 @@ final class TrayFeature: ObservableObject, IslandFeature {
         onSelectionChange?()
     }
 
+    /// The one selected screenshot the selection bar's Markup button opens, when Capture is on (Isaac 2026-11-12).
+    var markupItem: TrayItem? {
+        guard FeatureSwitch.capture.isOn, onEdit != nil else { return nil }
+        return TrayItem.markupTarget(selectedItems)
+    }
+
+    /// Opens the selected screenshot in the Annotate editor, as the card menu's Edit does, and clears the selection.
+    func markupSelection() {
+        guard let item = markupItem, let edit = onEdit else { return }
+        clearSelection()
+        edit(item)
+    }
+
     func isOpen(_ entry: TrayEntry) -> Bool {
         TrayStacks.isOpen(entry, in: openStacks)
     }

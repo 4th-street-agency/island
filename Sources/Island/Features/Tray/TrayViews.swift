@@ -383,17 +383,33 @@ struct SelectionBar: View {
     @ObservedObject var tray: TrayFeature
 
     var body: some View {
+        // With Markup's fourth pill the 300 pt rail card has no room for the count, so the bar drops it whole rather
+        // than squeezing it to nothing (Isaac 2026-11-12); the island's wider panel keeps it.
+        ViewThatFits(in: .horizontal) {
+            bar(count: true)
+            bar(count: false)
+        }
+    }
+
+    private func bar(count: Bool) -> some View {
         HStack(spacing: 6) {
-            // In the edge rail's card a three digit count ran about 4 pt past the page beside the fixed pills, so the
-            // count shrinks a little rather than overflowing (review of feat/rail-polish, 2026-11-11).
-            Text("\(tray.selection.count) selected")
-                .font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
-                .lineLimit(1).minimumScaleFactor(0.75)
-                .layoutPriority(1)
-            Spacer(minLength: 4)
+            if count {
+                // In the edge rail's card a three digit count ran about 4 pt past the page beside the fixed pills, so
+                // the count shrinks a little rather than overflowing (review of feat/rail-polish, 2026-11-11).
+                Text("\(tray.selection.count) selected")
+                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                    .lineLimit(1).minimumScaleFactor(0.75)
+                    .layoutPriority(1)
+            }
+            Spacer(minLength: count ? 4 : 0)
             Group {
                 Button("Copy") { tray.copySelection() }
                     .buttonStyle(TimerPillStyle(fill: .accentColor, foreground: .white, height: 22, font: 11))
+                // One selected screenshot opens in the Annotate editor (Isaac 2026-11-12).
+                if tray.markupItem != nil {
+                    Button("Markup") { tray.markupSelection() }
+                        .buttonStyle(TimerPillStyle(fill: .white.opacity(0.12), foreground: .white.opacity(0.85), height: 22, font: 11))
+                }
                 Button("Remove") { tray.removeSelection() }
                     .buttonStyle(TimerPillStyle(fill: .white.opacity(0.12), foreground: .white.opacity(0.85), height: 22, font: 11))
                 Button("Done") { tray.clearSelection() }
