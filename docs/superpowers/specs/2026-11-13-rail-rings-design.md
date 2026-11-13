@@ -78,11 +78,18 @@ Claude's calls on the rings (builder check, 2026-11-13):
 
 A ring whose tool is switched off in General, Features is left out and the rail is one row shorter.
 
-**Empty and paused rings (Isaac 2026-11-13: "Dim ring with a dash")**: the slot always stays, so the rail never changes
-height while he looks at it. With nothing live (no player, no call coming, breaks off for the day) the ring is the bare
-track at 50% opacity and the value is a dash. A paused song or paused breaks (any pause: smart, idle, manual) keep
-their progress and value, dimmed to 50%. Claude's calls: a live stream with no duration is a full ring with a dash; the
-pre-break countdown and an ongoing break show a full ring and `now`.
+**Rings not in use are hidden (Isaac 2026-11-13: "hide the ring if not in use, not dim")**: a ring shows only while
+its tool has something live, and the rest rail is one 48 pt row shorter for each hidden ring; the change in height
+animates with the same springs as opening and closing. Nothing is ever drawn dimmed. Claude's calls on "in use":
+music, a track is playing (paused or no player hides it; a live stream with no duration shows a full ring and a dash);
+call, `EventPicker.next` has an event (none left today hides it); break, breaks are on (switched off or done for the
+day hides it; any pause keeps it, undimmed, with the clock where it stopped; the pre-break countdown and an ongoing
+break show a full ring and `now`).
+
+Claude's calls on the hidden rings' tools: the open rail still reaches every enabled tool, so a hidden ring's tool
+appears as a plain 36 pt icon row at the top of the tools below the divider, in ring order (Now Playing, Calendar,
+Breaks), before Timer. With all three rings hidden, the rest rail is the two shoulders around a 24 pt body with nothing
+in it, so there is always something to point at and drag.
 
 ## Behavior
 
@@ -94,7 +101,7 @@ pre-break countdown and an ongoing break show a full ring and `now`.
 - **Close**: `closeDelay` (0.3 s) after the pointer leaves the rail, label or card, the tools fade out first (0.12 s),
   then the body shrinks with no overshoot (0.38 s).
 - **No room below (Isaac 2026-11-13: "Limit how low it rests")**: the rail always opens downward and its rings never
-  move. Its rest position is clamped so the open rail (with the current tool count) fits 12 pt above the visible
+  move. Its rest position is clamped so the open rail (with every enabled tool, its tallest form) fits 12 pt above the visible
   frame's bottom; a drop lower lands at the lowest allowed place, and a saved anchor below it is read as that place.
 - **Anchor meaning**: `island.edgeAnchors` keeps its stored fraction; it now places the rest rail's vertical center
   (Claude's call), clamped as above and 12 pt from the top.
