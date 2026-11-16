@@ -1,14 +1,14 @@
 import SwiftUI
 import IslandCore
 
-/// The rail window's content. The handle is always drawn: black with a light hairline and the left end fully rounded
-/// and its top and bottom ends sloping out into the screen edge (Edge Rail spec, 2026-11-10; slope per Isaac
-/// 2026-11-10). Open, the rail of tool icons slides in from the edge (`hoverIn` opening, `collapse` closing, as the
-/// prototype's 64 pt slide and 0.9 scale) and the selected tool is named in a yellow label. Everything is placed in
-/// window local, top left origin points. On the left edge (Isaac 2026-11-11) the tab, the slides and the scale anchors
-/// mirror, always toward and away from the screen edge the rail lives on. With Reduce Motion the rail and the card
-/// only fade, as the island's content does (`Transitions`), and Increase Contrast strengthens every outline
-/// (`EdgeRailInk`; stress test 2026-11-11).
+/// The rail window's content (rail rings design, 2026-11-13). The rail is one black `EdgeRailShape` 36 wide and flush
+/// with the screen edge, always drawn: at rest its body holds the ring rows; open, the same shape grows downward from a
+/// top that never moves, so the rings stay put, and the divider and the tool rows sharpen in below them. The selected
+/// tool is named in a yellow label and its card opens beside the rail. Everything is placed in window local, top left
+/// origin points. On the left edge (Isaac 2026-11-11) the shape, the label and the card mirror, always toward and away
+/// from the screen edge the rail lives on. With Reduce Motion nothing springs or grows: the open rail fades in over the
+/// rest rail at full size, and the card fades, as the island's content does (`Transitions`). Increase Contrast
+/// strengthens every outline (`EdgeRailInk`; stress test 2026-11-11).
 struct EdgeRailView: View {
     @ObservedObject var model: EdgeRailModel
     /// Handed to the card, which observes it itself: the rail does not redraw on every publish (step 2 ledger minor).
@@ -16,80 +16,143 @@ struct EdgeRailView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityDifferentiateWithoutColor) private var withoutColor
+    /// The body the shape draws, moved to `target`'s on the rail's springs by `grow`. Nil until the view appears.
+    @State private var drawnBody: CGFloat?
+
+    /// What the shape's body should be: the open body while the rail is open, else the rest body.
+    private struct Target: Equatable {
+        var open: Bool
+        var body: CGFloat
+    }
+
+    private var target: Target {
+        let open = model.state.isOpen
+        return Target(open: open, body: open ? model.metrics.openBodyHeight : model.metrics.restBodyHeight)
+    }
 
     var body: some View {
-        let bounds = model.metrics.restRail
+        let metrics = model.metrics
         let open = model.state.isOpen
         ZStack(alignment: .topLeading) {
-            // A stand-in for the rest rail until it is drawn (rail rings, 2026-11-13).
-            Rectangle().fill(Color.black)
-                .frame(width: bounds.width, height: bounds.height)
-                .scaleEffect(x: model.metrics.side == .left ? -1 : 1, y: 1)
-                .offset(x: bounds.minX, y: bounds.minY)
+            rail(open: open)
+                .offset(x: metrics.restRail.minX, y: metrics.restRail.minY)
                 // While a floating copy is dragged or snapping, this one waits out of sight.
                 .opacity(model.tabHidden ? 0 : 1)
-                // The only way into the rail without a pointer (stress test 2026-11-11).
-                .accessibilityElement()
-                .accessibilityLabel("Island")
-                .accessibilityHint("Shows the Island tools")
-                .accessibilityAddTraits(.isButton)
-                .accessibilityAction { model.onTabActivate?() }
-                .accessibilityHidden(open || model.tabHidden)
-            rail(open: open)
             card
             EdgeRailLabel(model: model, shown: open && cardTool == nil)
                 // The rail's buttons already carry the names.
                 .accessibilityHidden(true)
         }
-        .frame(width: EdgeRailMetrics.width, height: model.metrics.height, alignment: .topLeading)
+        .frame(width: EdgeRailMetrics.width, height: metrics.height, alignment: .topLeading)
         // Hidden as the island is (`IslandRootView`); the controller has already closed the rail and stops the dwell.
         .opacity(model.hidden ? 0 : 1)
         .accessibilityHidden(model.hidden)
+        .onAppear { drawnBody = target.body }
+        .onChange(of: target) { old, new in grow(from: old, to: new) }
     }
 
-    /// The screen edge the rail lives on, for the scale anchors.
+    /// Moves the drawn body to `new`'s (rail rings design, 2026-11-13). Opening grows on `railOpen`; closing shrinks on
+    /// `railClose` once the tools have faded (`EdgeRailMotion.shrinkDelay`); a ring coming or going at rest grows on
+    /// `railOpen` or shrinks on `railClose` at once. With Reduce Motion the body is set plainly: nothing grows.
+    private func grow(from old: Target, to new: Target) {
+        guard !reduceMotion else {
+            var plain = Transaction()
+            plain.disablesAnimations = true
+            withTransaction(plain) { drawnBody = new.body }
+            return
+        }
+        let animation: Animation
+        if old.open != new.open {
+            animation = new.open ? IslandMotion.railOpen.animation
+                                 : IslandMotion.railClose.animation.delay(EdgeRailMotion.shrinkDelay)
+        } else {
+            animation = new.body >= old.body ? IslandMotion.railOpen.animation : IslandMotion.railClose.animation
+        }
+        withAnimation(animation) { drawnBody = new.body }
+    }
+
+    /// The edge this rail lives on, for the card's scale anchor.
     private var edge: UnitPoint { model.metrics.side == .left ? .leading : .trailing }
 
-    /// 44 wide, black, fully rounded, 1 pt outline at 12% white; one 40 pt row per tool. The tool whose card is open
-    /// is the selected one for VoiceOver; with Differentiate Without Color the yellow icon also sits on a disc.
+    /// The rail in its own frame at `restRail`'s origin, 36 wide and as tall as the open rail: the rest rail with its
+    /// rings, the divider and the tool rows over it. With Reduce Motion the rest rail stays as drawn and a second copy
+    /// at the open size, carrying the divider and the tools, fades in over it in `reducedMotionDuration` and out the
+    /// same way.
     private func rail(open: Bool) -> some View {
-        let rail = model.metrics.openRail
-        // Closed, it waits 64 pt out toward the screen edge; with Reduce Motion it fades in place.
-        let tucked: CGFloat = reduceMotion ? 0 : (model.metrics.side == .left ? -64 : 64)
+        let metrics = model.metrics
+        let rings = model.restRings
+        let voiceOver = EdgeRailRestRail.VoiceOver(
+            railShown: !open && !model.tabHidden,
+            onRail: { model.onTabActivate?() },
+            onRing: { tool in model.onRingActivate?(tool) })
+        return ZStack(alignment: .topLeading) {
+            if reduceMotion {
+                EdgeRailRestRail(rings: rings, restBody: metrics.restBodyHeight, side: metrics.side, voiceOver: voiceOver)
+                ZStack(alignment: .topLeading) {
+                    EdgeRailRestRail(rings: rings, restBody: metrics.openBodyHeight, side: metrics.side)
+                    tools(open: open, animated: false)
+                }
+                .opacity(open ? 1 : 0)
+                .animation(.easeInOut(duration: IslandMotion.reducedMotionDuration), value: open)
+            } else {
+                EdgeRailRestRail(rings: rings, restBody: drawnBody ?? target.body, side: metrics.side,
+                                 voiceOver: voiceOver)
+                tools(open: open, animated: true)
+            }
+        }
+        .frame(width: EdgeRailMetrics.railWidth,
+               height: 2 * EdgeRailMetrics.shoulder + max(metrics.openBodyHeight, metrics.restBodyHeight),
+               alignment: .topLeading)
+    }
+
+    /// The divider (#3A3A3C, only with rings) and one 36 pt row per tool below the ring rows, at `divider` and
+    /// `rowFrame` in the rail's own frame. Each tool is its 16 pt symbol, white, or yellow for the selected tool; the
+    /// tool whose card is open is the selected one for VoiceOver, and with Differentiate Without Color the yellow icon
+    /// also sits on a disc. Closed, they take no clicks and let them through to the rest rail (fix round 1, 2026-11-11).
+    private func tools(open: Bool, animated: Bool) -> some View {
+        let metrics = model.metrics
+        let rail = metrics.restRail
         let tools = model.state.tools
-        return VStack(spacing: 0) {
-            ForEach(tools, id: \.self) { tool in
+        let ringCount = min(metrics.layout.ringCount, tools.count)
+        return ZStack(alignment: .topLeading) {
+            if let divider = metrics.divider {
+                Rectangle()
+                    .fill(Self.dividerColor)
+                    .frame(width: divider.width, height: divider.height)
+                    .modifier(EdgeRailSharpen(shown: open, delay: EdgeRailMotion.dividerIn, animated: animated))
+                    .offset(x: divider.minX - rail.minX, y: divider.minY - rail.minY)
+                    .accessibilityHidden(true)
+            }
+            ForEach(Array(tools.enumerated().dropFirst(ringCount)), id: \.element) { index, tool in
                 let selected = tool == model.state.selected
+                let row = metrics.rowFrame(index)
                 Button { model.onToolClick?(tool) } label: {
                     Image(systemName: tool.symbol)
-                        .font(.system(size: 19))
-                        .foregroundStyle(selected ? EdgeRailInk.yellow : Color.white.opacity(0.86))
-                        .frame(width: rail.width, height: 40)
+                        .font(.system(size: 16))
+                        .foregroundStyle(selected ? EdgeRailInk.yellow : Color.white)
+                        .frame(width: row.width, height: row.height)
                         .background {
-                            if selected, withoutColor { Circle().fill(Color.white.opacity(0.18)).frame(width: 34, height: 34) }
+                            if selected, withoutColor { Circle().fill(Color.white.opacity(0.18)).frame(width: 30, height: 30) }
                         }
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .modifier(EdgeRailSharpen(shown: open, delay: EdgeRailMotion.toolDelay(index - ringCount),
+                                          animated: animated))
+                .offset(x: row.minX - rail.minX, y: row.minY - rail.minY)
                 .accessibilityLabel(tool.title)
                 .accessibilityAddTraits(tool == cardTool ? .isSelected : [])
             }
         }
-        .padding(.vertical, 12)
-        .frame(width: rail.width, height: rail.height)
-        // One shape for the fill and the outline, so the ends match exactly (step 2 ledger minor).
-        .background(Capsule(style: .continuous).fill(Color.black))
-        .overlay(Capsule(style: .continuous).strokeBorder(EdgeRailInk.outline(contrast), lineWidth: 1))
-        .scaleEffect(open || reduceMotion ? 1 : 0.9, anchor: edge)
-        .offset(x: rail.minX + (open ? 0 : tucked), y: rail.minY)
-        .opacity(open ? 1 : 0)
-        .animation(open ? IslandMotion.hoverIn.animation : IslandMotion.collapse.animation, value: open)
+        .frame(width: EdgeRailMetrics.railWidth, height: 2 * EdgeRailMetrics.shoulder + metrics.openBodyHeight,
+               alignment: .topLeading)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Island tools")
         .accessibilityHidden(!open)
-        // Closed or closing it takes no clicks and lets them through to the tab (fix round 1, 2026-11-11).
         .allowsHitTesting(open)
     }
+
+    private static let dividerColor = Color(hex: EdgeRailMetrics.dividerColorHex) ?? .gray
 
     /// The open card, 12 left of the rail beside its tool. It grows in from the rail with `expand`, swaps its page with
     /// `contentIn` / `contentOut` when another tool is clicked, and leaves with `collapse`; with Reduce Motion it fades
@@ -117,6 +180,36 @@ struct EdgeRailView: View {
     private var cardTool: EdgeRailTool? {
         if case .card(let tool) = model.state.phase { return tool }
         return nil
+    }
+}
+
+/// How the divider and a tool row come and go (rail rings design, 2026-11-13; curves from Isaac's approved prototype):
+/// in, they sharpen once the shape is mostly there, each after its `delay` from the start of the growth, opacity 0 to 1
+/// (0.24 s ease out), scale `contentScale` to 1 (0.4 s, a fast start easing long into place) and blur `contentBlur` to
+/// 0 (0.26 s ease out); out, all together and at once, ease in over `toolsOut`, before the body shrinks. Not animated
+/// (Reduce Motion) they are simply shown, inside the copy that fades.
+private struct EdgeRailSharpen: ViewModifier {
+    let shown: Bool
+    let delay: TimeInterval
+    let animated: Bool
+
+    private static let out = Animation.easeIn(duration: EdgeRailMotion.toolsOut)
+
+    func body(content: Content) -> some View {
+        if animated {
+            content
+                .animation(shown ? .timingCurve(0.25, 1, 0.5, 1, duration: 0.4).delay(delay) : Self.out) {
+                    $0.scaleEffect(shown ? 1 : EdgeRailMotion.contentScale)
+                }
+                .animation(shown ? .easeOut(duration: 0.26).delay(delay) : Self.out) {
+                    $0.blur(radius: shown ? 0 : EdgeRailMotion.contentBlur)
+                }
+                .animation(shown ? .easeOut(duration: 0.24).delay(delay) : Self.out) {
+                    $0.opacity(shown ? 1 : 0)
+                }
+        } else {
+            content
+        }
     }
 }
 
@@ -209,23 +302,16 @@ private struct EdgeRailLabel: View {
     }
 }
 
-/// The rail's colours that answer to the accessibility settings (stress test 2026-11-11, Isaac 2026-11-11). The rail,
-/// card and tab are opaque black, so only the label's backing and the outlines change.
+/// The rail's colours that answer to the accessibility settings (stress test 2026-11-11, Isaac 2026-11-11). The rail
+/// and the card are opaque black, so only the label's backing and the outlines change.
 enum EdgeRailInk {
     static let yellow = Color(hex: "#FFD60A") ?? .yellow
 
-    /// The rail's and the card's 1 pt outline: 12% white, 50% (above 5:1 on black) with Increase Contrast.
+    /// The rail's and the card's 1 pt outline: 12% white, 50% (above 5:1 on black) with Increase Contrast (rail rings
+    /// design, 2026-11-13, for the rail's hairline).
     static func outline(_ contrast: ColorSchemeContrast) -> Color {
         .white.opacity(contrast == .increased ? 0.5 : 0.12)
     }
-
-    /// The tab's hairline: light enough to find the black tab on dark content (36% white is 3:1 on black), and 70%
-    /// with Increase Contrast.
-    static func tabOutline(_ contrast: ColorSchemeContrast) -> Color {
-        .white.opacity(contrast == .increased ? 0.7 : 0.36)
-    }
-
-    static func tabOutlineWidth(_ contrast: ColorSchemeContrast) -> CGFloat { contrast == .increased ? 1.5 : 1 }
 
     /// The label's backing. At 72% black the yellow 11 pt name is about 6.5:1 even over white (the prototype's 42%
     /// gave under 3:1); 92% with Increase Contrast or Reduce Transparency, about 13:1.

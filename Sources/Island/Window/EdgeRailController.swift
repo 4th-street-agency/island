@@ -63,6 +63,7 @@ final class EdgeRailController {
         panel.contentView = host
         railModel.onToolClick = { [weak self] tool in self?.toolClicked(tool) }
         railModel.onTabActivate = { [weak self] in self?.tabActivated() }
+        railModel.onRingActivate = { [weak self] tool in self?.ringActivated(tool) }
         panel.ignoresMouseEvents = true
         panel.orderFrontRegardless()
         startMonitors()
@@ -537,6 +538,13 @@ final class EdgeRailController {
         takeKeyboard()
     }
 
+    /// A ring's VoiceOver action: its tool's card opens beside the rail, as a click on the ring will (rail rings design,
+    /// 2026-11-13).
+    private func ringActivated(_ tool: EdgeRailTool) {
+        guard !railModel.hidden, press == nil, !placing else { return }
+        open(tool)
+    }
+
     /// `island://debug?rail=open[&tool=...]` opens the rail with `tool` selected (the first when nil) and holds it
     /// open until the pointer has entered and left it (as `open(_:)` leaves a rail opened from elsewhere);
     /// `rail=close` closes it. For captures without moving the pointer.
@@ -697,7 +705,8 @@ final class EdgeRailController {
     private func startFloat() -> EdgeTabFloat {
         if let float { return float }
         let tab = Self.screenRect(railModel.metrics.restRail, in: panel.frame)
-        let float = EdgeTabFloat(tab: tab, side: side, sharing: panel.sharingType)
+        let float = EdgeTabFloat(rail: tab, side: side, rings: railModel.restRings,
+                                 restBody: railModel.metrics.restBodyHeight, sharing: panel.sharingType)
         self.float = float
         railModel.tabHidden = true
         return float
