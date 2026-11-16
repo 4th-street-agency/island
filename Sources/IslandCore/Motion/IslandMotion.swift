@@ -21,6 +21,10 @@ public enum IslandMotion {
     /// settles by about 0.55 s (ratio 0.68); the merge is a touch firmer (ratio 0.71, settled by about 0.52 s).
     public static let split = SpringSpec(stiffness: 140, damping: 16)
     public static let merge = SpringSpec(stiffness: 160, damping: 18)
+    /// The edge rail opening and closing, copied from the approved prototype (edge-rail.html, rail rings 2026-11-13):
+    /// open is zeta 0.72 at omega 14 (about 3% overshoot), close is zeta 0.98 at omega 19 (no overshoot).
+    public static let railOpen = SpringSpec(stiffness: 196, damping: 20.16)
+    public static let railClose = SpringSpec(stiffness: 361, damping: 37.24)
 
     /// The demo uses 1.075 on a 40 px island; at menu bar size that reads large.
     public static let hoverScale: Double = 1.06

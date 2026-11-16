@@ -1,10 +1,15 @@
 import CoreGraphics
 import Foundation
 
-/// The tools on the right-edge rail, top to bottom (Edge Rail step 2, 2026-11-10). Settings is last and always there, so
-/// a Mac with only the rail and no menu bar icon can still reach Settings (controller ruling, final review 2026-11-10).
+/// The tools on the right-edge rail, top to bottom (rail rings design, 2026-11-13). The three ring tools lead, Now Playing,
+/// Calendar and Breaks, since they show progress rings; the rest keep their Edge Rail order (step 2, 2026-11-10). Settings
+/// is last and always there, so a Mac with only the rail and no menu bar icon can still reach Settings (controller
+/// ruling, final review 2026-11-10).
 public enum EdgeRailTool: String, CaseIterable, Sendable {
-    case media, timer, breaks, calendar, agents, tray, clipboard, capture, settings
+    case media, calendar, breaks, timer, agents, tray, clipboard, capture, settings
+
+    /// The tools that carry a progress ring on the slim rail (rail rings design, 2026-11-13).
+    public static let ringTools: [EdgeRailTool] = [.media, .calendar, .breaks]
 
     public var symbol: String {
         switch self {

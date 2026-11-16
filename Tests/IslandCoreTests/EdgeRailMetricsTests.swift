@@ -63,7 +63,7 @@ import Testing
 
     @Test func switchedOffFeaturesLeaveTheRail() {
         #expect(EdgeRailTool.visible(hiddenTabs: [.calendar, .clipboard], captureEnabled: false)
-            == [.media, .timer, .breaks, .agents, .tray, .settings])
+            == [.media, .breaks, .timer, .agents, .tray, .settings])
         #expect(EdgeRailTool.visible(hiddenTabs: [], captureEnabled: true).suffix(2) == [.capture, .settings])
         #expect(EdgeRailMetrics(height: 1093, toolCount: 0).rail.height == 24)
         #expect(EdgeRailMetrics(height: 1093, toolCount: 0).toolIndex(at: CGPoint(x: 350, y: 546)) == nil)
@@ -74,13 +74,14 @@ import Testing
     @Test func toolsFollowTheFeatureSwitches() {
         #expect(EdgeRailTool.visible(enabled: Set(FeatureSwitch.allCases)) == EdgeRailTool.allCases)
         let some = Set(FeatureSwitch.allCases).subtracting([.nowPlaying, .calendar, .capture])
-        #expect(EdgeRailTool.visible(enabled: some) == [.timer, .breaks, .agents, .tray, .clipboard, .settings])
+        #expect(EdgeRailTool.visible(enabled: some) == [.breaks, .timer, .agents, .tray, .clipboard, .settings])
         #expect(EdgeRailTool.visible(enabled: []) == [.settings])
     }
 
     @Test func toolsCarryTheirSymbolTitleAndTab() {
         #expect(EdgeRailTool.allCases.map(\.title)
-            == ["Now Playing", "Timer", "Breaks", "Calendar", "Agents", "Tray", "Clipboard", "Capture", "Settings"])
+            == ["Now Playing", "Calendar", "Breaks", "Timer", "Agents", "Tray", "Clipboard", "Capture", "Settings"])
+        #expect(EdgeRailTool.ringTools == [.media, .calendar, .breaks])
         #expect(EdgeRailTool.breaks.symbol == IslandSymbols.screenBreak)
         #expect(EdgeRailTool.capture.tab == nil)
         #expect(EdgeRailTool.settings.tab == nil)
