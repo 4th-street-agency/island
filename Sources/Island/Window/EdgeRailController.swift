@@ -3,12 +3,14 @@ import SwiftUI
 import IslandCore
 
 /// The rail window on one edge display (Edge Rail step 2, 2026-11-10): 380 wide, as tall as the visible frame, flush
-/// with the screen edge it lives on (right, or left since Isaac 2026-11-11). At rest it draws the handle and ignores
-/// the mouse everywhere but the tab itself. Resting the pointer on the hot zone for 0.15 s (no button down) opens the
-/// rail, moving along it names the tool under the pointer, and leaving it for 0.3 s closes it; a click on a tool opens
-/// its card. A click on the tab opens the rail too, and holding the tab for 0.25 s lifts it to be dragged to either
-/// edge of this screen at any height (`EdgeTabPress`, `EdgeDrop`). The pointer is read from global and local move
-/// monitors, the same way `MouseTracker` does for the islands. Kept by display ID by `IslandWindowManager`.
+/// with the screen edge it lives on (right, or left since Isaac 2026-11-11). At rest it draws the slim rail with its
+/// rings (rail rings design, 2026-11-13), fed once a second, and ignores the mouse everywhere but the rest rail itself.
+/// Resting the pointer on the rest rail for 0.15 s (no button down) opens the rail, moving along it names the tool under
+/// the pointer, and leaving it for 0.3 s closes it; a click on a tool opens its card. A click on a ring opens its card,
+/// a click elsewhere on the rest rail opens the rail, and holding it for 0.25 s lifts it to be dragged to either edge
+/// of this screen at any height (`EdgeTabPress`, `EdgeDrop`); on the open rail the ring area still takes the press.
+/// The pointer is read from global and local move monitors, the same way `MouseTracker` does for the islands. Kept by
+/// display ID by `IslandWindowManager`.
 @MainActor
 final class EdgeRailController {
     let displayID: CGDirectDisplayID
@@ -48,8 +50,11 @@ final class EdgeRailController {
     /// From a drop or a put back until the rail window shows its tab in place.
     private var placing = false
     private var closed = false
+    /// Feeds the rings once a second (`refreshRings`), in the common modes so a menu or a drag does not stop them.
+    private var ringTimer: Timer?
 
-    /// The edge this rail lives on and the handle's height, as placed.
+    /// The edge this rail lives on and its anchor (where the center of the full rest rail sits, as a fraction of the
+    /// visible height; rail rings, 2026-11-13), as placed.
     var side: EdgeSide { railModel.metrics.side }
     var anchor: CGFloat { railModel.metrics.anchor }
 
@@ -67,6 +72,11 @@ final class EdgeRailController {
         panel.ignoresMouseEvents = true
         panel.orderFrontRegardless()
         startMonitors()
+        let rings = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshRings() }
+        }
+        RunLoop.main.add(rings, forMode: .common)
+        ringTimer = rings
         let workspace = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.screensDidSleepNotification] {
             systemObservers.append(workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
@@ -250,7 +260,8 @@ final class EdgeRailController {
 
     private var bounds: CGRect { CGRect(x: 0, y: 0, width: panel.frame.width, height: panel.frame.height) }
 
-    /// The hot zone clipped to the window: at the anchor extremes it reaches 20 pt past the top or bottom.
+    /// The hot zone (the rest rail, shoulders included) clipped to the window: the clamp keeps it inside, but on a
+    /// screen too short for the open rail the rest rail can still run past the bottom.
     private func inHotZone(_ p: CGPoint) -> Bool {
         Self.contains(railModel.metrics.hotZone.intersection(bounds), p)
     }
@@ -358,11 +369,13 @@ final class EdgeRailController {
         dwellTimer = nil
     }
 
-    /// The panel takes the mouse while the pointer is over the rail, its label or an open card, over the tab itself
-    /// (rail drag, Isaac 2026-11-11), and for the whole of a press that began on the tab.
+    /// The panel takes the mouse while the pointer is over the rail (widened by 10), its label or an open card, over
+    /// the grab area (the rest rail, or on the open rail its top shoulder and rest body; rail drag, Isaac 2026-11-11,
+    /// and rail rings, 2026-11-13), and for the whole of a press that began there.
     private func refreshMouse() {
         let p = localPointer
-        let onTab = !railModel.hidden && !placing && Self.contains(railModel.metrics.restRail, p)
+        let onTab = !railModel.hidden && !placing
+            && Self.contains(railModel.metrics.grabArea(open: railModel.state.isOpen), p)
         // A press that began in the card keeps the mouse until its release, wherever the pointer goes.
         let cardHeld = railModel.state.isOpen && cardPress && NSEvent.pressedMouseButtons & 1 != 0
         let wantsMouse = press != nil || onTab || cardHeld || (railModel.state.isOpen && isOverRail(p))
@@ -431,9 +444,57 @@ final class EdgeRailController {
                 panel.orderOut(nil)
                 panel.orderFrontRegardless()
             }
+            // Back at rest: the rings held while it was open take their fresh set.
+            refreshRings()
         }
         refreshMouse()
     }
+
+    // MARK: Rings (rail rings design, 2026-11-13)
+
+    /// The rings in use now: Now Playing (the demo track when nothing real plays), the next call (the debug stand-in
+    /// call included, which nothing else sees) and the next break.
+    private var freshRings: [EdgeRailRing] {
+        EdgeRailRing.current(track: model.media.nowPlaying ?? model.media.demo?.nowPlaying,
+                             events: model.calendar.events + model.calendar.demoEvents,
+                             breaks: model.breaks.scheduler, breaksEnabled: model.breaks.isEnabled,
+                             now: Date(), calendar: .autoupdatingCurrent)
+    }
+
+    /// Feeds the rings, once a second and whenever the rail returns to rest. At rest with no press and nothing being
+    /// placed, the rings are the fresh set and the rows follow them, a ring coming or going growing or shrinking the
+    /// rail from the bottom. Open, pressed or being placed, the set is held (settled reading of the spec): the values
+    /// keep updating, a ring gone out of use keeps its last value and a newly live one waits, so no row moves under
+    /// the pointer, a card or the floating copy. The layout is always built from `rings`, so the rows and the drawn
+    /// rings are one set (controller ruling on Task 4, 2026-11-16).
+    private func refreshRings() {
+        guard !closed else { return }
+        let fresh = freshRings
+        if railModel.state.isOpen || press != nil || placing {
+            let held = EdgeRailRing.held(railModel.rings, fresh: fresh)
+            if railModel.rings != held { railModel.rings = held }
+            return
+        }
+        if railModel.rings != fresh { railModel.rings = fresh }
+        let layout = currentLayout
+        if layout != railModel.metrics.layout { applyLayout(layout) }
+    }
+
+    /// The rows for the visible tools and the rings drawn now.
+    private var currentLayout: EdgeRailLayout {
+        EdgeRailLayout(visible: Self.currentTools, rings: Set(railModel.rings.map(\.kind.tool)))
+    }
+
+    /// Takes `layout` into the state's tools and the metrics, keeping the height, anchor and side.
+    private func applyLayout(_ layout: EdgeRailLayout) {
+        if railModel.state.tools != layout.tools { railModel.state.tools = layout.tools }
+        var metrics = railModel.metrics
+        metrics.layout = layout
+        if railModel.metrics != metrics { railModel.metrics = metrics }
+    }
+
+    /// The rest rail in AppKit screen points, for `island://debug?displays=list`.
+    var restRailScreenFrame: CGRect { Self.screenRect(railModel.metrics.restRail, in: panel.frame) }
 
     /// Read from the switches in the preferences, not from `AppModel`'s copy: the model reloads its copy on the turn
     /// after a defaults change, which can come after the manager's own sync (final review 2026-11-10).
@@ -463,7 +524,8 @@ final class EdgeRailController {
         if side != railModel.metrics.side, railModel.state.isOpen { send(.escape) }
         let frame = Self.frame(on: screen, side: side)
         if panel.frame != frame { panel.setFrame(frame, display: true) }
-        let layout = EdgeRailLayout(visible: Self.currentTools, rings: [])
+        // From the rings drawn now, held or fresh, so the rows and the rings stay one set.
+        let layout = currentLayout
         if railModel.state.tools != layout.tools { railModel.state.tools = layout.tools }
         let metrics = EdgeRailMetrics(height: frame.height, layout: layout, anchor: screen.edgeAnchor, side: side)
         if railModel.metrics != metrics { railModel.metrics = metrics }
@@ -565,12 +627,14 @@ final class EdgeRailController {
     private var isDragging: Bool { press?.phase == .lifted && !placing }
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
-    /// A mouse down in this window: a press on the tab begins (true), anything else is left alone (false). A dwell
-    /// timer still pending is stopped here, so the rail cannot open under the press (controller ruling, 2026-11-11).
-    /// The press keeps where on the tab it was grabbed, and a watchdog runs until it ends.
+    /// A mouse down in this window: a press in the grab area begins (true), anything else is left alone (false): at
+    /// rest the whole rest rail, open its top shoulder and rest body, so a rail a hover opened can still be lifted
+    /// while the tool rows below keep their own buttons (rail rings, 2026-11-13). A dwell timer still pending is
+    /// stopped here, so the rail cannot open under the press (controller ruling, 2026-11-11). The press keeps where on
+    /// the rest rail it was grabbed, and a watchdog runs until it ends.
     private func pressBegan() -> Bool {
         guard press == nil, !placing, !railModel.hidden,
-              Self.contains(railModel.metrics.restRail, localPointer) else { return false }
+              Self.contains(railModel.metrics.grabArea(open: railModel.state.isOpen), localPointer) else { return false }
         cancelDwell()
         let tab = Self.screenRect(railModel.metrics.restRail, in: panel.frame)
         press = EdgeTabPress(at: NSEvent.mouseLocation, time: now, tabCenter: CGPoint(x: tab.midX, y: tab.midY))
@@ -664,13 +728,20 @@ final class EdgeRailController {
         refreshMouse()
     }
 
-    /// A click on the tab opens the rail on the tool nearest the pointer's height, as the dwell does; a rail already
-    /// open stays as it is (`EdgeRailInput.tabClicked`).
+    /// A click on a ring opens its tool's card beside the rail, at rest or open (rail rings design, 2026-11-13). A
+    /// click elsewhere on the rest rail opens the rail on the tool nearest the pointer's height, as the dwell does; a
+    /// rail already open stays as it is (`EdgeRailInput.tabClicked`).
     private func clicked() {
         guard !railModel.hidden else { return }
         let wasOpen = railModel.state.isOpen
         let p = localPointer
         let metrics = railModel.metrics
+        if let ring = metrics.restRingIndex(at: p), ring < metrics.layout.ringTools.count {
+            send(.open(metrics.layout.ringTools[ring]))
+            // Opened under the pointer, so it is already there: the close delay arms once it leaves.
+            if railModel.state.isOpen { enteredSinceOpen = true }
+            return
+        }
         let tools = railModel.state.tools
         let nearest = (metrics.toolIndex(at: p) ?? metrics.toolIndex(nearestY: p.y)).flatMap { $0 < tools.count ? tools[$0] : nil }
         send(.tabClicked(nearest: nearest))
@@ -690,16 +761,26 @@ final class EdgeRailController {
         EdgeDrop.clamped(center, to: screen.frame, margin: .zero)
     }
 
-    /// The press held for 0.25 s: an open rail and any card fold away on `collapse` at that moment (the views animate
-    /// the change to rest on it), the window's own tab gives way to a floating copy that lifts where it was grabbed and
-    /// follows the pointer, and Escape is watched to put it back (controller ruling, 2026-11-11). Nothing opens again
-    /// until the drop: the dwell is stopped while a press lasts.
+    /// The press held for 0.25 s: an open rail and any card close at once, with no close animation, and the window's
+    /// own rail gives way in that frame to a floating copy of the rest rail that lifts where it was grabbed and follows
+    /// the pointer (a hold already says "move it": controller ruling on Task 4, 2026-11-16, after the ruling of
+    /// 2026-11-11), and Escape is watched to put it back. Nothing opens again until the drop: the dwell is stopped while
+    /// a press lasts.
     private func lift() {
         cancelDwell()
-        if railModel.state.isOpen { send(.tabLifted) }
+        closeAtOnce(.tabLifted)
         guard let screen, let press else { return }
         startFloat().lift(to: floatPoint(press.tabCenter(for: NSEvent.mouseLocation), on: screen))
         updateEscapeWatch()
+    }
+
+    /// Closes an open rail or card with `input` in a transaction that adds no animation. The caller hides the window's
+    /// rail in the same turn (`startFloat`), and the view sets its body plainly while it is hidden.
+    private func closeAtOnce(_ input: EdgeRailInput) {
+        guard railModel.state.isOpen else { return }
+        var plain = Transaction()
+        plain.disablesAnimations = true
+        withTransaction(plain) { send(input) }
     }
 
     private func startFloat() -> EdgeTabFloat {
@@ -745,7 +826,7 @@ final class EdgeRailController {
         }
         placing = true
         cancelDwell()
-        if railModel.state.isOpen { send(.escape) }
+        closeAtOnce(.escape)
         let tab = Self.screenRect(target.restRail, in: Self.frame(on: screen, side: side))
         // Stored as the clamp lands it, so the preference names where the rail really is (Review Focus 4).
         let stored = target.clampedAnchor
@@ -781,6 +862,8 @@ final class EdgeRailController {
         placing = false
         dwellGate.hold()
         cancelDwell()
+        // The rings held through the drag take their fresh set now the rail is back.
+        refreshRings()
         // After a put back by Escape the press ends at the release still to come (`.none`).
         if let float {
             self.float = nil
@@ -794,6 +877,8 @@ final class EdgeRailController {
     func close() {
         closed = true
         endPress()
+        ringTimer?.invalidate()
+        ringTimer = nil
         for observer in systemObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
         systemObservers = []
         float?.close()

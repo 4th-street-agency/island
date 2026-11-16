@@ -36,13 +36,14 @@ struct EdgeRailView: View {
         ZStack(alignment: .topLeading) {
             rail(open: open)
                 .offset(x: metrics.restRail.minX, y: metrics.restRail.minY)
-                // While a floating copy is dragged or snapping, this one waits out of sight.
-                .opacity(model.tabHidden ? 0 : 1)
             card
             EdgeRailLabel(model: model, shown: open && cardTool == nil)
                 // The rail's buttons already carry the names.
                 .accessibilityHidden(true)
         }
+        // While a floating copy is dragged or snapping, this one waits out of sight, and an open rail, its label and
+        // its card lifted with it are gone in that same frame (controller ruling on Task 4, 2026-11-16).
+        .opacity(model.tabHidden ? 0 : 1)
         .frame(width: EdgeRailMetrics.width, height: metrics.height, alignment: .topLeading)
         // Hidden as the island is (`IslandRootView`); the controller has already closed the rail and stops the dwell.
         .opacity(model.hidden ? 0 : 1)
@@ -52,10 +53,13 @@ struct EdgeRailView: View {
     }
 
     /// Moves the drawn body to `new`'s (rail rings design, 2026-11-13). Opening grows on `railOpen`; closing shrinks on
-    /// `railClose` once the tools have faded (`EdgeRailMotion.shrinkDelay`); a ring coming or going at rest grows on
-    /// `railOpen` or shrinks on `railClose` at once. With Reduce Motion the body is set plainly: nothing grows.
+    /// `railClose` once the tools have faded (`EdgeRailMotion.shrinkDelay`); a ring coming at rest grows on `railOpen`
+    /// at once, and a ring going shrinks on `railClose` once it has faded, as the tools do (`ringMotion`). With Reduce
+    /// Motion the body is set plainly: nothing grows. So it is while the rail is lifted: a hold closes an open rail at
+    /// once, with no close animation, and the floating copy shows the rest rail (controller ruling on Task 4,
+    /// 2026-11-16).
     private func grow(from old: Target, to new: Target) {
-        guard !reduceMotion else {
+        guard !reduceMotion, !model.tabHidden else {
             var plain = Transaction()
             plain.disablesAnimations = true
             withTransaction(plain) { drawnBody = new.body }
@@ -66,9 +70,23 @@ struct EdgeRailView: View {
             animation = new.open ? IslandMotion.railOpen.animation
                                  : IslandMotion.railClose.animation.delay(EdgeRailMotion.shrinkDelay)
         } else {
-            animation = new.body >= old.body ? IslandMotion.railOpen.animation : IslandMotion.railClose.animation
+            animation = Self.restMotion(growing: new.body >= old.body)
         }
         withAnimation(animation) { drawnBody = new.body }
+    }
+
+    /// The body's animation for a ring coming (growing) or going at rest.
+    private static func restMotion(growing: Bool) -> Animation {
+        growing ? IslandMotion.railOpen.animation : IslandMotion.railClose.animation.delay(EdgeRailMotion.shrinkDelay)
+    }
+
+    /// How the ring rows move when the rings change at rest: with the body (`restMotion`). The rest body has its new
+    /// height in the render the rings change in, while the drawn body still has its old one, which tells growing from
+    /// shrinking. Nil with Reduce Motion or while the rail is lifted: the rows move at once, as the body does.
+    private var ringMotion: Animation? {
+        guard !reduceMotion, !model.tabHidden else { return nil }
+        let rest = model.metrics.restBodyHeight
+        return Self.restMotion(growing: rest >= (drawnBody ?? rest))
     }
 
     /// The edge this rail lives on, for the card's scale anchor.
@@ -96,7 +114,7 @@ struct EdgeRailView: View {
                 .animation(.easeInOut(duration: IslandMotion.reducedMotionDuration), value: open)
             } else {
                 EdgeRailRestRail(rings: rings, restBody: drawnBody ?? target.body, side: metrics.side,
-                                 voiceOver: voiceOver)
+                                 voiceOver: voiceOver, ringMotion: ringMotion)
                 tools(open: open, animated: true)
             }
         }

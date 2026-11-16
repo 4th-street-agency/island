@@ -247,9 +247,11 @@ final class IslandWindowManager {
             let style = controller.scene.metrics.isNotchStyle ? "notch" : "floating"
             log.notice("display=\(controller.displayID) name=\(screen?.localizedName ?? "?", privacy: .public) frame=\(Int(frame.minX)),\(Int(frame.minY)),\(Int(frame.width))x\(Int(frame.height)) style=\(style, privacy: .public) shape=\(controller.scene.shapeKind.rawValue, privacy: .public) active=\(controller.scene.isActive) hidden=\(self.model.isHidden(on: controller.displayID))")
         }
+        // `rest` is the rest rail in the same AppKit screen points as `frame` (rail rings, 2026-11-13), for crops.
         for rail in rails {
             let frame = rail.panel.frame
-            log.notice("display=\(rail.displayID) placement=\(rail.side.rawValue, privacy: .public) anchor=\(Double(rail.anchor)) frame=\(Int(frame.minX)),\(Int(frame.minY)),\(Int(frame.width))x\(Int(frame.height)) placements=\(Prefs.string(.placements), privacy: .public) anchors=\(Prefs.string(.edgeAnchors), privacy: .public)")
+            let rest = rail.restRailScreenFrame
+            log.notice("display=\(rail.displayID) placement=\(rail.side.rawValue, privacy: .public) anchor=\(Double(rail.anchor)) frame=\(Int(frame.minX)),\(Int(frame.minY)),\(Int(frame.width))x\(Int(frame.height)) rest=\(Double(rest.minX)),\(Double(rest.minY)),\(Double(rest.width))x\(Double(rest.height)) placements=\(Prefs.string(.placements), privacy: .public) anchors=\(Prefs.string(.edgeAnchors), privacy: .public)")
         }
     }
 }

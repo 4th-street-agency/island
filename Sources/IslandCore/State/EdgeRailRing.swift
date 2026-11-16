@@ -41,6 +41,13 @@ public struct EdgeRailRing: Equatable, Sendable {
     /// The ring's accessibility label.
     public var spoken: String
 
+    public init(kind: Kind, progress: Double, value: String, spoken: String) {
+        self.kind = kind
+        self.progress = progress
+        self.value = value
+        self.spoken = spoken
+    }
+
     /// The call ring starts filling this long before the call.
     public static let callLead: TimeInterval = 3600
     /// The value of a track with no length (a live stream).

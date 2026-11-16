@@ -62,6 +62,10 @@ struct EdgeRailRestRail: View {
     var side: EdgeSide = .right
     /// The rail window's VoiceOver elements. Nil for the floating copy, which VoiceOver skips.
     var voiceOver: VoiceOver?
+    /// How the ring rows move when a ring comes or goes at rest: the body's own animation, so a row pushed down rides
+    /// the growth and a row pulled up waits for the shrink. Nil (the floating copy, Reduce Motion): rings come, go and
+    /// move at once, as the body does.
+    var ringMotion: Animation?
 
     struct VoiceOver {
         /// The rail is at rest and drawn here: "Island" is offered (the only way in without a pointer, stress test
@@ -77,6 +81,13 @@ struct EdgeRailRestRail: View {
     private static let ringPitch: CGFloat = 48
     private static let ringInset: CGFloat = 2
 
+    /// A ring added at rest fades in once the body has mostly grown under it, at the divider's moment (0.18 s, about
+    /// 86% of the way on `railOpen`), so its icon and value never sit over the bottom shoulder as it narrows away; a
+    /// ring that goes fades in the tools' 0.12 s before the body shrinks (controller ruling on Task 4, 2026-11-16).
+    private static let ringTransition = AnyTransition.asymmetric(
+        insertion: .opacity.animation(.easeOut(duration: 0.24).delay(EdgeRailMotion.dividerIn)),
+        removal: .opacity.animation(.easeIn(duration: EdgeRailMotion.toolsOut)))
+
     var body: some View {
         let mirror: CGFloat = side == .left ? -1 : 1
         ZStack(alignment: .topLeading) {
@@ -87,14 +98,19 @@ struct EdgeRailRestRail: View {
                 .stroke(EdgeRailInk.outline(contrast), lineWidth: 1)
                 .scaleEffect(x: mirror, y: 1)
                 .accessibilityHidden(true)
-            ForEach(Array(rings.enumerated()), id: \.element.kind) { index, ring in
-                EdgeRailRingView(ring: ring)
-                    .offset(y: EdgeRailMetrics.shoulder + Self.ringInset + Self.ringPitch * CGFloat(index))
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(ring.spoken)
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityAction { voiceOver?.onRing(ring.kind.tool) }
+            // Ring i at row i of the layout (`EdgeRailModel.restRings` keeps them aligned).
+            ZStack(alignment: .topLeading) {
+                ForEach(Array(rings.enumerated()), id: \.element.kind) { index, ring in
+                    EdgeRailRingView(ring: ring)
+                        .offset(y: EdgeRailMetrics.shoulder + Self.ringInset + Self.ringPitch * CGFloat(index))
+                        .transition(ringMotion == nil ? .identity : Self.ringTransition)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(ring.spoken)
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityAction { voiceOver?.onRing(ring.kind.tool) }
+                }
             }
+            .animation(ringMotion, value: rings.map(\.kind))
         }
         .frame(width: EdgeRailMetrics.railWidth, height: 2 * EdgeRailMetrics.shoulder + max(0, restBody),
                alignment: .topLeading)
