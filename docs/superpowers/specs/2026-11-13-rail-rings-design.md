@@ -71,8 +71,10 @@ Claude's calls on the rings (builder check, 2026-11-13):
 
 - **Every ring fills as time passes**, so a fuller ring always means "sooner". The call ring is empty an hour or more
   before the call and full as it starts (the prototype's 20% at `12m` was a placeholder).
-- **Which call**: the event `EventPicker.next` already picks for the calendar card, so the ring and the card agree. A
-  call already under way shows a full ring and `now` until it ends.
+- **Which call**: the first event today, or under way, that is a real call by the rule breaks already use
+  (`EventPicker.callInProgress`: a meeting link, other attendees, accepted, not declined, 4 hours or shorter), so a
+  focus block with a link never outranks a call (final review, 2026-11-16). A call already under way shows a full ring
+  and `now` until it ends.
 - **Values fit 36 pt**: under an hour, music shows `m:ss` and the others `Nm`; an hour or more is whole hours, `1h`,
   `2h`, for every ring. Nothing longer than five characters.
 
