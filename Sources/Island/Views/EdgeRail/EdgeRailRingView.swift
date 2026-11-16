@@ -77,10 +77,6 @@ struct EdgeRailRestRail: View {
 
     @Environment(\.colorSchemeContrast) private var contrast
 
-    /// A ring row's pitch and the first row's inset into the body, as `EdgeRailMetrics.rowFrame` places them.
-    private static let ringPitch: CGFloat = 48
-    private static let ringInset: CGFloat = 2
-
     /// A ring added at rest fades in once the body has mostly grown under it, at the divider's moment (0.18 s, about
     /// 86% of the way on `railOpen`), so its icon and value never sit over the bottom shoulder as it narrows away; a
     /// ring that goes fades in the tools' 0.12 s before the body shrinks (controller ruling on Task 4, 2026-11-16).
@@ -102,7 +98,8 @@ struct EdgeRailRestRail: View {
             ZStack(alignment: .topLeading) {
                 ForEach(Array(rings.enumerated()), id: \.element.kind) { index, ring in
                     EdgeRailRingView(ring: ring)
-                        .offset(y: EdgeRailMetrics.shoulder + Self.ringInset + Self.ringPitch * CGFloat(index))
+                        .offset(y: EdgeRailMetrics.shoulder + EdgeRailMetrics.ringInset
+                                 + EdgeRailMetrics.ringPitch * CGFloat(index))
                         .transition(ringMotion == nil ? .identity : Self.ringTransition)
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(ring.spoken)

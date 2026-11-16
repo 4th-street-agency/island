@@ -14,7 +14,6 @@ struct EdgeRailView: View {
     /// Handed to the card, which observes it itself: the rail does not redraw on every publish (step 2 ledger minor).
     let app: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityDifferentiateWithoutColor) private var withoutColor
     /// The body the shape draws, moved to `target`'s on the rail's springs by `grow`. Nil until the view appears.
     @State private var drawnBody: CGFloat?

@@ -112,9 +112,10 @@ public struct EdgeRailMetrics: Equatable, Sendable {
     public static let dividerColorHex = "#3A3A3C"
 
     static let screenMargin: CGFloat = 12
-    /// A ring row's pitch and its first row's inset: ring tops at 2, 50 and 98 in a 136 rest body.
-    static let ringPitch: CGFloat = 48
-    static let ringInset: CGFloat = 2
+    /// A ring row's pitch and its first row's inset: ring tops at 2, 50 and 98 in a 136 rest body. Public so the ring
+    /// view reads the same values (final review of feat/rail-rings, 2026-11-16).
+    public static let ringPitch: CGFloat = 48
+    public static let ringInset: CGFloat = 2
     static let toolRow: CGFloat = 36
     /// The rest body with no rings in use.
     static let emptyBody: CGFloat = 24
