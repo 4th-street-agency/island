@@ -52,6 +52,11 @@ final class EdgeRailController {
     private var closed = false
     /// Feeds the rings once a second (`refreshRings`), in the common modes so a menu or a drag does not stop them.
     private var ringTimer: Timer?
+    /// When the rail last went from open to closed, on the uptime clock, and the one shot that applies the fresh
+    /// rings once that close has settled (`EdgeRailRing.holdsLayout`; final review of feat/rail-rings, 2026-11-16).
+    private var closedAt: TimeInterval?
+    private var settleTimer: Timer?
+    private var wasOpen = false
 
     /// The edge this rail lives on and its anchor (where the center of the full rest rail sits, as a fraction of the
     /// visible height; rail rings, 2026-11-13), as placed.
@@ -75,6 +80,8 @@ final class EdgeRailController {
         let rings = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.refreshRings() }
         }
+        // A tenth of a second of slack lets the system batch the wakeups (final review of feat/rail-rings, 2026-11-16).
+        rings.tolerance = 0.1
         RunLoop.main.add(rings, forMode: .common)
         ringTimer = rings
         let workspace = NSWorkspace.shared.notificationCenter
@@ -434,6 +441,12 @@ final class EdgeRailController {
             announcedPhase = railModel.state.phase
             if let view = panel.contentView { NSAccessibility.post(element: view, notification: .layoutChanged) }
         }
+        if open, !wasOpen {
+            settleTimer?.invalidate()
+            settleTimer = nil
+        }
+        if !open, wasOpen { closeStarted() }
+        wasOpen = open
         if open { cancelDwell() } else {
             closeTimer?.invalidate()
             closeTimer = nil
@@ -444,10 +457,29 @@ final class EdgeRailController {
                 panel.orderOut(nil)
                 panel.orderFrontRegardless()
             }
-            // Back at rest: the rings held while it was open take their fresh set.
+            // At rest: the rings take their fresh set once the close has settled (`closeStarted`).
             refreshRings()
         }
         refreshMouse()
+    }
+
+    /// The rail just closed: the ring rows stay held until the close has settled (`EdgeRailMotion.closeSettled`, the
+    /// tools' fade, the wait and `railClose`), then `refreshRings` checks again and applies the fresh set with the
+    /// rest animation. Applied at once, a ring set that changed while open (a song paused from the Now Playing card)
+    /// moved the rows while the tools were still fading and the body had not shrunk (final review of feat/rail-rings,
+    /// 2026-11-16).
+    private func closeStarted() {
+        closedAt = ProcessInfo.processInfo.systemUptime
+        settleTimer?.invalidate()
+        let settle = Timer(timeInterval: EdgeRailMotion.closeSettled + 0.02, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.settleTimer = nil
+                self.refreshRings()
+            }
+        }
+        RunLoop.main.add(settle, forMode: .common)
+        settleTimer = settle
     }
 
     // MARK: Rings (rail rings design, 2026-11-13)
@@ -461,21 +493,21 @@ final class EdgeRailController {
                              now: Date(), calendar: .autoupdatingCurrent)
     }
 
-    /// Feeds the rings, once a second and whenever the rail returns to rest. At rest with no press and nothing being
-    /// placed, the rings are the fresh set and the rows follow them, a ring coming or going growing or shrinking the
-    /// rail from the bottom. Open, pressed or being placed, the set is held (settled reading of the spec): the values
-    /// keep updating, a ring gone out of use keeps its last value and a newly live one waits, so no row moves under
-    /// the pointer, a card or the floating copy. The layout is always built from `rings`, so the rows and the drawn
-    /// rings are one set (controller ruling on Task 4, 2026-11-16).
+    /// Feeds the rings, once a second, whenever the rail returns to rest and once a close has settled. At rest with no
+    /// press, nothing being placed and the close settled, the rings are the fresh set and the rows follow them, a ring
+    /// coming or going growing or shrinking the rail from the bottom. Otherwise the set is held
+    /// (`EdgeRailRing.holdsLayout`, settled reading of the spec): the values keep updating, a ring gone out of use
+    /// keeps its last value and a newly live one waits, so no row moves under the pointer, a card, the floating copy
+    /// or a closing body. The layout is always built from `rings`, so the rows and the drawn rings are one set
+    /// (controller ruling on Task 4, 2026-11-16). Nothing is published while the rail is hidden; it catches up when it
+    /// shows again (final review of feat/rail-rings, 2026-11-16).
     private func refreshRings() {
-        guard !closed else { return }
-        let fresh = freshRings
-        if railModel.state.isOpen || press != nil || placing {
-            let held = EdgeRailRing.held(railModel.rings, fresh: fresh)
-            if railModel.rings != held { railModel.rings = held }
-            return
-        }
-        if railModel.rings != fresh { railModel.rings = fresh }
+        guard !closed, !railModel.hidden else { return }
+        let holding = EdgeRailRing.holdsLayout(open: railModel.state.isOpen, pressed: press != nil, placing: placing,
+                                               closedAt: closedAt, now: ProcessInfo.processInfo.systemUptime)
+        let shown = EdgeRailRing.shown(current: railModel.rings, fresh: freshRings, holding: holding)
+        if railModel.rings != shown { railModel.rings = shown }
+        guard !holding else { return }
         let layout = currentLayout
         if layout != railModel.metrics.layout { applyLayout(layout) }
     }
@@ -539,10 +571,14 @@ final class EdgeRailController {
     /// 2026-11-11).
     func hiddenChanged() {
         let hidden = model.isHidden(on: displayID)
-        if railModel.hidden != hidden { railModel.hidden = hidden }
+        let wasHidden = railModel.hidden
+        if wasHidden != hidden { railModel.hidden = hidden }
         if hidden {
             cancelDwell()
             if railModel.state.isOpen { send(.escape) }
+        } else if wasHidden {
+            // The rings were not fed while hidden.
+            refreshRings()
         }
         refreshMouse()
     }
@@ -738,8 +774,13 @@ final class EdgeRailController {
         let metrics = railModel.metrics
         if let ring = metrics.restRingIndex(at: p), ring < metrics.layout.ringTools.count {
             send(.open(metrics.layout.ringTools[ring]))
-            // Opened under the pointer, so it is already there: the close delay arms once it leaves.
-            if railModel.state.isOpen { enteredSinceOpen = true }
+            // Opened under the pointer, so it is already there: the close delay arms once it leaves. The press was
+            // taken by the monitor, so the panel never saw it: the card takes the keyboard so Escape reaches it
+            // without the global monitor (final review of feat/rail-rings, 2026-11-16).
+            if railModel.state.isOpen {
+                enteredSinceOpen = true
+                takeKeyboard()
+            }
             return
         }
         let tools = railModel.state.tools
@@ -879,6 +920,8 @@ final class EdgeRailController {
         endPress()
         ringTimer?.invalidate()
         ringTimer = nil
+        settleTimer?.invalidate()
+        settleTimer = nil
         for observer in systemObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
         systemObservers = []
         float?.close()
