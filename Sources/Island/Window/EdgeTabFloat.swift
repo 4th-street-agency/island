@@ -113,7 +113,8 @@ private struct EdgeTabFloatView: View {
 
     var body: some View {
         let scale = model.lifted ? EdgeTabPress.liftScale : 1
-        EdgeRailTab()
+        // A stand-in for the rest rail until it is drawn (rail rings, 2026-11-13).
+        Rectangle().fill(Color.black)
             .frame(width: model.tabSize.width, height: model.tabSize.height)
             .scaleEffect(x: (model.side == .left ? -1 : 1) * scale, y: scale)
             .shadow(color: .black.opacity(model.lifted ? 0.45 : 0), radius: model.lifted ? EdgeTabFloat.shadowRadius : 0,

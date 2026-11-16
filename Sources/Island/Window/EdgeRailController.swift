@@ -56,8 +56,8 @@ final class EdgeRailController {
     init(model: AppModel, displayID: CGDirectDisplayID) {
         self.model = model
         self.displayID = displayID
-        let tools = Self.currentTools
-        railModel = EdgeRailModel(tools: tools, metrics: EdgeRailMetrics(height: 0, toolCount: tools.count))
+        let layout = EdgeRailLayout(visible: Self.currentTools, rings: [])
+        railModel = EdgeRailModel(tools: layout.tools, metrics: EdgeRailMetrics(height: 0, layout: layout))
         let host = FirstMouseHostingView(rootView: EdgeRailView(model: railModel, app: model))
         host.frame = NSRect(x: 0, y: 0, width: EdgeRailMetrics.width, height: 0)
         panel.contentView = host
@@ -257,7 +257,7 @@ final class EdgeRailController {
     /// Over the rail (widened by 10), its label or an open card: what keeps the rail open and takes the mouse.
     private func isOverRail(_ p: CGPoint) -> Bool {
         let metrics = railModel.metrics
-        if Self.contains(metrics.rail.insetBy(dx: -10, dy: 0), p) { return true }
+        if Self.contains(metrics.openRail.insetBy(dx: -10, dy: 0), p) { return true }
         let tools = railModel.state.tools
         // No label while a card is open: the card is the only thing beside the rail then.
         if case .card = railModel.state.phase {} else if let tool = railModel.state.selected, let index = tools.firstIndex(of: tool) {
@@ -361,7 +361,7 @@ final class EdgeRailController {
     /// (rail drag, Isaac 2026-11-11), and for the whole of a press that began on the tab.
     private func refreshMouse() {
         let p = localPointer
-        let onTab = !railModel.hidden && !placing && Self.contains(railModel.metrics.handleBounds, p)
+        let onTab = !railModel.hidden && !placing && Self.contains(railModel.metrics.restRail, p)
         // A press that began in the card keeps the mouse until its release, wherever the pointer goes.
         let cardHeld = railModel.state.isOpen && cardPress && NSEvent.pressedMouseButtons & 1 != 0
         let wantsMouse = press != nil || onTab || cardHeld || (railModel.state.isOpen && isOverRail(p))
@@ -401,8 +401,8 @@ final class EdgeRailController {
     private func menuAnchor(for tool: EdgeRailTool) -> NSPoint? {
         guard let index = railModel.state.tools.firstIndex(of: tool) else { return nil }
         let metrics = railModel.metrics
-        let row = metrics.toolFrame(index)
-        let x = metrics.side == .left ? metrics.rail.maxX + 8 : metrics.rail.minX - 8
+        let row = metrics.rowFrame(index)
+        let x = metrics.side == .left ? metrics.openRail.maxX + 8 : metrics.openRail.minX - 8
         return NSPoint(x: panel.frame.minX + x, y: panel.frame.maxY - row.minY)
     }
 
@@ -462,9 +462,9 @@ final class EdgeRailController {
         if side != railModel.metrics.side, railModel.state.isOpen { send(.escape) }
         let frame = Self.frame(on: screen, side: side)
         if panel.frame != frame { panel.setFrame(frame, display: true) }
-        let tools = Self.currentTools
-        if railModel.state.tools != tools { railModel.state.tools = tools }
-        let metrics = EdgeRailMetrics(height: frame.height, toolCount: tools.count, anchor: screen.edgeAnchor, side: side)
+        let layout = EdgeRailLayout(visible: Self.currentTools, rings: [])
+        if railModel.state.tools != layout.tools { railModel.state.tools = layout.tools }
+        let metrics = EdgeRailMetrics(height: frame.height, layout: layout, anchor: screen.edgeAnchor, side: side)
         if railModel.metrics != metrics { railModel.metrics = metrics }
         stateChanged()
         hiddenChanged()
@@ -562,9 +562,9 @@ final class EdgeRailController {
     /// The press keeps where on the tab it was grabbed, and a watchdog runs until it ends.
     private func pressBegan() -> Bool {
         guard press == nil, !placing, !railModel.hidden,
-              Self.contains(railModel.metrics.handleBounds, localPointer) else { return false }
+              Self.contains(railModel.metrics.restRail, localPointer) else { return false }
         cancelDwell()
-        let tab = Self.screenRect(railModel.metrics.handleBounds, in: panel.frame)
+        let tab = Self.screenRect(railModel.metrics.restRail, in: panel.frame)
         press = EdgeTabPress(at: NSEvent.mouseLocation, time: now, tabCenter: CGPoint(x: tab.midX, y: tab.midY))
         let lift = Timer(timeInterval: EdgeTabPress.liftDelay, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.pressTick() }
@@ -673,7 +673,7 @@ final class EdgeRailController {
     /// Where the floating tab is drawn for a tab center: kept on this screen by its shadow's reach, so nothing of it
     /// shows on the next display (review of feat/rail-drag, 2026-11-11).
     private func floatPoint(_ center: CGPoint, on screen: NSScreen) -> CGPoint {
-        EdgeDrop.clamped(center, to: screen.frame, margin: EdgeTabFloat.reach(tab: railModel.metrics.handleBounds.size))
+        EdgeDrop.clamped(center, to: screen.frame, margin: EdgeTabFloat.reach(tab: railModel.metrics.restRail.size))
     }
 
     /// Where a drop lands for a tab center: on this screen, so a pointer on another screen counts at the nearest point
@@ -696,24 +696,26 @@ final class EdgeRailController {
 
     private func startFloat() -> EdgeTabFloat {
         if let float { return float }
-        let tab = Self.screenRect(railModel.metrics.handleBounds, in: panel.frame)
+        let tab = Self.screenRect(railModel.metrics.restRail, in: panel.frame)
         let float = EdgeTabFloat(tab: tab, side: side, sharing: panel.sharingType)
         self.float = float
         railModel.tabHidden = true
         return float
     }
 
-    /// Let go: the nearer side of the screen at the tab's height, the tab's center being the pointer less where it was
-    /// grabbed.
+    /// Let go: the nearer side of the screen, with the rail's top where the floating copy's top was (rail rings,
+    /// 2026-11-13), the copy's center being the pointer less where it was grabbed.
     private func drop(center: CGPoint) {
         guard let screen else {
             putBack()
             return
         }
         let point = dropPoint(center, on: screen)
-        let visible = screen.visibleFrame
+        let metrics = railModel.metrics
+        // The copy's top in window points: the window spans the visible frame, top left origin.
+        let top = screen.visibleFrame.maxY - point.y - metrics.restRail.height / 2
         place(side: EdgeDrop.side(pointerX: point.x, screenMinX: screen.frame.minX, screenMaxX: screen.frame.maxX),
-              anchor: EdgeDrop.anchor(pointerY: visible.maxY - point.y, visibleMinY: 0, visibleHeight: visible.height))
+              anchor: metrics.anchor(forTop: top))
     }
 
     /// The drop path, also for `island://debug?rail=place`: the floating tab (from the resting tab when nothing was
@@ -726,7 +728,7 @@ final class EdgeRailController {
             putBack()
             return
         }
-        let target = EdgeRailMetrics(height: screen.visibleFrame.height, toolCount: railModel.state.tools.count,
+        let target = EdgeRailMetrics(height: screen.visibleFrame.height, layout: railModel.metrics.layout,
                                      anchor: anchor, side: side)
         if target.isSamePlace(as: railModel.metrics) {
             putBack()
@@ -735,8 +737,9 @@ final class EdgeRailController {
         placing = true
         cancelDwell()
         if railModel.state.isOpen { send(.escape) }
-        let tab = Self.screenRect(target.handleBounds, in: Self.frame(on: screen, side: side))
-        let stored = target.anchor
+        let tab = Self.screenRect(target.restRail, in: Self.frame(on: screen, side: side))
+        // Stored as the clamp lands it, so the preference names where the rail really is (Review Focus 4).
+        let stored = target.clampedAnchor
         updateEscapeWatch()
         startFloat().snap(to: tab, side: side) { [weak self] in
             guard let self, !self.closed else { return }
@@ -755,7 +758,7 @@ final class EdgeRailController {
         }
         placing = true
         updateEscapeWatch()
-        float.snap(to: Self.screenRect(railModel.metrics.handleBounds, in: panel.frame), side: side) { [weak self] in
+        float.snap(to: Self.screenRect(railModel.metrics.restRail, in: panel.frame), side: side) { [weak self] in
             guard let self, !self.closed else { return }
             self.finishPlacing()
         }

@@ -18,10 +18,11 @@ struct EdgeRailView: View {
     @Environment(\.accessibilityDifferentiateWithoutColor) private var withoutColor
 
     var body: some View {
-        let bounds = model.metrics.handleBounds
+        let bounds = model.metrics.restRail
         let open = model.state.isOpen
         ZStack(alignment: .topLeading) {
-            EdgeRailTab()
+            // A stand-in for the rest rail until it is drawn (rail rings, 2026-11-13).
+            Rectangle().fill(Color.black)
                 .frame(width: bounds.width, height: bounds.height)
                 .scaleEffect(x: model.metrics.side == .left ? -1 : 1, y: 1)
                 .offset(x: bounds.minX, y: bounds.minY)
@@ -52,7 +53,7 @@ struct EdgeRailView: View {
     /// 44 wide, black, fully rounded, 1 pt outline at 12% white; one 40 pt row per tool. The tool whose card is open
     /// is the selected one for VoiceOver; with Differentiate Without Color the yellow icon also sits on a disc.
     private func rail(open: Bool) -> some View {
-        let rail = model.metrics.rail
+        let rail = model.metrics.openRail
         // Closed, it waits 64 pt out toward the screen edge; with Reduce Motion it fades in place.
         let tucked: CGFloat = reduceMotion ? 0 : (model.metrics.side == .left ? -64 : 64)
         let tools = model.state.tools

@@ -4,6 +4,8 @@ import Testing
 
 /// Rail drag (Isaac 2026-11-11): where a dropped tab lands, and when a press on the tab is a click, a lift or neither.
 @Suite struct EdgeDropTests {
+    static let full = EdgeRailLayout(visible: EdgeRailTool.allCases, rings: Set(EdgeRailTool.ringTools))
+
     // The MacBook's screen: 1728 wide, so its midline is 864.
     @Test func theNearerSideWins() {
         #expect(EdgeDrop.side(pointerX: 100, screenMinX: 0, screenMaxX: 1728) == .left)
@@ -21,36 +23,30 @@ import Testing
         #expect(EdgeDrop.side(pointerX: 3100, screenMinX: 1728, screenMaxX: 4288) == .right)
     }
 
-    @Test func theAnchorIsThePointersHeightClampedAsTheMetricsClampIt() {
-        // Visible frame 1088 tall starting 38 below the top of the screen (top left origin).
-        #expect(EdgeDrop.anchor(pointerY: 38 + 544, visibleMinY: 38, visibleHeight: 1088) == 0.5)
-        #expect(EdgeDrop.anchor(pointerY: 38 + 272, visibleMinY: 38, visibleHeight: 1088) == 0.25)
-        // Both ends are kept 40 clear, as `EdgeRailMetrics.anchorY` keeps the handle.
-        #expect(EdgeDrop.anchor(pointerY: 38, visibleMinY: 38, visibleHeight: 1088) == 40.0 / 1088)
-        #expect(EdgeDrop.anchor(pointerY: 0, visibleMinY: 38, visibleHeight: 1088) == 40.0 / 1088)
-        #expect(EdgeDrop.anchor(pointerY: 38 + 1088, visibleMinY: 38, visibleHeight: 1088) == 1048.0 / 1088)
-        #expect(EdgeDrop.anchor(pointerY: 5000, visibleMinY: 38, visibleHeight: 1088) == 1048.0 / 1088)
-        // No height: the middle.
-        #expect(EdgeDrop.anchor(pointerY: 100, visibleMinY: 0, visibleHeight: 0) == 0.5)
-    }
-
     /// A pointer or frame that is not a number drops at the middle (stress test of main, 2026-11-11).
     @Test func aNonFiniteDropIsTheMiddle() {
-        for bad in [CGFloat.nan, .infinity, -.infinity] {
-            #expect(EdgeDrop.anchor(pointerY: bad, visibleMinY: 38, visibleHeight: 1088) == 0.5)
-            #expect(EdgeDrop.anchor(pointerY: 600, visibleMinY: bad, visibleHeight: 1088) == 0.5)
-            #expect(EdgeDrop.anchor(pointerY: 600, visibleMinY: 38, visibleHeight: bad) == 0.5)
-        }
         // A side is still chosen: the right, where the rail starts.
         #expect(EdgeDrop.side(pointerX: .nan, screenMinX: 0, screenMaxX: 1728) == .right)
+        let m = EdgeRailMetrics(height: 1088, layout: Self.full)
+        #expect(m.anchor(forTop: .nan) == 0.5)
+        for bad in [CGFloat.infinity, -CGFloat.infinity] {
+            #expect(m.anchor(forTop: bad) == 0.5)
+        }
+        for height in [CGFloat.nan, .infinity, 0, -10] {
+            #expect(EdgeRailMetrics(height: height, layout: Self.full).anchor(forTop: 200) == 0.5)
+        }
     }
 
-    @Test func theDroppedAnchorPutsTheHandleUnderThePointer() {
-        for y: CGFloat in [10, 38, 200, 600, 1000, 1126, 2000] {
-            let anchor = EdgeDrop.anchor(pointerY: y, visibleMinY: 38, visibleHeight: 1088)
-            let handleY = EdgeRailMetrics(height: 1088, toolCount: 9, anchor: anchor).anchorY
-            #expect(abs(handleY - min(max(y - 38, 40), 1048)) < 1e-9, "\(y)")
+    /// The drop keeps the rail's top where the floating copy's top was, clamped as the rest position is (rail rings
+    /// design, 2026-11-13; Review Focus 4): a drop too low lands at the lowest top that leaves room to open.
+    @Test func aDropKeepsTheRailTopWhereTheCopyWas() {
+        let here = EdgeRailMetrics(height: 1088, layout: Self.full)
+        for top: CGFloat in [12, 200, 422, 606] {
+            let landed = EdgeRailMetrics(height: 1088, layout: Self.full, anchor: here.anchor(forTop: top))
+            #expect(abs(landed.top - top) < 1e-9, "\(top)")
         }
+        #expect(EdgeRailMetrics(height: 1088, layout: Self.full, anchor: here.anchor(forTop: 900)).top == 606)
+        #expect(EdgeRailMetrics(height: 1088, layout: Self.full, anchor: here.anchor(forTop: -50)).top == 12)
     }
 }
 
@@ -175,15 +171,19 @@ import Testing
             == CGPoint(x: 5, y: 5))
     }
 
-    /// A drop that lands where the tab already was changes nothing, so no preference is written.
+    /// A drop that lands where the rail already was changes nothing, so no preference is written: the same side with
+    /// the top within half a point.
     @Test func aDropOntoTheSamePlaceIsTheSamePlace() {
-        let here = EdgeRailMetrics(height: 1088, toolCount: 9, anchor: 0.5)
-        #expect(here.isSamePlace(as: EdgeRailMetrics(height: 1088, toolCount: 9, anchor: 544.2 / 1088)))
-        #expect(!here.isSamePlace(as: EdgeRailMetrics(height: 1088, toolCount: 9, anchor: 545 / 1088)))
-        #expect(!here.isSamePlace(as: EdgeRailMetrics(height: 1088, toolCount: 9, anchor: 0.5, side: .left)))
-        // Anchors that clamp to the same height are the same place.
-        let top = EdgeRailMetrics(height: 1088, toolCount: 9, anchor: 0)
-        #expect(top.isSamePlace(as: EdgeRailMetrics(height: 1088, toolCount: 9, anchor: 0.01)))
+        let full = EdgeDropTests.full
+        let here = EdgeRailMetrics(height: 1088, layout: full, anchor: 0.5)
+        #expect(here.top == 422)
+        #expect(here.isSamePlace(as: EdgeRailMetrics(height: 1088, layout: full, anchor: here.anchor(forTop: 422.2))))
+        #expect(!here.isSamePlace(as: EdgeRailMetrics(height: 1088, layout: full, anchor: here.anchor(forTop: 423))))
+        #expect(!here.isSamePlace(as: EdgeRailMetrics(height: 1088, layout: full, anchor: 0.5, side: .left)))
+        // Anchors that clamp to the same top are the same place.
+        let top = EdgeRailMetrics(height: 1088, layout: full, anchor: 0)
+        #expect(top.top == 12)
+        #expect(top.isSamePlace(as: EdgeRailMetrics(height: 1088, layout: full, anchor: 0.01)))
     }
 
     /// After a drop the rail does not open by itself: a dwell may arm only once the pointer has left the hot zone.

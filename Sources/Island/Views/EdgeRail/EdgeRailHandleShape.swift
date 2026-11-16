@@ -60,19 +60,3 @@ struct EdgeRailHandleOutline: Shape {
         EdgeRailHandleShape(flare: flare).outline(in: rect)
     }
 }
-
-/// The resting tab as drawn: black, with a light hairline that stops at the flare tips, so the tab never vanishes on
-/// dark content, stronger with Increase Contrast (`EdgeRailInk`; stress test 2026-11-11, it was 16% white). Drawn for
-/// the right edge; on the left edge it is flipped about its vertical center (Isaac 2026-11-11). The rail window and
-/// the floating copy a drag moves both draw this.
-struct EdgeRailTab: View {
-    @Environment(\.colorSchemeContrast) private var contrast
-
-    var body: some View {
-        EdgeRailHandleShape(flare: EdgeRailMetrics.handleFlare)
-            .fill(Color.black)
-            .overlay(
-                EdgeRailHandleOutline(flare: EdgeRailMetrics.handleFlare)
-                    .stroke(EdgeRailInk.tabOutline(contrast), lineWidth: EdgeRailInk.tabOutlineWidth(contrast)))
-    }
-}
