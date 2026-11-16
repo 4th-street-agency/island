@@ -1,10 +1,15 @@
 import CoreGraphics
 import Foundation
 
-/// The tools on the right-edge rail, top to bottom (Edge Rail step 2, 2026-11-10). Settings is last and always there, so
-/// a Mac with only the rail and no menu bar icon can still reach Settings (controller ruling, final review 2026-11-10).
+/// The tools on the right-edge rail, top to bottom (rail rings design, 2026-11-13). The three ring tools lead, Now Playing,
+/// Calendar and Breaks, since they show progress rings; the rest keep their Edge Rail order (step 2, 2026-11-10). Settings
+/// is last and always there, so a Mac with only the rail and no menu bar icon can still reach Settings (controller
+/// ruling, final review 2026-11-10).
 public enum EdgeRailTool: String, CaseIterable, Sendable {
-    case media, timer, breaks, calendar, agents, tray, clipboard, capture, settings
+    case media, calendar, breaks, timer, agents, tray, clipboard, capture, settings
+
+    /// The tools that carry a progress ring on the slim rail (rail rings design, 2026-11-13).
+    public static let ringTools: [EdgeRailTool] = [.media, .calendar, .breaks]
 
     public var symbol: String {
         switch self {
@@ -63,10 +68,30 @@ public enum EdgeRailTool: String, CaseIterable, Sendable {
     }
 }
 
-/// Every frame of the edge rail, in points. Window local, top left origin; the window is `width` wide and as tall as
-/// the visible frame, flush with the edge it lives on (Edge Rail spec, 2026-11-10). On the left edge (rail drag, Isaac
-/// 2026-11-11) every frame is the right edge frame mirrored about the window's vertical center line,
-/// x' = width - x - w: the handle and hot zone hug x = 0, the label and the card open to the right of the rail.
+/// One cubic Bezier segment, for the rail's shoulders.
+public struct EdgeRailCurve: Equatable, Sendable {
+    public var from, control1, control2, to: CGPoint
+
+    public init(from: CGPoint, control1: CGPoint, control2: CGPoint, to: CGPoint) {
+        self.from = from
+        self.control1 = control1
+        self.control2 = control2
+        self.to = to
+    }
+}
+
+/// Every frame of the edge rail, in points (rail rings design, 2026-11-13). Window local, top left origin; the window
+/// is `width` wide and as tall as the visible frame, flush with the edge it lives on (Edge Rail spec, 2026-11-10).
+///
+/// The rail is 36 wide and flush with the screen edge: a top shoulder 54 along the edge, a body, and a bottom shoulder
+/// 54 along the edge. At rest the body holds one 48 pt row per ring in use (24 with none); open, it grows downward from
+/// the same top into a 1 pt divider and one 36 pt row per other tool, so the ring rows never move. The anchor fraction
+/// places the vertical center of the rest rail in its full form, every visible ring tool drawn as a ring (settled
+/// reading of the spec), and that top is clamped so the tallest open form ends 12 above the visible frame's bottom
+/// and 12 below its top. Hidden rings therefore shorten the rail from the bottom.
+///
+/// On the left edge (rail drag, Isaac 2026-11-11) every frame is the right edge frame mirrored about the window's
+/// vertical center line, x' = width - x - w: the rail hugs x = 0, the label and the card open to the right of it.
 public struct EdgeRailMetrics: Equatable, Sendable {
     public static let width: CGFloat = 380
     public static let hoverDelay: TimeInterval = 0.15
@@ -74,118 +99,196 @@ public struct EdgeRailMetrics: Equatable, Sendable {
     public static let cardWidth: CGFloat = 300
     public static let cardMaxHeight: CGFloat = 420
 
-    static let handleSize = CGSize(width: 5, height: 56)
-    /// How far the handle's ends slope out along the screen edge, above and below it (Isaac 2026-11-10).
-    public static let handleFlare: CGFloat = 8
-    static let hotZoneWidth: CGFloat = 6
-    static let hotZoneReach: CGFloat = 32
-    static let railWidth: CGFloat = 44
-    static let toolHeight: CGFloat = 40
-    static let railPadding: CGFloat = 12
-    static let edgeInset: CGFloat = 8
+    public static let railWidth: CGFloat = 36
+    /// How far each shoulder runs along the screen edge.
+    public static let shoulder: CGFloat = 54
+    /// The top shoulder for the right edge, in a 36 by 54 box with the screen edge at x = 36: from the edge it scoops
+    /// in to the rail's inner face, vertical at both ends so it meets the edge and the body without a corner.
+    public static let topShoulder = EdgeRailCurve(from: CGPoint(x: 36, y: 0), control1: CGPoint(x: 36, y: 34.5),
+                                                  control2: CGPoint(x: 0, y: 30), to: CGPoint(x: 0, y: 54))
+    /// The bottom shoulder for the right edge, in the same box: from the inner face back out to the edge.
+    public static let bottomShoulder = EdgeRailCurve(from: CGPoint(x: 0, y: 0), control1: CGPoint(x: 0, y: 24),
+                                                     control2: CGPoint(x: 36, y: 19.5), to: CGPoint(x: 36, y: 54))
+    public static let dividerColorHex = "#3A3A3C"
+
     static let screenMargin: CGFloat = 12
-    /// The handle's center stays this far from the visible frame's top and bottom; `EdgeDrop.anchor` clamps the same.
-    static let anchorMargin: CGFloat = 40
+    /// A ring row's pitch and its first row's inset: ring tops at 2, 50 and 98 in a 136 rest body. Public so the ring
+    /// view reads the same values (final review of feat/rail-rings, 2026-11-16).
+    public static let ringPitch: CGFloat = 48
+    public static let ringInset: CGFloat = 2
+    static let toolRow: CGFloat = 36
+    /// The rest body with no rings in use.
+    static let emptyBody: CGFloat = 24
+    /// The divider sits 4 under the rest body and the tool rows start 10 under it.
+    static let dividerGap: CGFloat = 4
+    static let toolsGap: CGFloat = 10
+    static let dividerWidth: CGFloat = 14
     static let labelGap: CGFloat = 10
     static let cardGap: CGFloat = 12
     static let cardLift: CGFloat = 8
     static let pointerSlop: CGFloat = 10
 
+    /// The body at rest: 24 with no rings, else 48 a ring less the last row's 8 (136 with three).
+    public static func restBody(rings: Int) -> CGFloat {
+        rings <= 0 ? emptyBody : ringPitch * CGFloat(rings) - 8
+    }
+
+    /// The body open: with no rings one 36 pt row a tool (at least the empty 24); with rings the rest body, the
+    /// divider's 10 and one 36 pt row per other tool (362 with three rings and nine tools).
+    public static func openBody(rings: Int, tools: Int) -> CGFloat {
+        guard rings > 0 else { return max(emptyBody, toolRow * CGFloat(max(0, tools))) }
+        return restBody(rings: rings) + toolsGap + toolRow * CGFloat(max(0, tools - rings))
+    }
+
     public var height: CGFloat
-    public var toolCount: Int
-    /// Where the handle sits as a fraction of the height (`island.edgeAnchors`); the middle until a drag lands.
+    public var layout: EdgeRailLayout
+    /// Where the full rest rail's center sits as a fraction of the height (`island.edgeAnchors`); the middle until a
+    /// drop lands. Stored as given: `top` clamps it, and `clampedAnchor` is the fraction that clamp lands on.
     public var anchor: CGFloat
     public var side: EdgeSide
 
-    public init(height: CGFloat, toolCount: Int, anchor: CGFloat = 0.5, side: EdgeSide = .right) {
+    public init(height: CGFloat, layout: EdgeRailLayout, anchor: CGFloat = 0.5, side: EdgeSide = .right) {
         self.height = height
-        self.toolCount = max(0, toolCount)
+        self.layout = layout
         self.anchor = Self.finite(anchor)
         self.side = side
     }
 
-    /// A non-finite anchor is the middle: NaN or an infinity would put the handle and rail nowhere, out of reach
-    /// (stress test of main, 2026-11-11; a drag's pointer maths or a damaged stored value could make one).
+    /// A non-finite anchor is the middle: NaN or an infinity would put the rail nowhere, out of reach (stress test of
+    /// main, 2026-11-11; a drag's pointer maths or a damaged stored value could make one).
     static func finite(_ anchor: CGFloat) -> CGFloat { anchor.isFinite ? anchor : 0.5 }
 
-    /// The handle's vertical center, kept 40 pt clear of the top and bottom.
-    public var anchorY: CGFloat {
-        let lower = Self.anchorMargin
-        let upper = max(lower, height - Self.anchorMargin)
-        return min(max(height * Self.finite(anchor), lower), upper)
+    /// The rest rail in its full form, every visible ring tool a ring: what the anchor centers.
+    private var fullRestLength: CGFloat { 2 * Self.shoulder + Self.restBody(rings: layout.ringCapacity) }
+
+    /// The tallest open rail this layout's tools can make: what the clamp leaves room for.
+    private var tallestOpenLength: CGFloat {
+        2 * Self.shoulder + Self.openBody(rings: layout.ringCapacity, tools: layout.tools.count)
     }
 
-    public var handle: CGRect {
-        placed(CGRect(x: Self.width - Self.handleSize.width, y: anchorY - Self.handleSize.height / 2,
-                      width: Self.handleSize.width, height: Self.handleSize.height))
+    /// Where the top shoulder starts: the full rest rail centered on the anchor, clamped 12 from the top and so the
+    /// tallest open rail ends 12 above the bottom.
+    public var top: CGFloat {
+        let y = height * Self.finite(anchor) - fullRestLength / 2
+        let lower = Self.screenMargin
+        let upper = max(lower, height - Self.screenMargin - tallestOpenLength)
+        return min(max(y, lower), upper)
     }
 
-    /// The handle plus its flares: the frame the sloped tab is drawn in, 8 taller above and below, same width. At rest
-    /// this is also what takes the mouse, for a click or a drag (Isaac 2026-11-11).
-    public var handleBounds: CGRect {
-        handle.insetBy(dx: 0, dy: -Self.handleFlare)
+    public var bodyTop: CGFloat { top + Self.shoulder }
+    public var restBodyHeight: CGFloat { Self.restBody(rings: layout.ringCount) }
+    public var openBodyHeight: CGFloat { Self.openBody(rings: layout.ringCount, tools: layout.tools.count) }
+
+    /// The rail at rest, shoulders included: 36 wide, flush with the edge.
+    public var restRail: CGRect { placed(railFrame(body: restBodyHeight)) }
+
+    /// The rail open: the same top, grown downward.
+    public var openRail: CGRect { placed(railFrame(body: openBodyHeight)) }
+
+    /// What wakes the rail: the rest rail's bounding box, shoulders included (settled reading of the spec).
+    public var hotZone: CGRect { restRail }
+
+    /// Where a press may grab the rail. At rest the whole rest rail. Open, the top shoulder plus the rest body (only
+    /// the shoulder with no rings), so the hold-to-drag press still lifts a rail a hover opened while the divider and
+    /// the tool rows below, which the rest rail's bottom shoulder overlaps, keep their own buttons (settled reading of
+    /// the spec; Review Focus 5).
+    public func grabArea(open: Bool) -> CGRect {
+        guard open else { return restRail }
+        let length = Self.shoulder + (layout.ringCount > 0 ? restBodyHeight : 0)
+        return placed(CGRect(x: Self.width - Self.railWidth, y: top, width: Self.railWidth, height: length))
     }
 
-    /// The strip that wakes the rail: the handle's height plus 32 above and below.
-    public var hotZone: CGRect {
-        placed(CGRect(x: Self.width - Self.hotZoneWidth, y: anchorY - Self.handleSize.height / 2 - Self.hotZoneReach,
-                      width: Self.hotZoneWidth, height: Self.handleSize.height + 2 * Self.hotZoneReach))
+    /// 14 by 1, centered in the rail, 4 under the rest body. Nil without rings: there is nothing to divide.
+    public var divider: CGRect? {
+        guard layout.ringCount > 0 else { return nil }
+        return placed(CGRect(x: Self.width - (Self.railWidth + Self.dividerWidth) / 2,
+                             y: bodyTop + restBodyHeight + Self.dividerGap, width: Self.dividerWidth, height: 1))
     }
 
-    /// 44 wide, 8 in from the edge, centered on the anchor and clamped 12 inside the visible frame.
-    public var rail: CGRect { placed(rightRail) }
-
-    private var rightRail: CGRect {
-        let railHeight = 2 * Self.railPadding + CGFloat(toolCount) * Self.toolHeight
-        let y = clampedY(anchorY - railHeight / 2, length: railHeight)
-        return CGRect(x: Self.width - Self.edgeInset - Self.railWidth, y: y, width: Self.railWidth, height: railHeight)
+    /// A row, 36 by 36 at the rail's x: a ring row 48 apart from 2 into the body, a tool row 36 apart from 10 under
+    /// the rest body (from the body's top with no rings).
+    public func rowFrame(_ index: Int) -> CGRect {
+        let y: CGFloat
+        if index < layout.ringCount {
+            y = bodyTop + Self.ringInset + Self.ringPitch * CGFloat(index)
+        } else {
+            let toolsTop = layout.ringCount > 0 ? restBodyHeight + Self.toolsGap : 0
+            y = bodyTop + toolsTop + Self.toolRow * CGFloat(index - layout.ringCount)
+        }
+        return placed(CGRect(x: Self.width - Self.railWidth, y: y, width: Self.railWidth, height: Self.toolRow))
     }
 
-    public func toolFrame(_ index: Int) -> CGRect {
-        CGRect(x: rail.minX, y: rail.minY + Self.railPadding + CGFloat(index) * Self.toolHeight,
-               width: Self.railWidth, height: Self.toolHeight)
-    }
-
-    /// The tool under a pointer. The x range is the rail widened by 10 each side; y must be inside the rail, and the
-    /// 12 pt padding rows count as the nearest tool. Nil on an empty rail.
+    /// The row under a pointer on the open rail: the one whose center is nearest its height. The x range is the rail
+    /// widened by 10 each side and y must be inside the open rail, edges included, so the shoulders and the divider
+    /// gap count as the nearest row. Nil outside, or with no rows.
     public func toolIndex(at point: CGPoint) -> Int? {
-        guard toolCount > 0 else { return nil }
-        let r = rail
+        let r = openRail
         guard point.x >= r.minX - Self.pointerSlop, point.x <= r.maxX + Self.pointerSlop,
               point.y >= r.minY, point.y <= r.maxY else { return nil }
-        let raw = Int(((point.y - r.minY - Self.railPadding) / Self.toolHeight).rounded(.down))
-        return min(max(raw, 0), toolCount - 1)
+        return toolIndex(nearestY: point.y)
     }
 
-    /// The row nearest a height, whatever the x: rows inside the rail as `toolIndex(at:)` counts them, and the first
-    /// or last tool above or below the rail. What a dwell selects, since the hot zone reaches past the rail's ends on a
-    /// short rail (final review 2026-11-10). Nil on an empty rail.
+    /// The row whose center is nearest a height, whatever the x (a tie goes to the row above): what a dwell or a click on
+    /// the rest rail selects. Nil with no rows.
     public func toolIndex(nearestY y: CGFloat) -> Int? {
-        guard toolCount > 0 else { return nil }
-        let raw = Int(((y - rail.minY - Self.railPadding) / Self.toolHeight).rounded(.down))
-        return min(max(raw, 0), toolCount - 1)
+        nearestRow(to: y, in: 0..<layout.tools.count)
     }
 
-    /// The label's anchor, y the tool's center: on the right edge x is its trailing edge, 10 left of the rail; on the
+    /// The ring row under a press on the rest rail: inside the rail's width and the rest body, the nearest ring row.
+    /// Nil over the shoulders, outside, or with no rings.
+    public func restRingIndex(at point: CGPoint) -> Int? {
+        let r = restRail
+        guard point.x >= r.minX, point.x <= r.maxX,
+              point.y >= bodyTop, point.y <= bodyTop + restBodyHeight else { return nil }
+        return nearestRow(to: point.y, in: 0..<layout.ringCount)
+    }
+
+    /// The label's anchor, y the row's center: on the right edge x is its trailing edge, 10 left of the rail; on the
     /// left edge x is its leading edge, 10 right of the rail.
     public func labelCenter(for index: Int) -> CGPoint {
-        let y = toolFrame(index).midY
-        return side == .left ? CGPoint(x: rail.maxX + Self.labelGap, y: y) : CGPoint(x: rail.minX - Self.labelGap, y: y)
+        let y = rowFrame(index).midY
+        let r = openRail
+        return side == .left ? CGPoint(x: r.maxX + Self.labelGap, y: y) : CGPoint(x: r.minX - Self.labelGap, y: y)
     }
 
-    /// The card beside a tool: 12 into the screen from the rail, top 8 above the tool, clamped 12 inside the visible
-    /// frame and shortened when taller than the room.
+    /// The card beside a row: 12 into the screen from the rail, top 8 above the row, clamped 12 inside the visible
+    /// frame and shortened when taller than the room (at most 420).
     public func card(for index: Int, height cardHeight: CGFloat) -> CGRect {
         let room = max(0, height - 2 * Self.screenMargin)
         let h = min(cardHeight, Self.cardMaxHeight, room)
-        let y = clampedY(toolFrame(index).minY - Self.cardLift, length: h)
-        return placed(CGRect(x: rightRail.minX - Self.cardGap - Self.cardWidth, y: y, width: Self.cardWidth, height: h))
+        let y = clampedY(rowFrame(index).minY - Self.cardLift, length: h)
+        let x = Self.width - Self.railWidth - Self.cardGap - Self.cardWidth
+        return placed(CGRect(x: x, y: y, width: Self.cardWidth, height: h))
     }
 
-    /// The same side with the handle within half a point: a drop that lands here changes nothing, so nothing is
-    /// written (review of feat/rail-drag, 2026-11-11).
+    /// The anchor fraction that puts the rail's top at `top`, the inverse of `top` before the clamp: a drop keeps the
+    /// rail's top where the floating copy's top was. The middle when the height is not positive or anything is not
+    /// finite.
+    public func anchor(forTop top: CGFloat) -> CGFloat {
+        guard height > 0, height.isFinite, top.isFinite else { return 0.5 }
+        let anchor = (top + fullRestLength / 2) / height
+        return anchor.isFinite ? anchor : 0.5
+    }
+
+    /// The anchor as the clamp lands it: what a drop stores, so a stored anchor below the limit reads as the limit
+    /// (Review Focus 4).
+    public var clampedAnchor: CGFloat { anchor(forTop: top) }
+
+    /// The same side with the top within half a point: a drop that lands here changes nothing, so nothing is written
+    /// (review of feat/rail-drag, 2026-11-11).
     public func isSamePlace(as other: EdgeRailMetrics) -> Bool {
-        side == other.side && abs(anchorY - other.anchorY) < 0.5
+        side == other.side && abs(top - other.top) < 0.5
+    }
+
+    /// The right edge rail with a body of `body`.
+    private func railFrame(body: CGFloat) -> CGRect {
+        CGRect(x: Self.width - Self.railWidth, y: top, width: Self.railWidth, height: 2 * Self.shoulder + body)
+    }
+
+    /// The index in `rows` whose row center is nearest `y`, the lower index on a tie. Nil when `rows` is empty.
+    private func nearestRow(to y: CGFloat, in rows: Range<Int>) -> Int? {
+        // `min(by:)` keeps the first of equal elements, so a tie goes to the lower index.
+        rows.min { abs(rowFrame($0).midY - y) < abs(rowFrame($1).midY - y) }
     }
 
     /// A right edge frame as it sits on this metrics' side.

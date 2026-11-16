@@ -40,6 +40,32 @@ final class CalendarFeature: ObservableObject, IslandFeature {
 
     var upcoming: [CalendarItem] { EventPicker.upcoming(events, now: Date()) }
 
+    /// `island://debug?demo=call` (rail rings, 2026-11-13, debug only like `demo=media`): a stand-in call for the
+    /// rail's call ring, so the ring can be checked without a calendar. Only the rail reads it: it never joins
+    /// `events`, so the breaks' call pause, the countdown and the Calendar card do not see it.
+    @Published private(set) var demoEvents: [CalendarItem] = []
+    private var demoExpiry: DispatchWorkItem?
+
+    /// One stand-in call starting `startsIn` seconds from now (0 is under way): "Design review", 30 minutes, a Meet
+    /// link, others invited and accepted. Gone after 20 s, like the media demo.
+    func showDemoCall(startsIn: TimeInterval) {
+        let start = Date().addingTimeInterval(startsIn.isFinite ? max(0, startsIn) : 0)
+        let link = URL(string: "https://meet.google.com/abc-defg-hij").map { MeetingLink(url: $0, provider: .meet) }
+        demoEvents = [CalendarItem(id: "demo.call", title: "Design review", start: start,
+                                   end: start.addingTimeInterval(30 * 60), isAllDay: false, colorHex: nil,
+                                   meetingLink: link, location: nil, hasOtherAttendees: true, accepted: true)]
+        demoExpiry?.cancel()
+        let expiry = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.clearDemoCall() } }
+        demoExpiry = expiry
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20, execute: expiry)
+    }
+
+    func clearDemoCall() {
+        demoExpiry?.cancel()
+        demoExpiry = nil
+        demoEvents = []
+    }
+
     /// Offscreen Settings renders only (`SettingsSnapshots`): demo calendars, as if access were granted.
     func showPreview(_ groups: [CalendarGroup]) {
         access = .granted

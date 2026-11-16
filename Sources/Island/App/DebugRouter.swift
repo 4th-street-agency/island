@@ -211,7 +211,8 @@ extension AppModel {
     }
 
     /// `demo=airpods` also takes `pid` (a product ID, AirPods Pro 3 by default) and `banner=off` (Island's own render
-    /// instead of macOS's banner loop).
+    /// instead of macOS's banner loop). `demo=call&minutes=12` adds the rail's stand-in call; `demo=clear` clears it
+    /// with the other demos.
     private func runDemo(_ name: String, query: [String: String]) -> [IslandInput] {
         let now = Date()
         let until = now.addingTimeInterval(20)
@@ -265,8 +266,15 @@ extension AppModel {
             media.showDemo()
             activity = LiveActivity(id: "demo.media", kind: .nowPlaying, presentation: .compact, startedAt: now,
                                     expiresAt: until)
+        case "call":
+            // A stand-in call for the rail's call ring, `minutes` from now (12 by default, 0 to 1440), for 20 s
+            // (rail rings, 2026-11-13). Only the rail sees it.
+            let minutes = query["minutes"].flatMap(Double.init).flatMap { $0.isFinite ? $0 : nil } ?? 12
+            calendar.showDemoCall(startsIn: min(1440, max(0, minutes)) * 60)
+            activity = nil
         case "clear":
             media.clearDemo()
+            calendar.clearDemoCall()
             for id in Self.demoIDs { hub.send(.remove(id: id)) }
             return [.dragEnded]
         default:
