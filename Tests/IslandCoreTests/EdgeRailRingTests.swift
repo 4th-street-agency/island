@@ -21,10 +21,10 @@ import Testing
     }
 
     static func event(_ id: String, _ start: Date, _ end: Date, link: Bool = true, declined: Bool = false,
-                      allDay: Bool = false) -> CalendarItem {
+                      allDay: Bool = false, others: Bool = true, accepted: Bool = true) -> CalendarItem {
         CalendarItem(id: id, title: id, start: start, end: end, isAllDay: allDay, colorHex: nil,
                      meetingLink: link ? MeetingLink(url: URL(string: "https://meet.google.com/abc-defg-hij")!, provider: .meet) : nil,
-                     location: nil, declined: declined, hasOtherAttendees: true, accepted: true)
+                     location: nil, declined: declined, hasOtherAttendees: others, accepted: accepted)
     }
 
     @Test func minutesAndHours() {
@@ -69,14 +69,17 @@ import Testing
             EdgeRailRing.music(Self.track(elapsed: 9_999), now: Self.now),
             EdgeRailRing.music(Self.track(elapsed: -50), now: Self.now),
             EdgeRailRing.music(Self.track(duration: 10_800, elapsed: 0), now: Self.now),
+            EdgeRailRing.music(Self.track(duration: 1e300, elapsed: 0), now: Self.now),
         ].compactMap { $0 }
-        #expect(rings.count == 4)
+        #expect(rings.count == 5)
         for ring in rings {
             #expect(ring.progress.isFinite && (0...1).contains(ring.progress))
             #expect(ring.value.count <= 5)
         }
         #expect(rings[3].value == "3h")
         #expect(rings[3].spoken == "Now Playing, 3 hours left")
+        #expect(rings[4].value == "99h")
+        #expect(rings[4].spoken == "Now Playing, 99 hours left")
         let hour = try #require(EdgeRailRing.music(Self.track(duration: 3600, elapsed: 0), now: Self.now))
         #expect(hour.spoken == "Now Playing, 1 hour left")
     }
@@ -127,6 +130,35 @@ import Testing
         #expect(EdgeRailRing.call([ended], now: now, calendar: cal) == nil)
         #expect(EdgeRailRing.call([], now: now, calendar: cal) == nil)
         #expect(EdgeRailRing.nextCall([], now: now, calendar: cal) == nil)
+    }
+
+    /// The call ring counts only to what `EventPicker` calls a call (final review of feat/rail-rings, 2026-11-16):
+    /// someone else invited, accepted, not declined, at most `longestCall` long, with a link.
+    @Test func theCallRingSkipsWhatIsNotACall() throws {
+        let now = Self.now, cal = Self.cal
+        let soon = Self.event("soon", Self.at(10, 10), Self.at(10, 40))
+        let block = Self.event("block", Self.at(8, 0), Self.at(17, 0))
+        #expect(EdgeRailRing.nextCall([block, soon], now: now, calendar: cal) == soon)
+        #expect(EdgeRailRing.call([block, soon], now: now, calendar: cal)?.value == "10m")
+
+        let solo = Self.event("solo", Self.at(10, 5), Self.at(10, 25), others: false)
+        #expect(EdgeRailRing.nextCall([solo, soon], now: now, calendar: cal) == soon)
+        let soloNow = Self.event("soloNow", Self.at(9, 50), Self.at(10, 20), others: false)
+        #expect(EdgeRailRing.nextCall([soloNow, soon], now: now, calendar: cal) == soon)
+
+        let invite = Self.event("invite", Self.at(10, 5), Self.at(10, 25), accepted: false)
+        #expect(EdgeRailRing.nextCall([invite, soon], now: now, calendar: cal) == soon)
+        let inviteNow = Self.event("inviteNow", Self.at(9, 50), Self.at(10, 20), accepted: false)
+        #expect(EdgeRailRing.nextCall([inviteNow, soon], now: now, calendar: cal) == soon)
+
+        let declinedNow = Self.event("declinedNow", Self.at(9, 50), Self.at(10, 20), declined: true)
+        #expect(EdgeRailRing.nextCall([declinedNow, soon], now: now, calendar: cal) == soon)
+
+        let longLater = Self.event("longLater", Self.at(10, 5), Self.at(14, 6))
+        #expect(EdgeRailRing.nextCall([longLater, soon], now: now, calendar: cal) == soon)
+        let fourHours = Self.event("fourHours", Self.at(10, 5), Self.at(14, 5))
+        #expect(EdgeRailRing.nextCall([fourHours, soon], now: now, calendar: cal) == fourHours)
+        #expect(EdgeRailRing.nextCall([block, solo, invite, longLater], now: now, calendar: cal) == nil)
     }
 
     @Test func theBreakRingCountsDown() throws {
@@ -200,5 +232,56 @@ import Testing
                                                   now: now, calendar: cal))
         #expect(EdgeRailRing.held([music, breaks], fresh: [breaks2, call]) == [music, breaks2])
         #expect(EdgeRailRing.held([], fresh: [call]).isEmpty)
+    }
+
+    /// Two shown kinds going stale at once both keep their last values, in their rows (final review of
+    /// feat/rail-rings, 2026-11-16).
+    @Test func heldRingsKeepEveryStaleKind() throws {
+        let now = Self.now, cal = Self.cal
+        let scheduler = BreakScheduler(settings: BreakSettings(interval: 1200), now: now, calendar: cal)
+        var later = scheduler
+        later.setFocus(600)
+        let music = try #require(EdgeRailRing.music(Self.track(), now: now))
+        let call = try #require(EdgeRailRing.call([Self.event("soon", Self.at(10, 12), Self.at(10, 42))],
+                                                  now: now, calendar: cal))
+        let breaks = try #require(EdgeRailRing.breaks(scheduler, enabled: true, now: now, calendar: cal))
+        let breaks2 = try #require(EdgeRailRing.breaks(later, enabled: true, now: now, calendar: cal))
+        #expect(EdgeRailRing.held([music, call, breaks], fresh: [breaks2]) == [music, call, breaks2])
+        #expect(EdgeRailRing.held([music, call, breaks], fresh: []) == [music, call, breaks])
+        #expect(EdgeRailRing.held([music, call], fresh: [breaks2]) == [music, call])
+    }
+
+    /// The ring rows stay held from the moment the rail opens, is pressed or is placed until a close has settled:
+    /// the tools' fade, the wait before the body shrinks and `railClose` (final review of feat/rail-rings,
+    /// 2026-11-16, a song paused from the Now Playing card made the rows jump while the body was still open).
+    @Test func theLayoutHoldsUntilTheCloseHasSettled() throws {
+        let settle = EdgeRailMotion.closeSettled
+        #expect(settle == EdgeRailMotion.toolsOut + EdgeRailMotion.shrinkDelay + IslandMotion.railClose.settleTime)
+        #expect(settle > 0.45 && settle < 0.55)
+        let closed: TimeInterval = 100
+        #expect(EdgeRailRing.holdsLayout(open: true, pressed: false, placing: false, closedAt: nil, now: closed))
+        #expect(EdgeRailRing.holdsLayout(open: false, pressed: true, placing: false, closedAt: nil, now: closed))
+        #expect(EdgeRailRing.holdsLayout(open: false, pressed: false, placing: true, closedAt: nil, now: closed))
+        #expect(EdgeRailRing.holdsLayout(open: false, pressed: false, placing: false, closedAt: closed, now: closed))
+        #expect(EdgeRailRing.holdsLayout(open: false, pressed: false, placing: false, closedAt: closed,
+                                         now: closed + settle - 0.01))
+        #expect(!EdgeRailRing.holdsLayout(open: false, pressed: false, placing: false, closedAt: closed,
+                                          now: closed + settle))
+        #expect(!EdgeRailRing.holdsLayout(open: false, pressed: false, placing: false, closedAt: closed, now: closed + 5))
+        #expect(!EdgeRailRing.holdsLayout(open: false, pressed: false, placing: false, closedAt: nil, now: closed))
+        // Open again inside the settle, the hold is the open rail's.
+        #expect(EdgeRailRing.holdsLayout(open: true, pressed: false, placing: false, closedAt: closed, now: closed + 5))
+
+        let now = Self.now, cal = Self.cal
+        let scheduler = BreakScheduler(settings: BreakSettings(interval: 1200), now: now, calendar: cal)
+        var later = scheduler
+        later.setFocus(600)
+        let music = try #require(EdgeRailRing.music(Self.track(), now: now))
+        let breaks = try #require(EdgeRailRing.breaks(scheduler, enabled: true, now: now, calendar: cal))
+        let breaks2 = try #require(EdgeRailRing.breaks(later, enabled: true, now: now, calendar: cal))
+        #expect(EdgeRailRing.shown(current: [music, breaks], fresh: [breaks2], holding: true) == [music, breaks2])
+        #expect(EdgeRailRing.shown(current: [music, breaks], fresh: [breaks2], holding: false) == [breaks2])
+        #expect(EdgeRailRing.shown(current: [breaks], fresh: [music, breaks2], holding: true) == [breaks2])
+        #expect(EdgeRailRing.shown(current: [breaks], fresh: [music, breaks2], holding: false) == [music, breaks2])
     }
 }

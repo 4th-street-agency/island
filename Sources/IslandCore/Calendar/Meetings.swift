@@ -112,14 +112,18 @@ public enum EventPicker {
     /// A meeting longer than this is not a call for the break pause (a day blocked with a link in it).
     public static let longestCall: TimeInterval = 4 * 3600
 
-    /// A meeting with a join link in progress, not all day: a call, for the break pause (Isaac 2026-10-02: a muted
-    /// call in a browser never touches the microphone). Only one with someone else in it that the user accepted or
-    /// organized, and at most 4 hours long (stress test 2026-10-30: a focus block with a link held breaks off).
+    /// Whether an event is a call, whenever it happens: a join link, not all day, not declined, someone else in it that
+    /// the user accepted or organized, and at most 4 hours long (stress test 2026-10-30: a focus block with a link held
+    /// breaks off). The break pause and the rail's call ring both use it (final review of feat/rail-rings, 2026-11-16).
+    public static func isCall(_ item: CalendarItem) -> Bool {
+        item.meetingLink != nil && !item.isAllDay && !item.declined && item.hasOtherAttendees && item.accepted
+            && item.end.timeIntervalSince(item.start) <= longestCall
+    }
+
+    /// A call (`isCall`) in progress, for the break pause (Isaac 2026-10-02: a muted call in a browser never touches
+    /// the microphone).
     public static func callInProgress(_ items: [CalendarItem], now: Date) -> CalendarItem? {
-        items.first {
-            $0.meetingLink != nil && !$0.isAllDay && !$0.declined && $0.hasOtherAttendees && $0.accepted
-                && $0.end.timeIntervalSince($0.start) <= longestCall && $0.start <= now && now < $0.end
-        }
+        items.first { isCall($0) && $0.start <= now && now < $0.end }
     }
 
     /// How much of a meeting in progress has passed, 0 to 1; nil before it starts or once it has ended.

@@ -98,21 +98,21 @@ public struct EdgeRailRing: Equatable, Sendable {
         let raw = track.elapsed(at: now)
         let elapsed = raw.isFinite ? min(max(raw, 0), duration) : 0
         let left = duration - elapsed
-        let spoken: String
-        if left.isFinite, Int(left.rounded(.up)) >= 3600 {
-            spoken = plural(min(Int(left.rounded(.up)) / 3600, hourCap), "hour")
-        } else {
-            spoken = trackText(left)
-        }
+        // Clamped as `trackText` is: a finite length past Int.max seconds would trap (final review of
+        // feat/rail-rings, 2026-11-16).
+        let whole = left.isFinite ? Int(min(left, 1e9).rounded(.up)) : 0
+        let spoken = whole >= 3600 ? plural(min(whole / 3600, hourCap), "hour") : trackText(left)
         return EdgeRailRing(kind: .music, progress: elapsed / duration, value: trackText(left),
                             spoken: "Now Playing, \(spoken) left")
     }
 
-    /// The call the ring counts to: the first of `EventPicker.upcoming` with a meeting link that is not declined and
-    /// is either under way or starts today. The Calendar card lists the same one first.
+    /// The call the ring counts to: the first of `EventPicker.upcoming` that is a call (`EventPicker.isCall`: a link,
+    /// someone else in it, accepted, not declined, at most `longestCall`) and is either under way or starts today. A
+    /// day blocked with a link in it no longer hides the real call after it (final review of feat/rail-rings,
+    /// 2026-11-16).
     public static func nextCall(_ events: [CalendarItem], now: Date, calendar: Calendar) -> CalendarItem? {
         EventPicker.upcoming(events, now: now).first {
-            $0.meetingLink != nil && !$0.declined && ($0.start <= now || calendar.isDate($0.start, inSameDayAs: now))
+            EventPicker.isCall($0) && ($0.start <= now || calendar.isDate($0.start, inSameDayAs: now))
         }
     }
 
@@ -156,5 +156,22 @@ public struct EdgeRailRing: Equatable, Sendable {
     /// it has one and its last value when it has gone out of use. Kinds only in `fresh` are not added.
     public static func held(_ shown: [EdgeRailRing], fresh: [EdgeRailRing]) -> [EdgeRailRing] {
         shown.map { ring in fresh.first { $0.kind == ring.kind } ?? ring }
+    }
+
+
+    /// Whether the ring rows are held: the rail is open, pressed or being placed, or it closed less than
+    /// `EdgeRailMotion.closeSettled` ago (`closedAt` and `now` on one monotonic clock). Rows applied before the close
+    /// settles would jump while the tools are still fading and the body has not shrunk (final review of
+    /// feat/rail-rings, 2026-11-16: pausing a song from the Now Playing card did it).
+    public static func holdsLayout(open: Bool, pressed: Bool, placing: Bool, closedAt: TimeInterval?,
+                                   now: TimeInterval) -> Bool {
+        if open || pressed || placing { return true }
+        guard let closedAt else { return false }
+        return now < closedAt + EdgeRailMotion.closeSettled
+    }
+
+    /// The rings to draw: `held` while the layout is held, the fresh set otherwise.
+    public static func shown(current: [EdgeRailRing], fresh: [EdgeRailRing], holding: Bool) -> [EdgeRailRing] {
+        holding ? held(current, fresh: fresh) : fresh
     }
 }
