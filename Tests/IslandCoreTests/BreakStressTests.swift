@@ -18,44 +18,86 @@ import Testing
         AudioProcessInput(pid: pid, isRunningInput: input, isRunningOutput: output)
     }
 
+    /// `pid` records once a second from `start` for `seconds` (inclusive), also playing when `output`. The last answer.
+    @discardableResult
+    func record(_ hold: inout CallHold, _ pid: Int32, from start: Date, seconds: Int = 15, output: Bool = false) -> Bool {
+        var on = false
+        for s in 0...seconds {
+            on = hold.update(now: start + TimeInterval(s), processes: [process(pid, input: true, output: output)],
+                             camera: false, excluding: island)
+        }
+        return on
+    }
+
     @Test func nothingRecordingIsNoCall() {
         var hold = CallHold()
         #expect(!on(&hold, now: t0, processes: [process(200, output: true)], camera: false, excluding: island))
     }
 
-    @Test func theMicrophoneOrTheCameraIsACall() {
+    @Test func fifteenSecondsOfRecordingOrTheCameraIsACall() {
         var hold = CallHold()
-        #expect(on(&hold, now: t0, processes: [process(200, input: true)], camera: false, excluding: island))
+        #expect(!record(&hold, 200, from: t0, seconds: 14))
+        #expect(on(&hold, now: t0 + 15, processes: [process(200, input: true)], camera: false, excluding: island))
         var camera = CallHold()
         #expect(on(&camera, now: t0, processes: [], camera: true, excluding: island))
     }
 
+    /// Measured 2026-11-17: macOS's MediaRemoteUIService opens the microphone for 1 to 6 s every minute or two, with
+    /// no mic indicator; counted as a call, its 3 minute hold never ran out and breaks stayed "Paused · call".
+    @Test func shortBurstsOfRecordingAreNoCall() {
+        var hold = CallHold()
+        for burst in 0..<10 {
+            let start = t0 + TimeInterval(burst * 90)
+            #expect(!record(&hold, 300, from: start, seconds: 6))
+            #expect(!on(&hold, now: start + 30, processes: [], camera: false, excluding: island))
+        }
+    }
+
+    @Test func aGapOfAFewSecondsKeepsTheRecordingRun() {
+        var hold = CallHold()
+        record(&hold, 200, from: t0, seconds: 8)
+        // Missed a tick at t0 + 9 and t0 + 10.
+        #expect(record(&hold, 200, from: t0 + 11, seconds: 4))
+        var broken = CallHold()
+        record(&broken, 200, from: t0, seconds: 8)
+        // Four seconds without input start the run again.
+        #expect(!record(&broken, 200, from: t0 + 13, seconds: 10))
+    }
+
     @Test func islandRecordingNeverCounts() {
         var hold = CallHold()
-        #expect(!on(&hold, now: t0, processes: [process(island, input: true, output: true)], camera: false,
-                     excluding: island))
-        #expect(!on(&hold, now: t0 + 1, processes: [], camera: false, excluding: island))
+        for s in 0...30 {
+            #expect(!on(&hold, now: t0 + TimeInterval(s), processes: [process(island, input: true, output: true)],
+                         camera: false, excluding: island))
+        }
     }
 
     @Test func theCallHoldsWhileTheAppThatRecordedStillPlaysAudio() {
         var hold = CallHold()
-        _ = hold.update(now: t0, processes: [process(200, input: true, output: true)], camera: false, excluding: island)
+        record(&hold, 200, from: t0, output: true)
         #expect(hold.recorder == 200)
         // Muted: the app let go of the microphone but the call still plays. Long past the 3 minutes.
         #expect(on(&hold, now: t0 + 600, processes: [process(200, output: true)], camera: false, excluding: island))
     }
 
+    @Test func aShortRecorderPlayingDoesNotHoldACall() {
+        var hold = CallHold()
+        record(&hold, 300, from: t0, seconds: 5, output: true)
+        #expect(hold.recorder == nil)
+        #expect(!on(&hold, now: t0 + 6, processes: [process(300, output: true)], camera: false, excluding: island))
+    }
+
     @Test func anotherAppPlayingDoesNotHoldTheCall() {
         var hold = CallHold()
-        _ = hold.update(now: t0, processes: [process(200, input: true)], camera: false, excluding: island)
-        #expect(!on(&hold, now: t0 + 200, processes: [process(300, output: true)], camera: false, excluding: island))
+        record(&hold, 200, from: t0)
+        #expect(!on(&hold, now: t0 + 215, processes: [process(300, output: true)], camera: false, excluding: island))
     }
 
     @Test func theCallHoldsThreeMinutesAfterTheLastSignal() {
         var hold = CallHold()
-        _ = hold.update(now: t0, processes: [process(200, input: true)], camera: false, excluding: island)
-        #expect(on(&hold, now: t0 + 179, processes: [], camera: false, excluding: island))
-        #expect(!on(&hold, now: t0 + 180, processes: [], camera: false, excluding: island))
+        record(&hold, 200, from: t0)
+        #expect(on(&hold, now: t0 + 15 + 179, processes: [], camera: false, excluding: island))
+        #expect(!on(&hold, now: t0 + 15 + 180, processes: [], camera: false, excluding: island))
     }
 
     @Test func theCameraAlsoStartsTheThreeMinutes() {
@@ -67,9 +109,9 @@ import Testing
 
     @Test func onceTheRecorderStopsPlayingItIsForgotten() {
         var hold = CallHold()
-        _ = hold.update(now: t0, processes: [process(200, input: true, output: true)], camera: false, excluding: island)
+        record(&hold, 200, from: t0, output: true)
         // The call ended: no output. The three minutes still run.
-        #expect(on(&hold, now: t0 + 10, processes: [], camera: false, excluding: island))
+        #expect(on(&hold, now: t0 + 25, processes: [], camera: false, excluding: island))
         #expect(hold.recorder == nil)
         // Later music from the same app is not a call.
         #expect(!on(&hold, now: t0 + 400, processes: [process(200, output: true)], camera: false, excluding: island))
