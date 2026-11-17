@@ -66,9 +66,20 @@ private let above = CaptureDisplay(id: 3, frame: CGRect(x: 300, y: -900, width: 
             CaptureWindowInfo(id: 7, frame: CGRect(x: 50, y: 50, width: 800, height: 600), app: "Safari", layer: 0, ownerPID: 2),
             CaptureWindowInfo(id: 6, frame: CGRect(x: 0, y: 0, width: 2560, height: 1440), app: "Finder", layer: 0, ownerPID: 3),
         ]
-        #expect(CaptureGeometry.window(at: CGPoint(x: 150, y: 150), in: windows, excludingPID: 42)?.id == 7)
-        #expect(CaptureGeometry.window(at: CGPoint(x: 10, y: 10), in: windows, excludingPID: 42)?.id == 6)
-        #expect(CaptureGeometry.window(at: CGPoint(x: 5000, y: 10), in: windows, excludingPID: 42) == nil)
+        // Island's own normal windows (Settings, the editor) can be picked like any app's (2026-11-17).
+        #expect(CaptureGeometry.window(at: CGPoint(x: 150, y: 150), in: windows)?.id == 8)
+        #expect(CaptureGeometry.window(at: CGPoint(x: 60, y: 60), in: windows)?.id == 7)
+        #expect(CaptureGeometry.window(at: CGPoint(x: 10, y: 10), in: windows)?.id == 6)
+        #expect(CaptureGeometry.window(at: CGPoint(x: 5000, y: 10), in: windows) == nil)
+    }
+
+    /// Island's chrome (the island, the rail, overlays, HUDs: every window above the normal layer) stays out of a
+    /// capture; its normal windows, like Settings, are captured as any app's are (Isaac 2026-11-17).
+    @Test func onlyIslandsChromeIsHiddenFromCaptures() {
+        #expect(!CaptureGeometry.hidesOwnWindow(layer: 0))
+        #expect(CaptureGeometry.hidesOwnWindow(layer: 3))
+        #expect(CaptureGeometry.hidesOwnWindow(layer: 25))
+        #expect(CaptureGeometry.hidesOwnWindow(layer: 1000))
     }
 }
 

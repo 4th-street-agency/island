@@ -120,8 +120,13 @@ public struct CaptureWindowInfo: Equatable, Sendable {
 }
 
 extension CaptureGeometry {
-    /// The frontmost normal (layer 0) window under `point` that is not Island's own.
-    public static func window(at point: CGPoint, in windows: [CaptureWindowInfo], excludingPID: Int32) -> CaptureWindowInfo? {
-        windows.first { $0.layer == 0 && $0.ownerPID != excludingPID && $0.frame.contains(point) }
+    /// The frontmost normal (layer 0) window under `point`, Island's own Settings and editor windows included.
+    public static func window(at point: CGPoint, in windows: [CaptureWindowInfo]) -> CaptureWindowInfo? {
+        windows.first { $0.layer == 0 && $0.frame.contains(point) }
     }
+
+    /// Whether an Island window at window `layer` is left out of captures and recordings: its chrome (the island, the
+    /// rail, overlays, HUDs) sits above the normal layer and is hidden; its normal windows, like Settings, are captured
+    /// as any app's are (Isaac 2026-11-17: he could not screenshot Settings).
+    public static func hidesOwnWindow(layer: Int) -> Bool { layer != 0 }
 }

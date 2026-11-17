@@ -33,7 +33,7 @@ enum CaptureEngine {
         let ownPID = ProcessInfo.processInfo.processIdentifier
         let iconLayer = Int(CGWindowLevelForKey(.desktopIconWindow))
         let excluded = content.windows.filter { window in
-            window.owningApplication?.processID == ownPID
+            (window.owningApplication?.processID == ownPID && CaptureGeometry.hidesOwnWindow(layer: window.windowLayer))
                 || (hideDesktopIcons && window.owningApplication?.bundleIdentifier == "com.apple.finder"
                     && window.windowLayer == iconLayer)
         }
