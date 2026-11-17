@@ -2,7 +2,7 @@ import AppKit
 import ScreenCaptureKit
 import IslandCore
 
-/// Screenshots through ScreenCaptureKit. Island's own windows and the pointer are never in them.
+/// Screenshots through ScreenCaptureKit. Island's chrome and the pointer are never in them; its Settings and editor are.
 @MainActor
 enum CaptureEngine {
     struct Shot {

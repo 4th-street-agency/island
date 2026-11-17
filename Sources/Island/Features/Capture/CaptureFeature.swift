@@ -1,4 +1,5 @@
 import AppKit
+import os
 import AVFoundation
 import IslandCore
 
@@ -574,7 +575,7 @@ final class CaptureFeature: ObservableObject, IslandFeature {
                 shot = try await body()
             } catch {
                 busy = false
-                NSLog("Island capture failed: %{public}@", String(describing: error))
+                Logger(subsystem: "com.4thstreet.island", category: "capture").error("capture failed: \(String(describing: error), privacy: .public)")
                 peek(id: "capture.failed", title: "Capture failed", symbol: "exclamationmark.triangle.fill", seconds: 3)
                 return
             }
