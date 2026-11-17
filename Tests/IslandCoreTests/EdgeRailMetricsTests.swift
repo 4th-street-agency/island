@@ -337,8 +337,9 @@ import Testing
 
     @Test func tabLeftMirrors() {
         let left = Self.tabbed(side: .left)
-        #expect(left.restRail.minX == 0)
-        #expect(left.hotZone.minX == 0)
+        #expect(left.restRail == CGRect(x: 0, y: left.top + 41, width: 5, height: 72))
+        #expect(left.hotZone == CGRect(x: 0, y: left.restRail.midY - 60, width: 6, height: 120))
+        #expect(left.grabArea(open: false) == left.hotZone)
         #expect(left.shapeOrigin.x == 0)
         #expect(Self.tabbed().shapeOrigin.x == 344)
     }

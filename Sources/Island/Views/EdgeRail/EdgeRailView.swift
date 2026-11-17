@@ -113,10 +113,10 @@ struct EdgeRailView: View {
     /// The edge this rail lives on, for the card's scale anchor.
     private var edge: UnitPoint { model.metrics.side == .left ? .leading : .trailing }
 
-    /// The rail in its own frame at `shapeOrigin` (`restRail`'s origin with the rings on), 36 wide and as tall as the open rail: the rest rail with its
-    /// rings, the divider and the tool rows over it. With Reduce Motion the rest rail stays as drawn and a second copy
-    /// at the open size, carrying the divider and the tools, fades in over it in `reducedMotionDuration` and out the
-    /// same way.
+    /// The rail in its own frame at `shapeOrigin` (`restRail`'s origin with the rings on), 36 wide and as tall as the
+    /// open rail: the rest rail with its rings, the divider and the tool rows over it. With Reduce Motion the rest
+    /// rail stays as drawn and a second copy at the open size, carrying the divider and the tools, fades in over it in
+    /// `reducedMotionDuration` and out the same way.
     private func rail(open: Bool) -> some View {
         let metrics = model.metrics
         let rings = model.restRings

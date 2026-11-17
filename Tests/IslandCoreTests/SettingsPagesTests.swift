@@ -51,8 +51,8 @@ import Testing
 
     @Test func eachControlIsOnThePageThatOwnsItsFeature() {
         let expected: [SettingsPage: Set<PrefKey>] = [
-            .general: [.display, .placements, .hideInFullScreen, .hideFromScreenCapture, .welcome, .menuBarIcon, .railRings,
-                       .featureNowPlaying, .featureCalendar, .featureAgents, .featureBreaks, .featureTimer,
+            .general: [.display, .placements, .hideInFullScreen, .hideFromScreenCapture, .welcome, .menuBarIcon,
+                       .railRings, .featureNowPlaying, .featureCalendar, .featureAgents, .featureBreaks, .featureTimer,
                        .featureTray, .featureClipboard, .featureCapture, .featureHUD, .featurePower],
             .island: [.expandOnHover, .hoverDelay, .contrastOutline, .glassPanel, .longTitles],
             .nowPlaying: [.mediaEnabled, .mediaPeekOnChange],

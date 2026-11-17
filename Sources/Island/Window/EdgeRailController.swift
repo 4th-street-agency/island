@@ -67,7 +67,8 @@ final class EdgeRailController {
         self.model = model
         self.displayID = displayID
         let layout = EdgeRailLayout(visible: Self.currentTools, rings: [])
-        railModel = EdgeRailModel(tools: layout.tools, metrics: EdgeRailMetrics(height: 0, layout: layout, tabbed: !Self.ringsOn))
+        railModel = EdgeRailModel(tools: layout.tools,
+                                  metrics: EdgeRailMetrics(height: 0, layout: layout, tabbed: !Self.ringsOn))
         let host = FirstMouseHostingView(rootView: EdgeRailView(model: railModel, app: model))
         host.frame = NSRect(x: 0, y: 0, width: EdgeRailMetrics.width, height: 0)
         panel.contentView = host
@@ -690,7 +691,13 @@ final class EdgeRailController {
               Self.contains(railModel.metrics.grabArea(open: railModel.state.isOpen), localPointer) else { return false }
         cancelDwell()
         let tab = Self.screenRect(railModel.metrics.restRail, in: panel.frame)
-        press = EdgeTabPress(at: NSEvent.mouseLocation, time: now, tabCenter: CGPoint(x: tab.midX, y: tab.midY))
+        // In tab mode the grab area is larger than the 5 by 72 tab, so the grip is the pointer pulled into the tab, and
+        // the tab's center is held that far from the pointer for the whole drag. With the rings on the grab area lies
+        // inside the rest rail, so the grip is the pointer and this changes nothing (rail tab mode, 2026-11-17).
+        let mouse = NSEvent.mouseLocation
+        let grip = CGPoint(x: min(max(mouse.x, tab.minX), tab.maxX), y: min(max(mouse.y, tab.minY), tab.maxY))
+        press = EdgeTabPress(at: mouse, time: now,
+                             tabCenter: CGPoint(x: tab.midX + mouse.x - grip.x, y: tab.midY + mouse.y - grip.y))
         let lift = Timer(timeInterval: EdgeTabPress.liftDelay, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.pressTick() }
         }
@@ -849,7 +856,7 @@ final class EdgeRailController {
         // 2026-11-17): `tabRise` is how far the tab sits under the shape's top.
         let float = EdgeTabFloat(rail: tab, side: side, rings: railModel.restRings,
                                  restBody: metrics.restBodyHeight, peek: metrics.peek,
-                                 tabRise: metrics.tabbed ? metrics.restRail.minY - metrics.top : 0,
+                                 tabRise: metrics.tabbed ? EdgeRailMetrics.tabRise : 0,
                                  sharing: panel.sharingType)
         self.float = float
         railModel.tabHidden = true
