@@ -67,7 +67,8 @@ final class EdgeRailController {
         self.model = model
         self.displayID = displayID
         let layout = EdgeRailLayout(visible: Self.currentTools, rings: [])
-        railModel = EdgeRailModel(tools: layout.tools, metrics: EdgeRailMetrics(height: 0, layout: layout))
+        railModel = EdgeRailModel(tools: layout.tools,
+                                  metrics: EdgeRailMetrics(height: 0, layout: layout, tabbed: !Self.ringsOn))
         let host = FirstMouseHostingView(rootView: EdgeRailView(model: railModel, app: model))
         host.frame = NSRect(x: 0, y: 0, width: EdgeRailMetrics.width, height: 0)
         panel.contentView = host
@@ -487,10 +488,18 @@ final class EdgeRailController {
     /// The rings in use now: Now Playing (the demo track when nothing real plays), the next call (the debug stand-in
     /// call included, which nothing else sees) and the next break.
     private var freshRings: [EdgeRailRing] {
-        EdgeRailRing.current(track: model.media.nowPlaying ?? model.media.demo?.nowPlaying,
+        // Rings off (rail tab mode, 2026-11-17): none are in use, so the layout is ringless and the rail rests as a tab.
+        guard Self.ringsOn else { return [] }
+        return EdgeRailRing.current(track: model.media.nowPlaying ?? model.media.demo?.nowPlaying,
                              events: model.calendar.events + model.calendar.demoEvents,
                              breaks: model.breaks.scheduler, breaksEnabled: model.breaks.isEnabled,
                              now: Date(), calendar: .autoupdatingCurrent)
+    }
+
+    /// The ring rows are held: open, pressed, being placed or a close still settling (`EdgeRailRing.holdsLayout`).
+    private var ringsHeld: Bool {
+        EdgeRailRing.holdsLayout(open: railModel.state.isOpen, pressed: press != nil, placing: placing,
+                                 closedAt: closedAt, now: ProcessInfo.processInfo.systemUptime)
     }
 
     /// Feeds the rings, once a second, whenever the rail returns to rest and once a close has settled. At rest with no
@@ -503,25 +512,30 @@ final class EdgeRailController {
     /// shows again (final review of feat/rail-rings, 2026-11-16).
     private func refreshRings() {
         guard !closed, !railModel.hidden else { return }
-        let holding = EdgeRailRing.holdsLayout(open: railModel.state.isOpen, pressed: press != nil, placing: placing,
-                                               closedAt: closedAt, now: ProcessInfo.processInfo.systemUptime)
+        let holding = ringsHeld
         let shown = EdgeRailRing.shown(current: railModel.rings, fresh: freshRings, holding: holding)
         if railModel.rings != shown { railModel.rings = shown }
         guard !holding else { return }
         let layout = currentLayout
-        if layout != railModel.metrics.layout { applyLayout(layout) }
+        if layout != railModel.metrics.layout || railModel.metrics.tabbed == Self.ringsOn { applyLayout(layout) }
     }
+
+    /// The Show live activities on the rail switch (rail tab mode, 2026-11-17). Read from the preferences themselves, as
+    /// the tools are, so a change is seen on the same turn as the notification.
+    private static var ringsOn: Bool { Prefs.bool(.railRings) }
 
     /// The rows for the visible tools and the rings drawn now.
     private var currentLayout: EdgeRailLayout {
         EdgeRailLayout(visible: Self.currentTools, rings: Set(railModel.rings.map(\.kind.tool)))
     }
 
-    /// Takes `layout` into the state's tools and the metrics, keeping the height, anchor and side.
+    /// Takes `layout` into the state's tools and the metrics, keeping the height, anchor and side. It carries the tab
+    /// mode too, so the switch changes at rest, with the rings, and never under the pointer (rail tab mode, 2026-11-17).
     private func applyLayout(_ layout: EdgeRailLayout) {
         if railModel.state.tools != layout.tools { railModel.state.tools = layout.tools }
         var metrics = railModel.metrics
         metrics.layout = layout
+        metrics.tabbed = !Self.ringsOn
         if railModel.metrics != metrics { railModel.metrics = metrics }
     }
 
@@ -559,7 +573,11 @@ final class EdgeRailController {
         // From the rings drawn now, held or fresh, so the rows and the rings stay one set.
         let layout = currentLayout
         if railModel.state.tools != layout.tools { railModel.state.tools = layout.tools }
-        let metrics = EdgeRailMetrics(height: frame.height, layout: layout, anchor: screen.edgeAnchor, side: side)
+        // The tab mode follows the switch at rest; while the rings are held it waits for `refreshRings`, so the rows
+        // below a held ring do not move (rail tab mode, 2026-11-17).
+        let tabbed = ringsHeld ? railModel.metrics.tabbed : !Self.ringsOn
+        let metrics = EdgeRailMetrics(height: frame.height, layout: layout, anchor: screen.edgeAnchor, side: side,
+                                      tabbed: tabbed)
         if railModel.metrics != metrics { railModel.metrics = metrics }
         stateChanged()
         hiddenChanged()
@@ -673,7 +691,13 @@ final class EdgeRailController {
               Self.contains(railModel.metrics.grabArea(open: railModel.state.isOpen), localPointer) else { return false }
         cancelDwell()
         let tab = Self.screenRect(railModel.metrics.restRail, in: panel.frame)
-        press = EdgeTabPress(at: NSEvent.mouseLocation, time: now, tabCenter: CGPoint(x: tab.midX, y: tab.midY))
+        // In tab mode the grab area is larger than the 5 by 72 tab, so the grip is the pointer pulled into the tab, and
+        // the tab's center is held that far from the pointer for the whole drag. With the rings on the grab area lies
+        // inside the rest rail, so the grip is the pointer and this changes nothing (rail tab mode, 2026-11-17).
+        let mouse = NSEvent.mouseLocation
+        let grip = CGPoint(x: min(max(mouse.x, tab.minX), tab.maxX), y: min(max(mouse.y, tab.minY), tab.maxY))
+        press = EdgeTabPress(at: mouse, time: now,
+                             tabCenter: CGPoint(x: tab.midX + mouse.x - grip.x, y: tab.midY + mouse.y - grip.y))
         let lift = Timer(timeInterval: EdgeTabPress.liftDelay, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.pressTick() }
         }
@@ -827,8 +851,13 @@ final class EdgeRailController {
     private func startFloat() -> EdgeTabFloat {
         if let float { return float }
         let tab = Self.screenRect(railModel.metrics.restRail, in: panel.frame)
+        let metrics = railModel.metrics
+        // In tab mode the copy draws the rail shape pushed past its 5 pt tab, as the window does (rail tab mode,
+        // 2026-11-17): `tabRise` is how far the tab sits under the shape's top.
         let float = EdgeTabFloat(rail: tab, side: side, rings: railModel.restRings,
-                                 restBody: railModel.metrics.restBodyHeight, sharing: panel.sharingType)
+                                 restBody: metrics.restBodyHeight, peek: metrics.peek,
+                                 tabRise: metrics.tabbed ? EdgeRailMetrics.tabRise : 0,
+                                 sharing: panel.sharingType)
         self.float = float
         railModel.tabHidden = true
         return float
@@ -846,7 +875,7 @@ final class EdgeRailController {
         // The copy's top in window points: the window spans the visible frame, top left origin.
         let top = screen.visibleFrame.maxY - point.y - metrics.restRail.height / 2
         place(side: EdgeDrop.side(pointerX: point.x, screenMinX: screen.frame.minX, screenMaxX: screen.frame.maxX),
-              anchor: metrics.anchor(forTop: top))
+              anchor: metrics.anchor(forRestTop: top))
     }
 
     /// The drop path, also for `island://debug?rail=place`: the floating tab (from the resting tab when nothing was
@@ -860,7 +889,7 @@ final class EdgeRailController {
             return
         }
         let target = EdgeRailMetrics(height: screen.visibleFrame.height, layout: railModel.metrics.layout,
-                                     anchor: anchor, side: side)
+                                     anchor: anchor, side: side, tabbed: railModel.metrics.tabbed)
         if target.isSamePlace(as: railModel.metrics) {
             putBack()
             return

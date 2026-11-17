@@ -17,24 +17,34 @@ struct EdgeRailView: View {
     @Environment(\.accessibilityDifferentiateWithoutColor) private var withoutColor
     /// The body the shape draws, moved to `target`'s on the rail's springs by `grow`. Nil until the view appears.
     @State private var drawnBody: CGFloat?
+    /// How far the shape is pushed toward the screen edge, moved with the body (rail tab mode, 2026-11-17): the tab's
+    /// 31 at rest, 0 open. Nil until the view appears.
+    @State private var drawnPeek: CGFloat?
 
     /// What the shape's body should be: the open body while the rail is open, else the rest body.
     private struct Target: Equatable {
         var open: Bool
         var body: CGFloat
+        var peek: CGFloat
     }
 
     private var target: Target {
         let open = model.state.isOpen
-        return Target(open: open, body: open ? model.metrics.openBodyHeight : model.metrics.restBodyHeight)
+        return Target(open: open, body: open ? model.metrics.openBodyHeight : model.metrics.restBodyHeight,
+                      peek: open ? 0 : model.metrics.peek)
     }
 
     var body: some View {
         let metrics = model.metrics
         let open = model.state.isOpen
         ZStack(alignment: .topLeading) {
+            // At the shape's own origin, pushed `drawnPeek` toward the edge, and cut off at the window's edge (rail tab
+            // mode, 2026-11-17). With Reduce Motion the push is the rest copy's own (`rail(open:)`).
             rail(open: open)
-                .offset(x: metrics.restRail.minX, y: metrics.restRail.minY)
+                .offset(x: metrics.shapeOrigin.x + (reduceMotion ? 0 : peekOffset(drawnPeek ?? target.peek)),
+                        y: metrics.shapeOrigin.y)
+                .frame(width: EdgeRailMetrics.width, height: metrics.height, alignment: .topLeading)
+                .clipped()
             card
             EdgeRailLabel(model: model, shown: open && cardTool == nil)
                 // The rail's buttons already carry the names.
@@ -47,7 +57,10 @@ struct EdgeRailView: View {
         // Hidden as the island is (`IslandRootView`); the controller has already closed the rail and stops the dwell.
         .opacity(model.hidden ? 0 : 1)
         .accessibilityHidden(model.hidden)
-        .onAppear { drawnBody = target.body }
+        .onAppear {
+            drawnBody = target.body
+            drawnPeek = target.peek
+        }
         .onChange(of: target) { old, new in grow(from: old, to: new) }
     }
 
@@ -61,7 +74,10 @@ struct EdgeRailView: View {
         guard !reduceMotion, !model.tabHidden else {
             var plain = Transaction()
             plain.disablesAnimations = true
-            withTransaction(plain) { drawnBody = new.body }
+            withTransaction(plain) {
+                drawnBody = new.body
+                drawnPeek = new.peek
+            }
             return
         }
         let animation: Animation
@@ -71,7 +87,10 @@ struct EdgeRailView: View {
         } else {
             animation = Self.restMotion(growing: new.body >= old.body)
         }
-        withAnimation(animation) { drawnBody = new.body }
+        withAnimation(animation) {
+            drawnBody = new.body
+            drawnPeek = new.peek
+        }
     }
 
     /// The body's animation for a ring coming (growing) or going at rest.
@@ -88,13 +107,16 @@ struct EdgeRailView: View {
         return Self.restMotion(growing: rest >= (drawnBody ?? rest))
     }
 
+    /// A push of `peek` toward the screen edge: right on the right edge, left on the left.
+    private func peekOffset(_ peek: CGFloat) -> CGFloat { model.metrics.side == .left ? -peek : peek }
+
     /// The edge this rail lives on, for the card's scale anchor.
     private var edge: UnitPoint { model.metrics.side == .left ? .leading : .trailing }
 
-    /// The rail in its own frame at `restRail`'s origin, 36 wide and as tall as the open rail: the rest rail with its
-    /// rings, the divider and the tool rows over it. With Reduce Motion the rest rail stays as drawn and a second copy
-    /// at the open size, carrying the divider and the tools, fades in over it in `reducedMotionDuration` and out the
-    /// same way.
+    /// The rail in its own frame at `shapeOrigin` (`restRail`'s origin with the rings on), 36 wide and as tall as the
+    /// open rail: the rest rail with its rings, the divider and the tool rows over it. With Reduce Motion the rest
+    /// rail stays as drawn and a second copy at the open size, carrying the divider and the tools, fades in over it in
+    /// `reducedMotionDuration` and out the same way.
     private func rail(open: Bool) -> some View {
         let metrics = model.metrics
         let rings = model.restRings
@@ -105,6 +127,7 @@ struct EdgeRailView: View {
         return ZStack(alignment: .topLeading) {
             if reduceMotion {
                 EdgeRailRestRail(rings: rings, restBody: metrics.restBodyHeight, side: metrics.side, voiceOver: voiceOver)
+                    .offset(x: peekOffset(metrics.peek))
                 ZStack(alignment: .topLeading) {
                     EdgeRailRestRail(rings: rings, restBody: metrics.openBodyHeight, side: metrics.side)
                     tools(open: open, animated: false)
@@ -128,7 +151,8 @@ struct EdgeRailView: View {
     /// also sits on a disc. Closed, they take no clicks and let them through to the rest rail (fix round 1, 2026-11-11).
     private func tools(open: Bool, animated: Bool) -> some View {
         let metrics = model.metrics
-        let rail = metrics.restRail
+        // The rows are laid out from the shape's top left, which is the tab's only with the rings on.
+        let rail = CGRect(origin: metrics.shapeOrigin, size: .zero)
         let tools = model.state.tools
         let ringCount = min(metrics.layout.ringCount, tools.count)
         return ZStack(alignment: .topLeading) {

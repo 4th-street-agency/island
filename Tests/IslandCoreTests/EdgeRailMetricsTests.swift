@@ -318,3 +318,67 @@ import Testing
         #expect(EdgeRailMetrics.closeDelay == 0.3)
     }
 }
+
+@Suite("Edge rail tab mode") struct EdgeRailTabModeTests {
+    private static let ringless = EdgeRailLayout(visible: EdgeRailTool.allCases, rings: [])
+
+    private static func tabbed(anchor: CGFloat = 0.5, side: EdgeSide = .right) -> EdgeRailMetrics {
+        EdgeRailMetrics(height: 900, layout: ringless, anchor: anchor, side: side, tabbed: true)
+    }
+
+    @Test func tabRestFrames() {
+        let m = Self.tabbed()
+        #expect(m.restRail == CGRect(x: 375, y: m.top + 41, width: 5, height: 72))
+        #expect(m.restBodyHeight == 46)
+        #expect(m.peek == 31)
+        #expect(m.hotZone == CGRect(x: 374, y: m.restRail.midY - 60, width: 6, height: 120))
+        #expect(m.grabArea(open: false) == m.hotZone)
+    }
+
+    @Test func tabLeftMirrors() {
+        let left = Self.tabbed(side: .left)
+        #expect(left.restRail == CGRect(x: 0, y: left.top + 41, width: 5, height: 72))
+        #expect(left.hotZone == CGRect(x: 0, y: left.restRail.midY - 60, width: 6, height: 120))
+        #expect(left.grabArea(open: false) == left.hotZone)
+        #expect(left.shapeOrigin.x == 0)
+        #expect(Self.tabbed().shapeOrigin.x == 344)
+    }
+
+    @Test func tabKeepsTopAndOpenRail() {
+        let t = Self.tabbed()
+        let u = EdgeRailMetrics(height: 900, layout: Self.ringless, anchor: 0.5)
+        #expect(t.top == u.top)
+        #expect(t.openRail == u.openRail)
+        #expect(t.rowFrame(0) == u.rowFrame(0))
+        #expect(t.openBodyHeight == u.openBodyHeight)
+        #expect(u.peek == 0)
+    }
+
+    @Test func tabTopMatchesRingsForm() {
+        let rings = EdgeRailLayout(visible: EdgeRailTool.allCases, rings: Set(EdgeRailTool.ringTools))
+        for anchor in [0.1, 0.5, 0.95] as [CGFloat] {
+            let t = Self.tabbed(anchor: anchor)
+            let u = EdgeRailMetrics(height: 900, layout: rings, anchor: anchor)
+            #expect(t.top == u.top)
+        }
+    }
+
+    @Test func tabDropRoundTrip() {
+        let m = Self.tabbed(anchor: 0.3)
+        let back = EdgeRailMetrics(height: 900, layout: Self.ringless, anchor: m.anchor(forRestTop: m.restRail.minY),
+                                   tabbed: true)
+        #expect(abs(back.restRail.minY - m.restRail.minY) < 0.001)
+        let u = EdgeRailMetrics(height: 900, layout: Self.ringless, anchor: 0.3)
+        #expect(u.anchor(forRestTop: 200) == u.anchor(forTop: 200))
+    }
+
+    @Test func tabNoRingHit() {
+        let m = Self.tabbed()
+        #expect(m.restRingIndex(at: CGPoint(x: m.restRail.midX, y: m.restRail.midY)) == nil)
+    }
+
+    @Test func railRingsPrefIsGeneralControl() {
+        #expect(SettingsPage.placement(of: .railRings) == .control(.general))
+        #expect(PrefKey.railRings.rawValue == "rail.rings")
+    }
+}

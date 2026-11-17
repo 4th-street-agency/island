@@ -15,6 +15,7 @@ struct GeneralSettings: View {
     @State private var screens = NSScreen.screens.map(\.displayInfo)
     @AppStorage(PrefKey.placements.rawValue) private var placements = ""
     @AppStorage(PrefKey.hideInFullScreen.rawValue) private var hideInFullScreen = true
+    @AppStorage(PrefKey.railRings.rawValue) private var railRings = true
     @AppStorage(PrefKey.hideFromScreenCapture.rawValue) private var hideFromCapture = false
     @AppStorage(PrefKey.welcome.rawValue) private var welcome = true
     @AppStorage(PrefKey.menuBarIcon.rawValue) private var menuBarIcon = false
@@ -64,6 +65,9 @@ struct GeneralSettings: View {
                         Text("Right edge").tag(IslandPlacement.rightEdge)
                     }
                 }
+                ToggleRow(title: "Show live activities on the rail",
+                          caption: "Off, the rail rests as a slim tab and your live activities show only in the menu bar.",
+                          isOn: $railRings)
                 ToggleRow(title: "Hide in full screen apps", isOn: $hideInFullScreen)
                 ToggleRow(title: "Hide from screenshots and screen sharing", isOn: $hideFromCapture)
             }

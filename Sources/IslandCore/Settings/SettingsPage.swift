@@ -106,7 +106,7 @@ extension SettingsPage {
     /// The page that owns a preference. Exhaustive, so a new `PrefKey` does not build until it is given a page.
     public static func placement(of key: PrefKey) -> SettingsPlacement {
         switch key {
-        case .display, .placements, .hideInFullScreen, .hideFromScreenCapture, .welcome, .menuBarIcon,
+        case .display, .placements, .hideInFullScreen, .hideFromScreenCapture, .welcome, .menuBarIcon, .railRings,
              .featureNowPlaying, .featureCalendar, .featureAgents, .featureBreaks, .featureTimer, .featureTray,
              .featureClipboard, .featureCapture, .featureHUD, .featurePower:
             return .control(.general)
