@@ -780,17 +780,36 @@ public struct AudioProcessInput: Equatable, Sendable {
 /// three minutes after the last microphone or camera signal.
 public struct CallHold: Equatable, Sendable {
     public static let hold: TimeInterval = 180
-    /// The last time another app recorded, the camera was on, or a call was answered from a break.
+    /// How long another app must record without a break before it counts as a call (2026-11-17: macOS's
+    /// MediaRemoteUIService opens the microphone for 1 to 6 s every minute or two with no mic indicator, and each burst
+    /// restarted the 3 minutes, so breaks stayed "Paused · call"). Calls hold the microphone the whole time.
+    public static let sustained: TimeInterval = 15
+    /// A gap this short in an app's recording (a missed tick) does not start its run again.
+    public static let gap: TimeInterval = 3
+    /// The last time a call app recorded, the camera was on, or a call was answered from a break.
     public private(set) var lastSignalAt: Date?
-    /// The process that last recorded, kept while it plays audio, then forgotten.
+    /// The process that last recorded as a call, kept while it plays audio, then forgotten.
     public private(set) var recorder: Int32?
+    /// Each recording process: when its current run began and when it was last seen recording.
+    private var runs: [Int32: (since: Date, seen: Date)] = [:]
 
     public init() {}
+
+    public static func == (a: CallHold, b: CallHold) -> Bool {
+        a.lastSignalAt == b.lastSignalAt && a.recorder == b.recorder
+            && a.runs.mapValues { [$0.since, $0.seen] } == b.runs.mapValues { [$0.since, $0.seen] }
+    }
 
     /// Called once a second with every audio process and whether a camera is on. True while on a call.
     public mutating func update(now: Date, processes: [AudioProcessInput], camera: Bool, excluding ownPID: Int32) -> Bool {
         let others = processes.filter { $0.pid != ownPID }
-        let recorders = others.filter(\.isRunningInput).map(\.pid).sorted()
+        for pid in others.filter(\.isRunningInput).map(\.pid) {
+            let since = runs[pid].flatMap { now.timeIntervalSince($0.seen) <= Self.gap ? $0.since : nil } ?? now
+            runs[pid] = (since, now)
+        }
+        runs = runs.filter { now.timeIntervalSince($0.value.seen) <= Self.gap }
+        let recorders = runs.filter { $0.value.seen == now && now.timeIntervalSince($0.value.since) >= Self.sustained }
+            .keys.sorted()
         if let first = recorders.first {
             if !(recorder.map(recorders.contains) ?? false) { recorder = first }
             lastSignalAt = now

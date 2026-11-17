@@ -2,7 +2,7 @@ import AppKit
 import ScreenCaptureKit
 import IslandCore
 
-/// Screenshots through ScreenCaptureKit. Island's own windows and the pointer are never in them.
+/// Screenshots through ScreenCaptureKit. Island's chrome and the pointer are never in them; its Settings and editor are.
 @MainActor
 enum CaptureEngine {
     struct Shot {
@@ -33,7 +33,7 @@ enum CaptureEngine {
         let ownPID = ProcessInfo.processInfo.processIdentifier
         let iconLayer = Int(CGWindowLevelForKey(.desktopIconWindow))
         let excluded = content.windows.filter { window in
-            window.owningApplication?.processID == ownPID
+            (window.owningApplication?.processID == ownPID && CaptureGeometry.hidesOwnWindow(layer: window.windowLayer))
                 || (hideDesktopIcons && window.owningApplication?.bundleIdentifier == "com.apple.finder"
                     && window.windowLayer == iconLayer)
         }

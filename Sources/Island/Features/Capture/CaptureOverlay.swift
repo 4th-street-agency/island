@@ -357,8 +357,7 @@ final class WindowPickerView: NSView {
         self.windows = windows
         super.init(frame: CGRect(origin: .zero, size: display.frame.size))
         // The window under the pointer is highlighted at once, before the mouse moves.
-        highlighted = CaptureGeometry.window(at: CaptureFeature.pointer(), in: windows,
-                                             excludingPID: ProcessInfo.processInfo.processIdentifier)
+        highlighted = CaptureGeometry.window(at: CaptureFeature.pointer(), in: windows)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeAlways, .inVisibleRect, .cursorUpdate],
                                        owner: self))
     }
@@ -375,7 +374,7 @@ final class WindowPickerView: NSView {
     override func mouseMoved(with event: NSEvent) {
         let local = convert(event.locationInWindow, from: nil)
         let point = CGPoint(x: display.frame.minX + local.x, y: display.frame.minY + local.y)
-        let next = CaptureGeometry.window(at: point, in: windows, excludingPID: ProcessInfo.processInfo.processIdentifier)
+        let next = CaptureGeometry.window(at: point, in: windows)
         if next != highlighted {
             highlighted = next
             needsDisplay = true

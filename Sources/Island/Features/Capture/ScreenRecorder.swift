@@ -145,16 +145,18 @@ final class ScreenRecorder: NSObject {
         if let error { waiter.resume(throwing: error) } else { waiter.resume() }
     }
 
-    /// Everything on the display but Island, except the windows marked to be recorded.
+    /// Everything on the display but Island's chrome: its normal windows and the ones marked to be recorded show.
     private static func filter(for display: SCDisplay, in content: SCShareableContent) -> SCContentFilter {
         let ownPID = ProcessInfo.processInfo.processIdentifier
         let included = Set(NSApp.windows.filter { $0.identifier == includedWindowIdentifier && $0.isVisible }
             .map { CGWindowID($0.windowNumber) })
-        let excepted = content.windows.filter { included.contains($0.windowID) }
+        // Island's normal windows (Settings) are recorded as any app's are; only its chrome is left out.
+        let shown = { (window: SCWindow) in
+            included.contains(window.windowID) || !CaptureGeometry.hidesOwnWindow(layer: window.windowLayer)
+        }
+        let excepted = content.windows.filter { $0.owningApplication?.processID == ownPID && shown($0) }
         guard let island = content.applications.first(where: { $0.processID == ownPID }) else {
-            let excluded = content.windows.filter {
-                $0.owningApplication?.processID == ownPID && !included.contains($0.windowID)
-            }
+            let excluded = content.windows.filter { $0.owningApplication?.processID == ownPID && !shown($0) }
             return SCContentFilter(display: display, excludingWindows: excluded)
         }
         return SCContentFilter(display: display, excludingApplications: [island], exceptingWindows: excepted)
