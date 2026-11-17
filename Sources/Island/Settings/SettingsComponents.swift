@@ -202,10 +202,10 @@ struct PickerRow<Selection: Hashable, Options: View>: View {
 
     var body: some View {
         SettingsRow(title: title, caption: caption) {
-            Picker(title, selection: $selection) { options }
-                .labelsHidden()
+            Picker(selection: $selection) { options } label: { EmptyView() }
                 .pickerStyle(.menu)
                 .fixedSize()
+                .accessibilityLabel(title)
         }
     }
 }
