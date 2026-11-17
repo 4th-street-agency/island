@@ -24,11 +24,15 @@ final class EdgeTabFloat {
                height: tab.height * EdgeTabPress.liftScale / 2 + shadowRadius + shadowDrop)
     }
 
-    /// Over `rail` (the rest rail's frame), drawn for `side` with `rings` in a body of `restBody`.
-    init(rail: CGRect, side: EdgeSide, rings: [EdgeRailRing], restBody: CGFloat, sharing: NSWindow.SharingType) {
+    /// Over `rail` (the rest rail's frame), drawn for `side` with `rings` in a body of `restBody`. In tab mode (rail tab
+    /// mode, 2026-11-17) `rail` is the 5 by 72 tab, `peek` is how far the drawn 36 wide shape is pushed past it and
+    /// `tabRise` how far the tab sits under the shape's top; both are 0 with the rings on.
+    init(rail: CGRect, side: EdgeSide, rings: [EdgeRailRing], restBody: CGFloat, peek: CGFloat = 0, tabRise: CGFloat = 0,
+         sharing: NSWindow.SharingType) {
         let reach = Self.reach(tab: rail.size)
         size = CGSize(width: (2 * reach.width).rounded(.up), height: (2 * reach.height).rounded(.up))
-        model = EdgeTabFloatModel(railSize: rail.size, side: side, rings: rings, restBody: restBody)
+        model = EdgeTabFloatModel(railSize: rail.size, side: side, rings: rings, restBody: restBody, peek: peek,
+                                  tabRise: tabRise)
         panel.ignoresMouseEvents = true
         panel.sharingType = sharing
         let host = NSHostingView(rootView: EdgeTabFloatView(model: model))
@@ -104,13 +108,20 @@ final class EdgeTabFloatModel: ObservableObject {
     /// The rings and rest body as the rail had them when lifted.
     let rings: [EdgeRailRing]
     let restBody: CGFloat
+    /// Tab mode: how far the shape is pushed past the tab, and how far the tab sits under the shape's top (both 0 with
+    /// the rings on).
+    let peek: CGFloat
+    let tabRise: CGFloat
     @Published var side: EdgeSide
     @Published var lifted = false
     /// The tab's center from the panel's center, SwiftUI's y down.
     @Published var offset: CGSize = .zero
 
-    init(railSize: CGSize, side: EdgeSide, rings: [EdgeRailRing], restBody: CGFloat) {
+    init(railSize: CGSize, side: EdgeSide, rings: [EdgeRailRing], restBody: CGFloat, peek: CGFloat = 0,
+         tabRise: CGFloat = 0) {
         self.railSize = railSize
+        self.peek = peek
+        self.tabRise = tabRise
         self.rings = rings
         self.restBody = restBody
         self.side = side
@@ -120,11 +131,26 @@ final class EdgeTabFloatModel: ObservableObject {
 private struct EdgeTabFloatView: View {
     @ObservedObject var model: EdgeTabFloatModel
 
+    /// The rest rail. In tab mode the whole 36 wide shape is drawn, lifted by `tabRise` and pushed `peek` toward the edge
+    /// it is on (nothing on the right, where the shape's inner 5 pt are the tab; 31 left on the left), and clipped to
+    /// the tab's own frame, so it looks as the resting tab does.
+    @ViewBuilder
+    private var rail: some View {
+        if model.peek > 0 {
+            EdgeRailRestRail(rings: model.rings, restBody: model.restBody, side: model.side)
+                .offset(x: model.side == .left ? -model.peek : 0, y: -model.tabRise)
+                .frame(width: model.railSize.width, height: model.railSize.height, alignment: .topLeading)
+                .clipped()
+        } else {
+            EdgeRailRestRail(rings: model.rings, restBody: model.restBody, side: model.side)
+                .frame(width: model.railSize.width, height: model.railSize.height, alignment: .topLeading)
+        }
+    }
+
     var body: some View {
         let scale = model.lifted ? EdgeTabPress.liftScale : 1
         // The side flips the shape inside, not the rings, so their values stay readable while it turns over.
-        EdgeRailRestRail(rings: model.rings, restBody: model.restBody, side: model.side)
-            .frame(width: model.railSize.width, height: model.railSize.height, alignment: .topLeading)
+        rail
             // One shadow for the whole rail, not one per ring and value.
             .compositingGroup()
             .scaleEffect(scale)

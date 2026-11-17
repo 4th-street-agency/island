@@ -13,7 +13,7 @@ enum Prefs {
             .clipboardEnabled: true, .clipboardRetentionDays: 30, .clipboardIgnoredApps: "",
             .hudEnabled: false, .hudHideSystem: false, .hudShowFocus: true,
             .powerAlerts: true, .lowBatteryThreshold: 20, .accessoriesEnabled: true,
-            .timerDefaultMinutes: 25, .airPodsMaxColor: "midnight", .menuBarIcon: false, .calendarHidden: "",
+            .timerDefaultMinutes: 25, .airPodsMaxColor: "midnight", .menuBarIcon: false, .railRings: true, .calendarHidden: "",
             .breaksEnabled: true, .breaksInterval: 1200, .breaksShortDuration: 45, .breaksLongEnabled: true,
             .breaksLongEvery: 4, .breaksLongDuration: 180, .breaksEnforcement: BreakEnforcement.balanced.rawValue,
             .breaksSnoozesPerDay: 0, .breaksCountdownLead: 10, .breaksIdleStop: 120, .breaksWaitForTyping: true,
