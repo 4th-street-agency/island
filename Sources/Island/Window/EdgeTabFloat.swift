@@ -131,16 +131,18 @@ final class EdgeTabFloatModel: ObservableObject {
 private struct EdgeTabFloatView: View {
     @ObservedObject var model: EdgeTabFloatModel
 
-    /// The rest rail. In tab mode the whole 36 wide shape is drawn, lifted by `tabRise` and pushed `peek` toward the edge
-    /// it is on (nothing on the right, where the shape's inner 5 pt are the tab; 31 left on the left), and clipped to
-    /// the tab's own frame, so it looks as the resting tab does.
+    /// The rest rail. In tab mode the right edge tab is drawn: the whole 36 wide shape lifted by `tabRise` and clipped
+    /// to the tab's own frame, so its inner 5 pt look as the resting tab does. The left edge tab is that same slice
+    /// mirrored, so the side flips the clipped tab as one piece (rail tab mode polish, 2026-11-17): flipping the shape
+    /// inside the clip while it slid `peek` across showed a flat black bar mid-flip.
     @ViewBuilder
     private var rail: some View {
         if model.peek > 0 {
-            EdgeRailRestRail(rings: model.rings, restBody: model.restBody, side: model.side)
-                .offset(x: model.side == .left ? -model.peek : 0, y: -model.tabRise)
+            EdgeRailRestRail(rings: model.rings, restBody: model.restBody, side: .right)
+                .offset(y: -model.tabRise)
                 .frame(width: model.railSize.width, height: model.railSize.height, alignment: .topLeading)
                 .clipped()
+                .scaleEffect(x: model.side == .left ? -1 : 1, y: 1)
         } else {
             EdgeRailRestRail(rings: model.rings, restBody: model.restBody, side: model.side)
                 .frame(width: model.railSize.width, height: model.railSize.height, alignment: .topLeading)

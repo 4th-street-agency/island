@@ -66,6 +66,9 @@ struct EdgeRailRestRail: View {
     /// the growth and a row pulled up waits for the shrink. Nil (the floating copy, Reduce Motion): rings come, go and
     /// move at once, as the body does.
     var ringMotion: Animation?
+    /// Tab mode (rail tab mode, 2026-11-17): the shape is pushed 31 pt past the screen edge and only its inner 5 by 72
+    /// show, so VoiceOver's "Island" is that visible tab, not the whole shape, most of which is off screen.
+    var tab = false
 
     struct VoiceOver {
         /// The rail is at rest and drawn here: "Island" is offered (the only way in without a pointer, stress test
@@ -89,6 +92,14 @@ struct EdgeRailRestRail: View {
         ZStack(alignment: .topLeading) {
             fill
                 .scaleEffect(x: mirror, y: 1)
+            if tab, let voiceOver {
+                // The visible tab in this view's own frame: the inner 5 pt, x 0 on the right edge and 31 on the left.
+                Color.clear
+                    .frame(width: EdgeRailMetrics.tabWidth, height: EdgeRailMetrics.tabLength)
+                    .offset(x: side == .left ? EdgeRailMetrics.railWidth - EdgeRailMetrics.tabWidth : 0,
+                            y: EdgeRailMetrics.tabRise)
+                    .modifier(RailElement(voiceOver: voiceOver))
+            }
             // A hairline so the black rail can be found on a dark wallpaper, along the curves and the inner face only.
             EdgeRailOutline(bodyHeight: restBody)
                 .stroke(EdgeRailInk.outline(contrast), lineWidth: 1)
@@ -117,16 +128,25 @@ struct EdgeRailRestRail: View {
     @ViewBuilder
     private var fill: some View {
         let shape = EdgeRailShape(bodyHeight: restBody).fill(Color.black)
-        if let voiceOver {
-            shape
+        if let voiceOver, !tab {
+            shape.modifier(RailElement(voiceOver: voiceOver))
+        } else {
+            shape.accessibilityHidden(true)
+        }
+    }
+
+    /// VoiceOver's "Island" button, offered while the rail is at rest.
+    private struct RailElement: ViewModifier {
+        let voiceOver: VoiceOver
+
+        func body(content: Content) -> some View {
+            content
                 .accessibilityElement()
                 .accessibilityLabel("Island")
                 .accessibilityHint("Shows the Island tools")
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction { voiceOver.onRail() }
                 .accessibilityHidden(!voiceOver.railShown)
-        } else {
-            shape
         }
     }
 }

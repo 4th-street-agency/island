@@ -126,7 +126,8 @@ struct EdgeRailView: View {
             onRing: { tool in model.onRingActivate?(tool) })
         return ZStack(alignment: .topLeading) {
             if reduceMotion {
-                EdgeRailRestRail(rings: rings, restBody: metrics.restBodyHeight, side: metrics.side, voiceOver: voiceOver)
+                EdgeRailRestRail(rings: rings, restBody: metrics.restBodyHeight, side: metrics.side, voiceOver: voiceOver,
+                                 tab: metrics.tabbed)
                     .offset(x: peekOffset(metrics.peek))
                 ZStack(alignment: .topLeading) {
                     EdgeRailRestRail(rings: rings, restBody: metrics.openBodyHeight, side: metrics.side)
@@ -136,7 +137,7 @@ struct EdgeRailView: View {
                 .animation(.easeInOut(duration: IslandMotion.reducedMotionDuration), value: open)
             } else {
                 EdgeRailRestRail(rings: rings, restBody: drawnBody ?? target.body, side: metrics.side,
-                                 voiceOver: voiceOver, ringMotion: ringMotion)
+                                 voiceOver: voiceOver, ringMotion: ringMotion, tab: metrics.tabbed)
                 tools(open: open, animated: true)
             }
         }
