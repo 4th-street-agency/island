@@ -111,6 +111,17 @@ public struct EdgeRailMetrics: Equatable, Sendable {
                                                      control2: CGPoint(x: 36, y: 19.5), to: CGPoint(x: 36, y: 54))
     public static let dividerColorHex = "#3A3A3C"
 
+    /// Tab mode (rail tab mode design, 2026-11-17): with rings off the rail rests as a 5 by 72 tab. It is the same rail
+    /// shape with a 46 body pushed 31 toward the screen edge so only its inner 5 show.
+    public static let tabWidth: CGFloat = 5
+    public static let tabBody: CGFloat = 46
+    /// How far the tab's top sits below the rail's top: (154 - 72) / 2.
+    public static let tabRise: CGFloat = 41
+    public static let tabLength: CGFloat = 72
+    /// The tab's hot zone: 6 wide at the edge, 120 along it, centered on the tab.
+    public static let tabHotWidth: CGFloat = 6
+    public static let tabHotLength: CGFloat = 120
+
     static let screenMargin: CGFloat = 12
     /// A ring row's pitch and its first row's inset: ring tops at 2, 50 and 98 in a 136 rest body. Public so the ring
     /// view reads the same values (final review of feat/rail-rings, 2026-11-16).
@@ -146,12 +157,25 @@ public struct EdgeRailMetrics: Equatable, Sendable {
     /// drop lands. Stored as given: `top` clamps it, and `clampedAnchor` is the fraction that clamp lands on.
     public var anchor: CGFloat
     public var side: EdgeSide
+    /// Rings off: the rail rests as a tab (`tabWidth` by `tabLength`) instead of the 36 pt ring rail. Only the rest
+    /// frames change; `top` and every open frame are as they are untabbed.
+    public var tabbed: Bool
 
-    public init(height: CGFloat, layout: EdgeRailLayout, anchor: CGFloat = 0.5, side: EdgeSide = .right) {
+    public init(height: CGFloat, layout: EdgeRailLayout, anchor: CGFloat = 0.5, side: EdgeSide = .right,
+                tabbed: Bool = false) {
         self.height = height
         self.layout = layout
         self.anchor = Self.finite(anchor)
         self.side = side
+        self.tabbed = tabbed
+    }
+
+    /// How far the drawn rail shape is pushed toward the screen edge at rest: 36 less the 5 that show, 31 when tabbed.
+    public var peek: CGFloat { tabbed ? Self.railWidth - Self.tabWidth : 0 }
+
+    /// The drawn 36 wide rail's top left with no peek, as placed on `side`.
+    public var shapeOrigin: CGPoint {
+        placed(CGRect(x: Self.width - Self.railWidth, y: top, width: Self.railWidth, height: 0)).origin
     }
 
     /// A non-finite anchor is the middle: NaN or an infinity would put the rail nowhere, out of reach (stress test of
@@ -176,24 +200,32 @@ public struct EdgeRailMetrics: Equatable, Sendable {
     }
 
     public var bodyTop: CGFloat { top + Self.shoulder }
-    public var restBodyHeight: CGFloat { Self.restBody(rings: layout.ringCount) }
+    public var restBodyHeight: CGFloat { tabbed ? Self.tabBody : Self.restBody(rings: layout.ringCount) }
     public var openBodyHeight: CGFloat { Self.openBody(rings: layout.ringCount, tools: layout.tools.count) }
 
     /// The rail at rest, shoulders included: 36 wide, flush with the edge.
-    public var restRail: CGRect { placed(railFrame(body: restBodyHeight)) }
+    public var restRail: CGRect {
+        guard tabbed else { return placed(railFrame(body: restBodyHeight)) }
+        return placed(CGRect(x: Self.width - Self.tabWidth, y: top + Self.tabRise, width: Self.tabWidth,
+                             height: Self.tabLength))
+    }
 
     /// The rail open: the same top, grown downward.
     public var openRail: CGRect { placed(railFrame(body: openBodyHeight)) }
 
     /// What wakes the rail: the rest rail's bounding box, shoulders included (settled reading of the spec).
-    public var hotZone: CGRect { restRail }
+    public var hotZone: CGRect {
+        guard tabbed else { return restRail }
+        return placed(CGRect(x: Self.width - Self.tabHotWidth, y: restRail.midY - Self.tabHotLength / 2,
+                             width: Self.tabHotWidth, height: Self.tabHotLength))
+    }
 
     /// Where a press may grab the rail. At rest the whole rest rail. Open, the top shoulder plus the rest body (only
     /// the shoulder with no rings), so the hold-to-drag press still lifts a rail a hover opened while the divider and
     /// the tool rows below, which the rest rail's bottom shoulder overlaps, keep their own buttons (settled reading of
     /// the spec; Review Focus 5).
     public func grabArea(open: Bool) -> CGRect {
-        guard open else { return restRail }
+        guard open else { return tabbed ? hotZone : restRail }
         let length = Self.shoulder + (layout.ringCount > 0 ? restBodyHeight : 0)
         return placed(CGRect(x: Self.width - Self.railWidth, y: top, width: Self.railWidth, height: length))
     }
@@ -237,6 +269,7 @@ public struct EdgeRailMetrics: Equatable, Sendable {
     /// The ring row under a press on the rest rail: inside the rail's width and the rest body, the nearest ring row.
     /// Nil over the shoulders, outside, or with no rings.
     public func restRingIndex(at point: CGPoint) -> Int? {
+        guard !tabbed else { return nil }
         let r = restRail
         guard point.x >= r.minX, point.x <= r.maxX,
               point.y >= bodyTop, point.y <= bodyTop + restBodyHeight else { return nil }
@@ -268,6 +301,12 @@ public struct EdgeRailMetrics: Equatable, Sendable {
         guard height > 0, height.isFinite, top.isFinite else { return 0.5 }
         let anchor = (top + fullRestLength / 2) / height
         return anchor.isFinite ? anchor : 0.5
+    }
+
+    /// The anchor fraction that puts the rest rail's top at `y`: the tab's top sits `tabRise` under the rail's top, so
+    /// this is `anchor(forTop:)` of that top; the same as `anchor(forTop:)` when not tabbed.
+    public func anchor(forRestTop y: CGFloat) -> CGFloat {
+        anchor(forTop: tabbed ? y - Self.tabRise : y)
     }
 
     /// The anchor as the clamp lands it: what a drop stores, so a stored anchor below the limit reads as the limit

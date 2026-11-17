@@ -78,6 +78,7 @@ public enum PrefKey: String, CaseIterable, Sendable {
     case featureHUD = "feature.hud"
     case featurePower = "feature.power"
     case menuBarIcon = "general.menuBarIcon"
+    case railRings = "rail.rings"
     case calendarHidden = "calendar.hidden"
     // Screen breaks (spec 5.1). Lengths are in seconds; snoozes per day 0 is unlimited.
     case breaksEnabled = "breaks.enabled"
