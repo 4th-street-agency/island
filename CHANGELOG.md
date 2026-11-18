@@ -5,7 +5,7 @@ Each tagged version, newest first. Tester disk images are attached to the matchi
 `scripts/release.sh`. Island needs macOS 15 or later. Test builds are not notarized: testers use Open Anyway in
 System Settings, Privacy and Security.
 
-## Unreleased (on main since 0.9.1)
+## 0.10.0 (2026-11-18)
 
 - **Edge rail for Macs with a native Dynamic Island.** macOS gives other apps no way into the native island, so on
   that display Island moves to a hover rail on the side of the screen. Its tab can be dragged to either side at any
