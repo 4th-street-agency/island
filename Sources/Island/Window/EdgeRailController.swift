@@ -57,7 +57,7 @@ final class EdgeRailController {
     private var closedAt: TimeInterval?
     private var settleTimer: Timer?
     private var wasOpen = false
-    /// The push against a free side edge that opens the rail there (edge trigger, 2026-11-17), fed every `mouseMoved`.
+    /// The push against a free side edge that opens the rail there (edge trigger, 2026-11-17), fed every `mouseMoved` and drag.
     private var push = EdgePush()
     /// Where the rail rests and which edges trigger, as `reposition` last placed it.
     private var restPlace: RestPlace?
@@ -367,11 +367,13 @@ final class EdgeRailController {
 
     /// The side a `mouseMoved` pushed hard enough to open the rail on, from the pointer and the move's `deltaX`
     /// (`EdgePush`). Every move is fed, open or closed, so the push knows when the pointer arrives on and leaves the
-    /// edge; the caller acts on it only while the rail is closed, shown, not placing and with no press.
+    /// edge; the caller acts on it only while the rail is closed, shown, not placing and with no press. Drags are fed
+    /// too, as moves with a button down, so a drag against the edge holds the push until the pointer leaves it.
     private func pushedEdge(_ event: NSEvent) -> EdgeSide? {
-        guard event.type == .mouseMoved, let place = restPlace else { return nil }
+        guard event.type == .mouseMoved || event.type == .leftMouseDragged, let place = restPlace else { return nil }
         let side = EdgeTrigger.side(at: NSEvent.mouseLocation, frame: place.screen, spans: place.spans)
-        guard push.moved(on: side, deltaX: event.deltaX, buttonsDown: NSEvent.pressedMouseButtons != 0) else { return nil }
+        let buttonsDown = event.type != .mouseMoved || NSEvent.pressedMouseButtons != 0
+        guard push.moved(on: side, deltaX: event.deltaX, buttonsDown: buttonsDown) else { return nil }
         return side
     }
 
@@ -1061,6 +1063,7 @@ final class EdgeRailController {
         railModel.tabHidden = false
         placing = false
         dwellGate.hold()
+        push.hold()
         cancelDwell()
         // The rings held through the drag take their fresh set now the rail is back.
         refreshRings()

@@ -28,6 +28,13 @@ public struct EdgePush: Equatable, Sendable {
     /// The pointer moved on `side` (nil when it is not pushing against a free edge): true exactly once, on the move that
     /// brings the outward sum to `threshold`.
     public mutating func moved(on side: EdgeSide?, deltaX: CGFloat, buttonsDown: Bool) -> Bool {
+        if buttonsDown {
+            // A drag that touched the edge is not a push: hold until the pointer leaves or moves `release` inward.
+            lastSide = side
+            resetSums()
+            held = side != nil
+            return false
+        }
         guard let side else {
             lastSide = nil
             held = false
@@ -36,10 +43,6 @@ public struct EdgePush: Equatable, Sendable {
         }
         let arrived = side != lastSide
         lastSide = side
-        guard !buttonsDown else {
-            resetSums()
-            return false
-        }
         guard !arrived else {
             resetSums()
             return false

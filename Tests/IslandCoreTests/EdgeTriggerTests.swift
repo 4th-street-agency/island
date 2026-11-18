@@ -167,6 +167,56 @@ import Testing
         do { let hit = push.moved(on: .left, deltaX: -10, buttonsDown: false); #expect(!hit) }
     }
 
+    @Test func pushAfterADragNeedsTheEdgeLeftFirst() {
+        var push = Self.arrived()
+        do { let hit = push.moved(on: .left, deltaX: -20, buttonsDown: true); #expect(!hit) }
+        #expect(push.held)
+        do { let hit = push.moved(on: .left, deltaX: -30, buttonsDown: false); #expect(!hit) }
+        do { let hit = push.moved(on: .left, deltaX: -30, buttonsDown: false); #expect(!hit) }
+
+        _ = push.moved(on: nil, deltaX: 0, buttonsDown: false)
+        #expect(!push.held)
+        _ = push.moved(on: .left, deltaX: -1, buttonsDown: false)
+        do { let hit = push.moved(on: .left, deltaX: -16, buttonsDown: false); #expect(hit) }
+    }
+
+    @Test func dragThatArrivesOnTheEdgeHolds() {
+        var push = EdgePush()
+        do { let hit = push.moved(on: .left, deltaX: -40, buttonsDown: true); #expect(!hit) }
+        #expect(push.held)
+        do { let hit = push.moved(on: .left, deltaX: -40, buttonsDown: false); #expect(!hit) }
+    }
+
+    @Test func buttonsDownKeepsAnExistingHold() {
+        var push = Self.arrived()
+        push.hold()
+        do { let hit = push.moved(on: .left, deltaX: -20, buttonsDown: true); #expect(!hit) }
+        #expect(push.held)
+    }
+
+    @Test func buttonsDownOffTheEdgeClearsTheHold() {
+        var push = Self.arrived()
+        push.hold()
+        do { let hit = push.moved(on: nil, deltaX: -20, buttonsDown: true); #expect(!hit) }
+        #expect(!push.held)
+    }
+
+    @Test func slightInwardKeepsTheHold() {
+        var push = Self.arrived()
+        push.hold()
+        do { let hit = push.moved(on: .left, deltaX: 3, buttonsDown: false); #expect(!hit) }
+        #expect(push.held)
+        do { let hit = push.moved(on: .left, deltaX: -40, buttonsDown: false); #expect(!hit) }
+    }
+
+    @Test func freshPushFiresAgainAfterAnInwardRelease() {
+        var push = Self.arrived()
+        push.hold()
+        _ = push.moved(on: .left, deltaX: 4, buttonsDown: false)
+        #expect(!push.held)
+        do { let hit = push.moved(on: .left, deltaX: -16, buttonsDown: false); #expect(hit) }
+    }
+
     @Test func holdAfterClose() {
         var push = Self.arrived()
         push.hold()
