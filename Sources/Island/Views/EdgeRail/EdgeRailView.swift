@@ -131,7 +131,7 @@ struct EdgeRailView: View {
         let metrics = model.metrics
         let rings = model.restRings
         let voiceOver = EdgeRailRestRail.VoiceOver(
-            railShown: !open && !model.tabHidden,
+            railShown: !open && !model.tabHidden && !model.metrics.concealed,
             onRail: { model.onTabActivate?() },
             onRing: { tool in model.onRingActivate?(tool) })
         return ZStack(alignment: .topLeading) {

@@ -163,7 +163,7 @@ public struct EdgeRailMetrics: Equatable, Sendable {
     /// The rail opened away from its rest place (edge trigger): at rest it sits fully past the screen edge, so it is
     /// invisible and has no grab area or hot zone. Open frames are as they are when not away.
     public var away: Bool
-    /// The resting tab is hidden because a push on a free edge opens the rail (`EdgeTrigger.concealsTab`, 2026-11-18):
+    /// The resting tab is hidden because a push on a free edge opens the rail (`EdgeTrigger.hidesRest`, 2026-11-18):
     /// at rest it sits fully past the edge with no hot zone or grab area, as an away rail does. Open frames are as
     /// they are when shown.
     public var concealed: Bool

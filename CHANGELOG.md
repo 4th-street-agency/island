@@ -5,6 +5,12 @@ Each tagged version, newest first. Tester disk images are attached to the matchi
 `scripts/release.sh`. Island needs macOS 15 or later. Test builds are not notarized: testers use Open Anyway in
 System Settings, Privacy and Security.
 
+## Unreleased
+
+- Any free side edge opens the rail, on every display Island shows on. A display that keeps its top island (an
+  external monitor set to Top) gets a rail that opens only from a push on a side no other screen touches; nothing
+  rests on its edge. Opening the rail there closes that display's island panel, and the other way round.
+
 ## 0.10.1 (2026-11-18)
 
 - With live activities off, the resting tab is hidden whenever a free side edge can be pushed to open the rail. On a

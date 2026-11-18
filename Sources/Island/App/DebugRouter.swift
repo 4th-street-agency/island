@@ -7,28 +7,32 @@ extension Notification.Name {
     static let islandForceNotchChanged = Notification.Name("IslandForceNotchChanged")
     /// `island://debug?displays=list`: the window manager logs its island windows (all displays, 2026-11-02).
     static let islandListDisplays = Notification.Name("IslandListDisplays")
-    /// `island://debug?rail=open|close`: every edge rail opens (object: the tool to select, or nil) or closes.
+    /// `island://debug?rail=open|close`: every edge rail opens (object: the tool to select) or, for close, every rail closes,
+    /// a Top display's included (any display edge, 2026-11-18).
     static let islandRailDebug = Notification.Name("IslandRailDebug")
     /// `island://debug?rail=card&tool=<raw value>`: every edge rail opens that tool's card (object: the tool).
     static let islandRailCardDebug = Notification.Name("IslandRailCardDebug")
-    /// `island://debug?rail=place&side=left|right&anchor=<0..1>`: the first rail runs the drop path (object: a
+    /// `island://debug?rail=place&side=left|right&anchor=<0..1>`: the first edge rail runs the drop path (object: a
     /// `RailPlaceRequest`).
     static let islandRailPlaceDebug = Notification.Name("IslandRailPlaceDebug")
-    /// `island://debug?rail=edge&side=left|right&y=<points>`: the first rail opens as if that edge were pushed at that
-    /// height (object: a `RailEdgeRequest`).
+    /// `island://debug?rail=edge&side=left|right&y=<points>[&display=<id>]`: the rail of that display, a Top display's included (else the first
+    /// edge rail, else the first rail), opens as if that edge were pushed at that height (object: a `RailEdgeRequest`).
+    /// A `display=` that matches no rail does nothing.
     static let islandRailEdgeDebug = Notification.Name("IslandRailEdgeDebug")
 }
 
-/// Where `rail=place` puts the first rail's tab; no anchor keeps its height.
+/// Where `rail=place` puts the first edge rail's tab; no anchor keeps its height.
 struct RailPlaceRequest {
     let side: EdgeSide
     let anchor: CGFloat?
 }
 
-/// Where `rail=edge` pushes: the side and the height in points from the visible frame's top.
+/// Where `rail=edge` pushes: the side and the height in points from the visible frame's top, and optionally which
+/// display's rail (any display edge, 2026-11-18).
 struct RailEdgeRequest {
     let side: EdgeSide
     let y: CGFloat
+    let display: CGDirectDisplayID?
 }
 
 /// `island://debug?...` forces states so layouts can be checked without waiting for real events.
@@ -136,8 +140,8 @@ extension AppModel {
         // `displays=list` logs each island window's display, frame, style and whether it is active (Logger subsystem
         // com.4thstreet.island, category display).
         if query["displays"] == "list" { NotificationCenter.default.post(name: .islandListDisplays, object: nil) }
-        // `rail=open` opens the Right edge rail (on `tool=<EdgeRailTool raw value>` if given, else the first tool) and
-        // holds it open until the pointer has entered and left it; `rail=close` closes it (for captures without moving the pointer).
+        // `rail=open` opens the edge displays' rails (on `tool=<EdgeRailTool raw value>` if given, else the first tool) and
+        // holds it open until the pointer has entered and left it; `rail=close` closes every rail (for captures without moving the pointer).
         if let rail = query["rail"], rail == "open" || rail == "close" {
             NotificationCenter.default.post(name: .islandRailDebug, object: rail == "open" ? (query["tool"] ?? "") : nil)
         }
@@ -146,17 +150,18 @@ extension AppModel {
         if query["rail"] == "card", let tool = query["tool"] {
             NotificationCenter.default.post(name: .islandRailCardDebug, object: tool)
         }
-        // `rail=place&side=left&anchor=0.3` drops the first rail's tab there through the same path a drag's release
+        // `rail=place&side=left&anchor=0.3` drops the first edge rail's tab there through the same path a drag's release
         // takes (snap animation, preferences, re-place), for checks without a pointer (Isaac 2026-11-11).
         if query["rail"] == "place", let side = query["side"].flatMap(EdgeSide.init(rawValue:)) {
             let anchor = query["anchor"].flatMap(Double.init).map { CGFloat($0) }
             NotificationCenter.default.post(name: .islandRailPlaceDebug, object: RailPlaceRequest(side: side, anchor: anchor))
         }
-        // `rail=edge&side=left&y=300` opens the first rail as a push against that edge at that height would (edge
-        // trigger, 2026-11-17), held open until the pointer has come and gone, for checks without a pointer.
+        // `rail=edge&side=left&y=300` opens the rail as a push against that edge at that height would (edge
+        // trigger, 2026-11-17; `display=` picks any rail, a Top display's included, 2026-11-18), held open until the pointer has come and gone, for checks without a pointer.
         if query["rail"] == "edge", let side = query["side"].flatMap(EdgeSide.init(rawValue:)),
            let y = query["y"].flatMap(Double.init), y.isFinite {
-            NotificationCenter.default.post(name: .islandRailEdgeDebug, object: RailEdgeRequest(side: side, y: CGFloat(y)))
+            NotificationCenter.default.post(name: .islandRailEdgeDebug, object: RailEdgeRequest(side: side, y: CGFloat(y),
+                                                                                         display: query["display"].flatMap { CGDirectDisplayID($0) }))
         }
         // Demos that change the drag state return that input, so it joins the batch below.
         var inputs: [IslandInput] = query["demo"].map { runDemo($0, query: query) } ?? []
