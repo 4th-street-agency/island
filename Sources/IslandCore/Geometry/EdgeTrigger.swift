@@ -1,0 +1,54 @@
+import CoreGraphics
+
+/// Which screen edges open the edge rail when the pointer pushes against them (edge trigger design, 2026-11-17). All
+/// values are AppKit screen points, y up.
+///
+/// An edge only triggers where it is free: not shared with another screen, where the pointer would cross over rather
+/// than stop, and not inset by the Dock, where the pointer meets the Dock's strip first.
+public enum EdgeTrigger {
+    /// How close to the screen edge the pointer counts as pushing against it.
+    public static let edgeSlop: CGFloat = 2
+
+    /// The y ranges along each side that trigger, ascending; a side with none maps to `[]`. A side is dropped when the
+    /// visible frame is inset on it by more than half a point (the Dock). Another screen touches the right edge when
+    /// its left edge is within a point of this frame's right edge, and the left edge likewise; the y overlap of that
+    /// screen with the visible range is removed, widened by a point on each end so that screen's own top or bottom row
+    /// never matches. A span left with no width is dropped.
+    public static func spans(frame: CGRect, visible: CGRect, others: [CGRect]) -> [EdgeSide: [ClosedRange<CGFloat>]] {
+        let full = visible.minY...visible.maxY
+        func free(touching touches: (CGRect) -> Bool) -> [ClosedRange<CGFloat>] {
+            var ranges = [full]
+            for other in others where touches(other) {
+                let cutLow = max(other.minY - 1, full.lowerBound)
+                let cutHigh = min(other.maxY + 1, full.upperBound)
+                guard cutLow <= cutHigh else { continue }
+                ranges = ranges.flatMap { range -> [ClosedRange<CGFloat>] in
+                    guard cutLow <= range.upperBound, cutHigh >= range.lowerBound else { return [range] }
+                    var kept: [ClosedRange<CGFloat>] = []
+                    if range.lowerBound < cutLow { kept.append(range.lowerBound...cutLow) }
+                    if cutHigh < range.upperBound { kept.append(cutHigh...range.upperBound) }
+                    return kept
+                }
+            }
+            return ranges.filter { $0.lowerBound < $0.upperBound }
+        }
+        let left = visible.minX > frame.minX + 0.5 ? [] : free { abs($0.maxX - frame.minX) <= 1 }
+        let right = visible.maxX < frame.maxX - 0.5 ? [] : free { abs($0.minX - frame.maxX) <= 1 }
+        return [.left: left, .right: right]
+    }
+
+    /// The side the pointer pushes against: inside `frame`, within `edgeSlop` of its left or right edge, and inside one
+    /// of that side's spans. Nil anywhere else, including on another screen.
+    public static func side(at p: CGPoint, frame: CGRect, spans: [EdgeSide: [ClosedRange<CGFloat>]]) -> EdgeSide? {
+        guard p.y >= frame.minY, p.y <= frame.maxY else { return nil }
+        let side: EdgeSide
+        if p.x >= frame.minX, p.x <= frame.minX + edgeSlop {
+            side = .left
+        } else if p.x >= frame.maxX - edgeSlop, p.x <= frame.maxX {
+            side = .right
+        } else {
+            return nil
+        }
+        return spans[side]?.contains { $0.contains(p.y) } == true ? side : nil
+    }
+}

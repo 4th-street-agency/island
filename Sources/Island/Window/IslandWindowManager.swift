@@ -91,6 +91,17 @@ final class IslandWindowManager {
             }
         })
 
+        // `rail=edge`: the first rail opens as if that edge were pushed there, and waits for the pointer.
+        observers.append(NotificationCenter.default.addObserver(
+            forName: .islandRailEdgeDebug, object: nil, queue: .main
+        ) { [weak self] note in
+            let request = note.object as? RailEdgeRequest
+            MainActor.assumeIsolated {
+                guard let request, let rail = self?.rails.first else { return }
+                rail.openFromEdge(side: request.side, y: request.y, waitsForPointer: true)
+            }
+        })
+
         observers.append(NotificationCenter.default.addObserver(
             forName: .islandRailCardDebug, object: nil, queue: .main
         ) { [weak self] note in

@@ -382,3 +382,52 @@ import Testing
         #expect(PrefKey.railRings.rawValue == "rail.rings")
     }
 }
+
+@Suite("Edge rail away") struct EdgeRailAwayTests {
+    private static let ringless = EdgeRailLayout(visible: EdgeRailTool.allCases, rings: [])
+    private static let rings = EdgeRailLayout(visible: EdgeRailTool.allCases, rings: Set(EdgeRailTool.ringTools))
+
+    private static func away(_ layout: EdgeRailLayout, at y: CGFloat, side: EdgeSide = .right) -> EdgeRailMetrics {
+        let base = EdgeRailMetrics(height: 1088, layout: layout, side: side, tabbed: layout.ringCount == 0)
+        return EdgeRailMetrics(height: 1088, layout: layout, anchor: base.anchor(forFirstRowAt: y), side: side,
+                               tabbed: layout.ringCount == 0, away: true)
+    }
+
+    @Test(arguments: [300, 500] as [CGFloat], [ringless, rings])
+    func firstRowUnderPointer(y: CGFloat, layout: EdgeRailLayout) {
+        #expect(abs(Self.away(layout, at: y).rowFrame(0).midY - y) < 0.001)
+    }
+
+    @Test(arguments: [ringless, rings])
+    func firstRowClampsNearBottom(layout: EdgeRailLayout) {
+        let low = Self.away(layout, at: 1080)
+        #expect(low.openRail.maxY <= 1088 - 12)
+        #expect(low.top >= 12)
+        #expect(Self.away(layout, at: 5).top == 12)
+    }
+
+    @Test(arguments: [ringless, rings])
+    func awayHidesAtRest(layout: EdgeRailLayout) {
+        let m = Self.away(layout, at: 400)
+        #expect(m.peek == 36)
+        #expect(m.grabArea(open: false) == .null)
+        #expect(m.grabArea(open: true) == .null)
+        #expect(m.hotZone == .null)
+        var home = m
+        home.away = false
+        #expect(m.openRail == home.openRail)
+    }
+
+    @Test func awayLeftMirrors() {
+        let m = Self.away(Self.rings, at: 400, side: .left)
+        #expect(m.shapeOrigin.x == 0)
+        #expect(m.openRail.minX == 0)
+    }
+
+    @Test func awayParticipatesInEquality() {
+        let a = EdgeRailMetrics(height: 900, layout: Self.rings)
+        var b = a
+        b.away = true
+        #expect(a != b)
+    }
+}
