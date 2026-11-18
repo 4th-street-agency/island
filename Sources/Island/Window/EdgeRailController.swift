@@ -679,7 +679,13 @@ final class EdgeRailController {
         DispatchQueue.main.async { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, self.railModel.metrics == away, !self.railModel.hidden, !self.railModel.state.isOpen,
-                      self.press == nil, !self.placing, !self.closed else { return }
+                      self.press == nil, !self.placing, !self.closed else {
+                    // Bailing after the away metrics were set must not leave the rail away, closed and tabless.
+                    if let self, self.railModel.metrics.away, !self.railModel.state.isOpen, !self.closed {
+                        self.scheduleRestore()
+                    }
+                    return
+                }
                 if self.panel.frame != frame { self.panel.setFrame(frame, display: true) }
                 self.send(.dwelled(buttonsDown: false))
                 self.openedAt(y: y, waitsForPointer: waitsForPointer)
