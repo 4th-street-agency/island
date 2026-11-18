@@ -58,3 +58,80 @@ import Testing
         #expect(EdgeTrigger.side(at: CGPoint(x: 1735, y: 500), frame: Self.frame, spans: shared) == nil)
     }
 }
+
+@Suite("Edge push") struct EdgePushTests {
+    /// A push that has already arrived on `side`, the arriving move not counting.
+    private static func arrived(_ side: EdgeSide = .left) -> EdgePush {
+        var push = EdgePush()
+        _ = push.moved(on: side, deltaX: side == .left ? -1 : 1, buttonsDown: false)
+        return push
+    }
+
+    @Test func arrivalDoesNotCount() {
+        var push = EdgePush()
+        do { let hit = push.moved(on: .left, deltaX: -251, buttonsDown: false); #expect(!hit) }
+        do { let hit = push.moved(on: .left, deltaX: -16, buttonsDown: false); #expect(hit) }
+    }
+
+    @Test func opensAtThreshold() {
+        var push = Self.arrived()
+        for _ in 0..<3 { let hit = push.moved(on: .left, deltaX: -5, buttonsDown: false); #expect(!hit) }
+        do { let hit = push.moved(on: .left, deltaX: -1, buttonsDown: false); #expect(hit) }
+        do { let hit = push.moved(on: .left, deltaX: -10, buttonsDown: false); #expect(!hit) }
+    }
+
+    @Test func rightIsPositive() {
+        var right = Self.arrived(.right)
+        do { let hit = right.moved(on: .right, deltaX: 16, buttonsDown: false); #expect(hit) }
+        var left = Self.arrived(.left)
+        do { let hit = left.moved(on: .left, deltaX: 16, buttonsDown: false); #expect(!hit) }
+    }
+
+    @Test func leavingResets() {
+        var push = Self.arrived()
+        do { let hit = push.moved(on: .left, deltaX: -10, buttonsDown: false); #expect(!hit) }
+        do { let hit = push.moved(on: nil, deltaX: -10, buttonsDown: false); #expect(!hit) }
+        _ = push.moved(on: .left, deltaX: -1, buttonsDown: false)
+        do { let hit = push.moved(on: .left, deltaX: -10, buttonsDown: false); #expect(!hit) }
+    }
+
+    @Test func switchingSidesArmsAgain() {
+        var push = Self.arrived(.left)
+        do { let hit = push.moved(on: .right, deltaX: 40, buttonsDown: false); #expect(!hit) }
+        do { let hit = push.moved(on: .right, deltaX: 16, buttonsDown: false); #expect(hit) }
+    }
+
+    @Test func inwardRelease() {
+        var push = Self.arrived()
+        do { let hit = push.moved(on: .left, deltaX: -10, buttonsDown: false); #expect(!hit) }
+        do { let hit = push.moved(on: .left, deltaX: 4, buttonsDown: false); #expect(!hit) }
+        do { let hit = push.moved(on: .left, deltaX: -10, buttonsDown: false); #expect(!hit) }
+
+        var slight = Self.arrived()
+        do { let hit = slight.moved(on: .left, deltaX: -10, buttonsDown: false); #expect(!hit) }
+        do { let hit = slight.moved(on: .left, deltaX: 3, buttonsDown: false); #expect(!hit) }
+        do { let hit = slight.moved(on: .left, deltaX: -6, buttonsDown: false); #expect(hit) }
+    }
+
+    @Test func buttonsDownNeverOpens() {
+        var push = Self.arrived()
+        do { let hit = push.moved(on: .left, deltaX: -20, buttonsDown: true); #expect(!hit) }
+        do { let hit = push.moved(on: .left, deltaX: -10, buttonsDown: false); #expect(!hit) }
+    }
+
+    @Test func holdAfterClose() {
+        var push = Self.arrived()
+        push.hold()
+        #expect(push.held)
+        do { let hit = push.moved(on: .left, deltaX: -40, buttonsDown: false); #expect(!hit) }
+        do { let hit = push.moved(on: nil, deltaX: -1, buttonsDown: false); #expect(!hit) }
+        #expect(!push.held)
+        _ = push.moved(on: .left, deltaX: -1, buttonsDown: false)
+        do { let hit = push.moved(on: .left, deltaX: -16, buttonsDown: false); #expect(hit) }
+
+        var inward = Self.arrived()
+        inward.hold()
+        _ = inward.moved(on: .left, deltaX: 4, buttonsDown: false)
+        #expect(!inward.held)
+    }
+}
