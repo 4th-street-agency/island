@@ -37,6 +37,22 @@ public enum EdgeTrigger {
         return [.left: left, .right: right]
     }
 
+    /// The whole-side rule for a display that keeps its top island (any display edge, 2026-11-18: "any edge except
+    /// joined edges"). A side that touches another screen anywhere is emptied, not trimmed to the free part: the
+    /// touch test is the one `spans` uses (that screen's opposite edge within a point of this side), and the other
+    /// screen must also overlap `frame` in y, so one that meets only at a corner leaves the side alone. Edge displays
+    /// keep the partial spans from `spans`.
+    public static func wholeSides(_ spans: [EdgeSide: [ClosedRange<CGFloat>]], frame: CGRect,
+                                  others: [CGRect]) -> [EdgeSide: [ClosedRange<CGFloat>]] {
+        func joined(touching touches: (CGRect) -> Bool) -> Bool {
+            others.contains { touches($0) && $0.minY < frame.maxY && $0.maxY > frame.minY }
+        }
+        var whole = spans
+        if joined(touching: { abs($0.maxX - frame.minX) <= 1 }) { whole[.left] = [] }
+        if joined(touching: { abs($0.minX - frame.maxX) <= 1 }) { whole[.right] = [] }
+        return whole
+    }
+
     /// Whether any side has a free span, so a push on some edge can open the rail.
     public static func hasFreeEdge(_ spans: [EdgeSide: [ClosedRange<CGFloat>]]) -> Bool {
         spans.values.contains { !$0.isEmpty }

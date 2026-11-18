@@ -11,8 +11,8 @@ final class IslandWindowManager {
     private let model: AppModel
     /// In island order (screen order, the menu bar display first).
     private(set) var controllers: [IslandWindowController] = []
-    /// One rail window per edge display (Edge Rail step 2, 2026-11-10; either edge since Isaac 2026-11-11), kept by
-    /// display ID.
+    /// One rail window per edge display (Edge Rail step 2, 2026-11-10; either edge since Isaac 2026-11-11), plus one for
+    /// a Top display with a free edge (any display edge, 2026-11-18), kept by display ID.
     private(set) var rails: [EdgeRailController] = []
     /// The rails whose display is an edge display, which is what "the rail" means to the panel route, the menu bar
     /// items and the debug routes (any display edge, 2026-11-18). A Top display's rail only opens from an edge push.
@@ -86,7 +86,7 @@ final class IslandWindowManager {
             }
         })
 
-        // `rail=place`: the first rail runs the drop path to that side and height.
+        // `rail=place`: the first edge rail runs the drop path to that side and height.
         observers.append(NotificationCenter.default.addObserver(
             forName: .islandRailPlaceDebug, object: nil, queue: .main
         ) { [weak self] note in
@@ -97,16 +97,25 @@ final class IslandWindowManager {
             }
         })
 
-        // `rail=edge`: the rail for `display=` (else the first edge rail, else the first rail) opens as if that edge were
-        // pushed there, and waits for the pointer.
+        // `rail=edge`: the rail for `display=` (any rail, a Top display's included) opens as if that edge were pushed
+        // there, and waits for the pointer. With no `display=` it is the first edge rail, else the first rail. A
+        // `display=` that matches no rail does nothing.
         observers.append(NotificationCenter.default.addObserver(
             forName: .islandRailEdgeDebug, object: nil, queue: .main
         ) { [weak self] note in
             let request = note.object as? RailEdgeRequest
             MainActor.assumeIsolated {
                 guard let request, let self else { return }
-                let rail = request.display.flatMap { id in self.rails.first { $0.displayID == id } }
-                    ?? self.edgeRails.first ?? self.rails.first
+                let rail: EdgeRailController?
+                if let id = request.display {
+                    rail = self.rails.first { $0.displayID == id }
+                    if rail == nil {
+                        Logger(subsystem: "com.4thstreet.island", category: "display")
+                            .notice("rail=edge: no rail on display=\(id), nothing opened")
+                    }
+                } else {
+                    rail = self.edgeRails.first ?? self.rails.first
+                }
                 guard let rail else { return }
                 rail.openFromEdge(side: request.side, y: request.y, waitsForPointer: true)
             }
@@ -212,8 +221,9 @@ final class IslandWindowManager {
         syncRails(on: chosen.filter { screen in
             guard screen.placement.edgeSide == nil else { return true }
             let others = NSScreen.screens.filter { $0.displayID != screen.displayID }.map(\.frame)
+            let spans = EdgeTrigger.spans(frame: screen.frame, visible: screen.visibleFrame, others: others)
             return EdgeTrigger.wantsRail(islandOnTop: true,
-                                         spans: EdgeTrigger.spans(frame: screen.frame, visible: screen.visibleFrame, others: others))
+                                         spans: EdgeTrigger.wholeSides(spans, frame: screen.frame, others: others))
         })
         let wanted = screens.map(\.displayID)
         var kept: [IslandWindowController] = []
@@ -250,8 +260,8 @@ final class IslandWindowManager {
         model.topIslandDisplays = Set(kept.map(\.displayID))
     }
 
-    /// Makes the rail windows match the edge screens: one per display, created and closed as displays and placements
-    /// change. A rail moving from one edge to the other is the same window, placed again.
+    /// Makes the rail windows match the screens that get one: one per display (an edge display, or a Top display with a
+    /// free edge, any display edge 2026-11-18), created and closed as displays and placements change. A rail moving from one edge to the other is the same window, placed again.
     private func syncRails(on screens: [NSScreen]) {
         let wanted = Set(screens.map(\.displayID))
         for rail in rails where !wanted.contains(rail.displayID) { rail.close() }
@@ -291,7 +301,7 @@ final class IslandWindowManager {
         for rail in rails {
             let frame = rail.panel.frame
             let rest = rail.restRailScreenFrame
-            log.notice("display=\(rail.displayID) placement=\(rail.side.rawValue, privacy: .public) anchor=\(Double(rail.anchor)) frame=\(Int(frame.minX)),\(Int(frame.minY)),\(Int(frame.width))x\(Int(frame.height)) rest=\(Double(rest.minX)),\(Double(rest.minY)),\(Double(rest.width))x\(Double(rest.height)) placements=\(Prefs.string(.placements), privacy: .public) anchors=\(Prefs.string(.edgeAnchors), privacy: .public)")
+            log.notice("display=\(rail.displayID) placement=\(rail.islandOnTop ? "top" : rail.side.rawValue, privacy: .public) anchor=\(Double(rail.anchor)) frame=\(Int(frame.minX)),\(Int(frame.minY)),\(Int(frame.width))x\(Int(frame.height)) rest=\(Double(rest.minX)),\(Double(rest.minY)),\(Double(rest.width))x\(Double(rest.height)) placements=\(Prefs.string(.placements), privacy: .public) anchors=\(Prefs.string(.edgeAnchors), privacy: .public)")
         }
     }
 }

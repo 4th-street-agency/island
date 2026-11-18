@@ -2,7 +2,8 @@ import AppKit
 import SwiftUI
 import IslandCore
 
-/// The rail window on one edge display (Edge Rail step 2, 2026-11-10): 380 wide, as tall as the visible frame, flush
+/// The rail window on one edge display (Edge Rail step 2, 2026-11-10; also on a Top display with a free edge, where it
+/// stays hidden and opens only from a push, any display edge 2026-11-18): 380 wide, as tall as the visible frame, flush
 /// with the screen edge it lives on (right, or left since Isaac 2026-11-11). At rest it draws the slim rail with its
 /// rings (rail rings design, 2026-11-13), fed once a second, and ignores the mouse everywhere but the rest rail itself.
 /// Resting the pointer on the rest rail for 0.15 s (no button down) opens the rail, moving along it names the tool under
@@ -628,8 +629,10 @@ final class EdgeRailController {
         let side = screen.placement.edgeSide ?? .right
         let frame = Self.frame(on: screen, side: side)
         let others = NSScreen.screens.filter { $0.displayID != displayID }.map(\.frame)
+        let partial = EdgeTrigger.spans(frame: screen.frame, visible: screen.visibleFrame, others: others)
+        // A Top display triggers only on a side no other screen touches; an edge display keeps the partial spans.
         let place = RestPlace(screen: screen.frame, window: frame, anchor: screen.edgeAnchor,
-                              spans: EdgeTrigger.spans(frame: screen.frame, visible: screen.visibleFrame, others: others),
+                              spans: onTop ? EdgeTrigger.wholeSides(partial, frame: screen.frame, others: others) : partial,
                               islandOnTop: onTop)
         islandOnTop = onTop
         let samePlace = place == restPlace

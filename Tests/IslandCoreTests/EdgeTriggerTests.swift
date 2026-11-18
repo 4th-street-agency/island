@@ -270,3 +270,45 @@ import Testing
         #expect(!EdgeTrigger.hidesRest(islandOnTop: false, tabbed: false, spans: Self.free))
     }
 }
+
+@Suite("Edge trigger whole sides") struct EdgeTriggerWholeSidesTests {
+    /// Isaac's setup (any display edge, 2026-11-18): the Studio Display with the MacBook joined on its left.
+    private static let studio = CGRect(x: 0, y: 0, width: 2560, height: 1440)
+    private static let studioVisible = CGRect(x: 0, y: 0, width: 2560, height: 1415)
+    private static let macbook = CGRect(x: -1736, y: 0, width: 1736, height: 1133)
+
+    private static func whole(others: [CGRect]) -> [EdgeSide: [ClosedRange<CGFloat>]] {
+        let spans = EdgeTrigger.spans(frame: studio, visible: studioVisible, others: others)
+        return EdgeTrigger.wholeSides(spans, frame: studio, others: others)
+    }
+
+    @Test func joinedSideLosesItsPartialSpan() {
+        let partial = EdgeTrigger.spans(frame: Self.studio, visible: Self.studioVisible, others: [Self.macbook])
+        #expect(partial[.left] == [1134...1415])
+        let whole = Self.whole(others: [Self.macbook])
+        #expect(whole[.left] == [])
+        #expect(whole[.right] == [0...1415])
+    }
+
+    @Test func cornerTouchOnlyLeavesTheSide() {
+        let diagonal = CGRect(x: -1000, y: -800, width: 1000, height: 800)
+        // `spans` itself widens a cut by a point, so the left side starts at 1; the rule must not empty it.
+        let partial = EdgeTrigger.spans(frame: Self.studio, visible: Self.studioVisible, others: [diagonal])
+        let whole = Self.whole(others: [diagonal])
+        #expect(whole == partial)
+        #expect(whole[.left] == [1...1415])
+        #expect(whole[.right] == [0...1415])
+    }
+
+    @Test func noOthersLeavesSpansUnchanged() {
+        let spans = EdgeTrigger.spans(frame: Self.studio, visible: Self.studioVisible, others: [])
+        #expect(EdgeTrigger.wholeSides(spans, frame: Self.studio, others: []) == spans)
+    }
+
+    @Test func rightNeighbourEmptiesTheRightSide() {
+        let right = CGRect(x: 2560, y: 0, width: 1920, height: 1080)
+        let whole = Self.whole(others: [right])
+        #expect(whole[.right] == [])
+        #expect(whole[.left] == [0...1415])
+    }
+}
