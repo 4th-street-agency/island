@@ -431,3 +431,21 @@ import Testing
         #expect(a != b)
     }
 }
+
+/// Tab mode with a free edge to push (Isaac 2026-11-18: "the rail still shows, that should be hidden"): the tab rests
+/// fully past the edge, with no hot zone and no grab area, and opens as it would anywhere else.
+@Suite("Edge rail concealed tab") struct EdgeRailConcealedTests {
+    private static let ringless = EdgeRailLayout(visible: EdgeRailTool.allCases, rings: [])
+
+    @Test(arguments: [EdgeSide.left, .right])
+    func concealedTabHidesAtRest(side: EdgeSide) {
+        let shown = EdgeRailMetrics(height: 1088, layout: Self.ringless, side: side, tabbed: true)
+        let hidden = EdgeRailMetrics(height: 1088, layout: Self.ringless, side: side, tabbed: true, concealed: true)
+        #expect(hidden.peek == 36)
+        #expect(hidden.hotZone == .null)
+        #expect(hidden.grabArea(open: false) == .null)
+        #expect(hidden.grabArea(open: true) == .null)
+        #expect(hidden.openRail == shown.openRail)
+        #expect(hidden.top == shown.top)
+    }
+}
