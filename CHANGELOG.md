@@ -1,0 +1,133 @@
+# Island versions
+
+Each tagged version, newest first. Tester disk images are attached to the matching GitHub release
+(github.com/4th-street-agency/island/releases), built with `scripts/package.sh` and published with
+`scripts/release.sh`. Island needs macOS 15 or later. Test builds are not notarized: testers use Open Anyway in
+System Settings, Privacy and Security.
+
+## Unreleased (on main since 0.9.1)
+
+- **Edge rail for Macs with a native Dynamic Island.** macOS gives other apps no way into the native island, so on
+  that display Island moves to a hover rail on the side of the screen. Its tab can be dragged to either side at any
+  height.
+- **Push the edge to open the rail.** Pushing the pointer against any free left or right edge opens the rail right
+  there, with its first row under the pointer. Edges shared with another screen, and the Dock's side, never trigger.
+- **Rings on the rail.** At rest the rail shows rings for music, a call and the next break, and hides when none is
+  in use. A switch in Settings (Show live activities on the rail) turns them off, and the rail then rests as a slim
+  tab.
+- **Live activities in the menu bar.** On a rail display each live activity gets its own menu bar item (at most
+  three, the most urgent rightmost). Ones the native island already shows are left to it.
+- **Mark up a tray screenshot.** A screenshot from the tray opens in Island's markup editor instead of Preview.
+- **Fixes.** Island's Settings and editor windows now show in captures. Short bursts of microphone use (macOS
+  services do this) no longer pause breaks as a call. Settings menu pickers fit their content.
+
+## 0.9.1 (2026-11-06)
+
+- Focus changes show in the island.
+- Brightness keys that arrive as key events are handled too.
+- Breaks: full screen apps no longer pause them by default, and only the app in front counts. A paused break circle
+  shows the pause sign. The count keeps running until a longer idle pause.
+- Shared builds may use the microphone and camera.
+
+## 0.9.0 (2026-11-03)
+
+- **The island on every display.** Settings, Show the island on, has All displays; each display gets its own island
+  sharing one state.
+- **Clipboard search,** kind chips and keyboard picking in the Clipboard tab. Pinned images no longer count against
+  the size cap, and rows whose files are gone grey out.
+- **Breaks:** answer a call from the break screen, a countdown next to the pointer before a break, test the muffle
+  from Settings, idle pause at 2 minutes, progress kept across midnight and time zones.
+- A capture button in the panel header, and the capture menu drops from the island under the pointer.
+- A display counts as full screen when its current Space is a full screen app's.
+- Many stress test fixes: image and clipboard work moved off the main thread, recording recovery after a quit,
+  VoiceOver can open the island, no Downloaded peek for a cancelled download.
+
+## 0.8.0 (2026-10-27)
+
+- **Screen recording.** Record the whole screen or an area from the capture menu or Option Shift 7, with a countdown,
+  system audio, the microphone and a round camera bubble. While recording the island is a small pill with Mic,
+  Camera, Discard and Stop. The finished recording lands in the tray and on the clipboard, with a card that plays it.
+- A Screen recording group on the Capture settings page.
+
+## 0.7.0 (2026-10-10)
+
+- **Engraved break landscapes.** Twelve engraved landscapes behind the break screen, ink on light frosted glass,
+  rotating per break. Choose the background in Settings; the slow zoom can be turned off.
+- **The underwater muffle.** During a break the music is muffled (or paused, or left playing; your choice). A call
+  that ends a muffled break pauses the music first.
+- The break progress bar glides instead of stepping.
+- Markup: each tool remembers its colour, width and style, the editor opens on the last tool, and there is a Select
+  button with larger handles.
+
+## 0.6.0 (2026-10-06)
+
+- **Capture.** Screenshots of an area, a window or the screen, with a crosshair, magnifier and size label; a capture
+  card in the island with Copy, Save, Open, Delete and drag out; pin a capture above other windows; Retake; a
+  self-timer; shortcuts you can change in a new Capture settings page.
+- **Annotate.** A markup editor for captures: arrows, shapes, text, pencil, pixelate and crop, with undo.
+- **Tray stacks.** Screenshots taken within 2 minutes group into stacks; select several items to copy, remove or drag
+  them together.
+- **Feature switches.** Settings, General, Features turns off a feature and hides its tab, icons and settings page.
+
+## 0.5.4 (2026-10-02)
+
+- Every child circle's ring sits on its edge. The break circle shows 45s in the last minute.
+
+## 0.5.3 (2026-10-02)
+
+- A warm gradient app icon.
+- Hovering over or swiping down on a live activity opens its tab.
+- Breaks pause when you are idle instead of resetting, detect calls better and pause media during a break.
+- Notification pills fit their content.
+- Only one Island runs at a time, and only the installed copy registers the login item.
+
+## 0.5.2 (2026-10-01)
+
+- Headphones show their animated model from the first frame, never a placeholder symbol.
+
+## 0.5.1 (2026-10-01)
+
+- Headphones always show as the art and ring capsule, with the battery percentage inside the ring.
+- AirPods art fits inside the capsule with a 15% inset, as on iOS.
+
+## 0.5.0 (2026-10-01)
+
+- **Settings redesign** with a sidebar, roomy pages and live previews.
+- AirPods and Beats use macOS's own banner animations, with Island's own renders as the fallback; properly modelled
+  renders.
+- Headphones are announced the moment their audio output appears.
+- The Calendar tab puts joinable meetings in progress first. Keep awake uses a bolt.
+
+## 0.4.1 (2026-10-01)
+
+- Island's own AirPods renders replace the borrowed ones everywhere.
+- Meetings in progress stay in the Calendar tab with Join.
+- Lower memory at launch.
+
+## 0.4.0 (2026-10-01)
+
+- First tester build: a disk image and a first run welcome tour.
+- **Screen breaks:** 20 minutes of focus, 45 second breaks, a long break every fourth; a full screen break screen with
+  Skip and snooze; a Breaks tab and settings.
+- Notifications show as one line pills; long titles scroll or collapse to an icon.
+- Choose which calendars Island reads.
+- The menu bar icon is off by default; reopening Island opens Settings.
+- No disk image is attached to this release: its AirPods videos were not Island's own.
+
+## 0.3.0 (2026-09-29)
+
+- Headphones with a battery connect as a compact capsule with one battery ring and a spinning AirPods render.
+- The accessory peek names the device and its kind, and skips phones and watches.
+
+## 0.2.0 (2026-09-29)
+
+- The volume and brightness keys show Island's HUD instead of the macOS overlay on macOS 26 and later.
+- Now Playing and Timer tabs in NotchView's style, with a glance card and a minute dial.
+- A quick copy button on clipboard history rows.
+
+## 0.1.0 (2026-09-28)
+
+- The first version: a floating island at the top of the screen (a notch style on screens with a camera notch) with
+  Now Playing, Calendar and a meeting countdown, a volume and brightness HUD, keep awake and a timer, the tray with
+  drag in and drag out, AirDrop, clipboard history, power and AirPods battery peeks, and Claude Code, Codex and
+  Cursor sessions with their approval alerts and usage.
