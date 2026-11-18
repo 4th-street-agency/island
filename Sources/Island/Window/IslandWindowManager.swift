@@ -79,7 +79,10 @@ final class IslandWindowManager {
         ) { [weak self] note in
             let tool = note.object as? String
             MainActor.assumeIsolated {
-                for rail in self?.edgeRails ?? [] { rail.debugSetOpen(tool != nil, tool: tool.flatMap(EdgeRailTool.init(rawValue:))) }
+                // `rail=open` opens the edge displays' rails; `rail=close` closes every rail, a Top display's one opened by
+                // `rail=edge&display=` included (any display edge, 2026-11-18).
+                let rails = tool != nil ? self?.edgeRails : self?.rails
+                for rail in rails ?? [] { rail.debugSetOpen(tool != nil, tool: tool.flatMap(EdgeRailTool.init(rawValue:))) }
             }
         })
 
