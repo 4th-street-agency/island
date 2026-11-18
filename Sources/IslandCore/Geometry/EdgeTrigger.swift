@@ -37,6 +37,13 @@ public enum EdgeTrigger {
         return [.left: left, .right: right]
     }
 
+    /// Whether the resting tab is hidden (Isaac 2026-11-18: "the rail still shows, that should be hidden"): in tab mode,
+    /// whenever a push on a free edge can open the rail. With no free edge the tab stays, so the rail is never out of
+    /// reach; the rings rail always shows, since it carries live activities.
+    public static func concealsTab(tabbed: Bool, spans: [EdgeSide: [ClosedRange<CGFloat>]]) -> Bool {
+        tabbed && spans.values.contains { !$0.isEmpty }
+    }
+
     /// The side the pointer pushes against: inside `frame`, within `edgeSlop` of its left or right edge, and inside one
     /// of that side's spans. Nil anywhere else, including on another screen.
     public static func side(at p: CGPoint, frame: CGRect, spans: [EdgeSide: [ClosedRange<CGFloat>]]) -> EdgeSide? {

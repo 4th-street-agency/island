@@ -233,3 +233,21 @@ import Testing
         #expect(!inward.held)
     }
 }
+
+@Suite("Edge trigger hides the tab") struct EdgeTriggerConcealTests {
+    private static let free: [EdgeSide: [ClosedRange<CGFloat>]] = [.left: [0...1093], .right: []]
+    private static let none: [EdgeSide: [ClosedRange<CGFloat>]] = [.left: [], .right: []]
+
+    @Test func tabHiddenWhenAnEdgeIsFree() {
+        #expect(EdgeTrigger.concealsTab(tabbed: true, spans: Self.free))
+    }
+
+    @Test func tabShownWhenNoEdgeIsFree() {
+        #expect(!EdgeTrigger.concealsTab(tabbed: true, spans: Self.none))
+        #expect(!EdgeTrigger.concealsTab(tabbed: true, spans: [:]))
+    }
+
+    @Test func ringsRailNeverHidden() {
+        #expect(!EdgeTrigger.concealsTab(tabbed: false, spans: Self.free))
+    }
+}

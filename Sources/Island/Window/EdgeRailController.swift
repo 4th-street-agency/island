@@ -579,6 +579,7 @@ final class EdgeRailController {
         var metrics = railModel.metrics
         metrics.layout = layout
         metrics.tabbed = !Self.ringsOn
+        metrics.concealed = EdgeTrigger.concealsTab(tabbed: metrics.tabbed, spans: restPlace?.spans ?? [:])
         if railModel.metrics != metrics { railModel.metrics = metrics }
     }
 
@@ -639,8 +640,9 @@ final class EdgeRailController {
         // The tab mode follows the switch at rest; while the rings are held it waits for `refreshRings`, so the rows
         // below a held ring do not move (rail tab mode, 2026-11-17).
         let tabbed = ringsHeld ? railModel.metrics.tabbed : !Self.ringsOn
+        // In tab mode the tab is hidden while a free edge can be pushed (Isaac 2026-11-18).
         let metrics = EdgeRailMetrics(height: frame.height, layout: layout, anchor: screen.edgeAnchor, side: side,
-                                      tabbed: tabbed)
+                                      tabbed: tabbed, concealed: EdgeTrigger.concealsTab(tabbed: tabbed, spans: place.spans))
         if railModel.metrics != metrics { railModel.metrics = metrics }
         stateChanged()
         hiddenChanged()
