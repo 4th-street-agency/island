@@ -12,14 +12,15 @@ public enum EdgeTrigger {
     /// The y ranges along each side that trigger, ascending; a side with none maps to `[]`. A side is dropped when the
     /// visible frame is inset on it by more than half a point (the Dock). Another screen touches the right edge when
     /// its left edge is within a point of this frame's right edge, and the left edge likewise; the y overlap of that
-    /// screen with the visible range is removed.
+    /// screen with the visible range is removed, widened by a point on each end so that screen's own top or bottom row
+    /// never matches. A span left with no width is dropped.
     public static func spans(frame: CGRect, visible: CGRect, others: [CGRect]) -> [EdgeSide: [ClosedRange<CGFloat>]] {
         let full = visible.minY...visible.maxY
         func free(touching touches: (CGRect) -> Bool) -> [ClosedRange<CGFloat>] {
             var ranges = [full]
             for other in others where touches(other) {
-                let cutLow = max(other.minY, full.lowerBound)
-                let cutHigh = min(other.maxY, full.upperBound)
+                let cutLow = max(other.minY - 1, full.lowerBound)
+                let cutHigh = min(other.maxY + 1, full.upperBound)
                 guard cutLow <= cutHigh else { continue }
                 ranges = ranges.flatMap { range -> [ClosedRange<CGFloat>] in
                     guard cutLow <= range.upperBound, cutHigh >= range.lowerBound else { return [range] }
@@ -29,20 +30,21 @@ public enum EdgeTrigger {
                     return kept
                 }
             }
-            return ranges
+            return ranges.filter { $0.lowerBound < $0.upperBound }
         }
         let left = visible.minX > frame.minX + 0.5 ? [] : free { abs($0.maxX - frame.minX) <= 1 }
         let right = visible.maxX < frame.maxX - 0.5 ? [] : free { abs($0.minX - frame.maxX) <= 1 }
         return [.left: left, .right: right]
     }
 
-    /// The side the pointer pushes against: within `edgeSlop` of the left or right edge of `frame` and inside one of
-    /// that side's spans. Nil anywhere else.
+    /// The side the pointer pushes against: inside `frame`, within `edgeSlop` of its left or right edge, and inside one
+    /// of that side's spans. Nil anywhere else, including on another screen.
     public static func side(at p: CGPoint, frame: CGRect, spans: [EdgeSide: [ClosedRange<CGFloat>]]) -> EdgeSide? {
+        guard p.y >= frame.minY, p.y <= frame.maxY else { return nil }
         let side: EdgeSide
-        if p.x <= frame.minX + edgeSlop {
+        if p.x >= frame.minX, p.x <= frame.minX + edgeSlop {
             side = .left
-        } else if p.x >= frame.maxX - edgeSlop {
+        } else if p.x >= frame.maxX - edgeSlop, p.x <= frame.maxX {
             side = .right
         } else {
             return nil

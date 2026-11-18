@@ -26,7 +26,7 @@ import Testing
 
     @Test func partialOverlapKeepsTheRest() {
         let spans = Self.spans(others: [CGRect(x: 1736, y: 600, width: 1000, height: 800)])
-        #expect(spans[.right] == [0...600])
+        #expect(spans[.right] == [0...599])
     }
 
     @Test func otherOnTheLeft() {
@@ -56,6 +56,54 @@ import Testing
 
         let shared = Self.spans(others: [Self.covering])
         #expect(EdgeTrigger.side(at: CGPoint(x: 1735, y: 500), frame: Self.frame, spans: shared) == nil)
+    }
+
+    @Test func anotherScreensPointerIsNotAPush() {
+        let neighbor = CGRect(x: 1736, y: 400, width: 2560, height: 1440)
+        let spans = Self.spans(others: [neighbor])
+        // Far to the right, on the neighbor.
+        #expect(EdgeTrigger.side(at: CGPoint(x: 3000, y: 300), frame: Self.frame, spans: spans) == nil)
+        // Far to the left of the frame.
+        #expect(EdgeTrigger.side(at: CGPoint(x: -3000, y: 300), frame: Self.frame, spans: spans) == nil)
+        // Beyond the frame vertically.
+        #expect(EdgeTrigger.side(at: CGPoint(x: 1735, y: 2000), frame: Self.frame, spans: Self.spans()) == nil)
+    }
+
+    @Test func neighborsBoundaryRowIsNotAPush() {
+        let neighbor = CGRect(x: 1736, y: 400, width: 2560, height: 1440)
+        let spans = Self.spans(others: [neighbor])
+        #expect(spans[.right] == [0...399])
+        #expect(EdgeTrigger.side(at: CGPoint(x: 1735, y: 400), frame: Self.frame, spans: spans) == nil)
+        #expect(EdgeTrigger.side(at: CGPoint(x: 1735, y: 399), frame: Self.frame, spans: spans) == .right)
+
+        let below = CGRect(x: 1736, y: -500, width: 2560, height: 800)
+        let belowSpans = Self.spans(others: [below])
+        #expect(belowSpans[.right] == [301...1088])
+        #expect(EdgeTrigger.side(at: CGPoint(x: 1735, y: 300), frame: Self.frame, spans: belowSpans) == nil)
+    }
+
+    @Test func midRangeSplitLeavesAGap() {
+        let other = CGRect(x: 1736, y: 300, width: 600, height: 200)
+        let spans = Self.spans(others: [other])
+        #expect(spans[.right] == [0...299, 501...1088])
+        #expect(EdgeTrigger.side(at: CGPoint(x: 1735, y: 300), frame: Self.frame, spans: spans) == nil)
+        #expect(EdgeTrigger.side(at: CGPoint(x: 1735, y: 500), frame: Self.frame, spans: spans) == nil)
+        #expect(EdgeTrigger.side(at: CGPoint(x: 1735, y: 299), frame: Self.frame, spans: spans) == .right)
+        #expect(EdgeTrigger.side(at: CGPoint(x: 1735, y: 501), frame: Self.frame, spans: spans) == .right)
+    }
+
+    @Test func abuttingNeighborsLeaveNoZeroWidthSpan() {
+        let a = CGRect(x: 1736, y: 0, width: 600, height: 300)
+        let b = CGRect(x: 1736, y: 300, width: 600, height: 300)
+        let spans = Self.spans(others: [a, b])
+        #expect(spans[.right] == [601...1088])
+        for range in spans[.right] ?? [] { #expect(range.lowerBound < range.upperBound) }
+    }
+
+    @Test func rightDockInsetDropsTheRightSide() {
+        let spans = Self.spans(visible: CGRect(x: 0, y: 0, width: 1656, height: 1088))
+        #expect(spans[.right] == [])
+        #expect(spans[.left] == [0...1088])
     }
 }
 
