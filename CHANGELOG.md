@@ -5,7 +5,7 @@ Each tagged version, newest first. Tester disk images are attached to the matchi
 `scripts/release.sh`. Island needs macOS 15 or later. Test builds are not notarized: testers use Open Anyway in
 System Settings, Privacy and Security.
 
-## Unreleased
+## 0.10.1 (2026-11-18)
 
 - With live activities off, the resting tab is hidden whenever a free side edge can be pushed to open the rail. On a
   display with no free edge (screens on both sides, or the Dock on the only free side) the tab still shows.
