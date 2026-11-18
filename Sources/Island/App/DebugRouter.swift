@@ -14,8 +14,8 @@ extension Notification.Name {
     /// `island://debug?rail=place&side=left|right&anchor=<0..1>`: the first rail runs the drop path (object: a
     /// `RailPlaceRequest`).
     static let islandRailPlaceDebug = Notification.Name("IslandRailPlaceDebug")
-    /// `island://debug?rail=edge&side=left|right&y=<points>`: the first rail opens as if that edge were pushed at that
-    /// height (object: a `RailEdgeRequest`).
+    /// `island://debug?rail=edge&side=left|right&y=<points>[&display=<id>]`: the rail of that display (else the first
+    /// edge display's, else the first rail) opens as if that edge were pushed at that height (object: a `RailEdgeRequest`).
     static let islandRailEdgeDebug = Notification.Name("IslandRailEdgeDebug")
 }
 
@@ -25,10 +25,12 @@ struct RailPlaceRequest {
     let anchor: CGFloat?
 }
 
-/// Where `rail=edge` pushes: the side and the height in points from the visible frame's top.
+/// Where `rail=edge` pushes: the side and the height in points from the visible frame's top, and optionally which
+/// display's rail (any display edge, 2026-11-18).
 struct RailEdgeRequest {
     let side: EdgeSide
     let y: CGFloat
+    let display: CGDirectDisplayID?
 }
 
 /// `island://debug?...` forces states so layouts can be checked without waiting for real events.
@@ -156,7 +158,8 @@ extension AppModel {
         // trigger, 2026-11-17), held open until the pointer has come and gone, for checks without a pointer.
         if query["rail"] == "edge", let side = query["side"].flatMap(EdgeSide.init(rawValue:)),
            let y = query["y"].flatMap(Double.init), y.isFinite {
-            NotificationCenter.default.post(name: .islandRailEdgeDebug, object: RailEdgeRequest(side: side, y: CGFloat(y)))
+            NotificationCenter.default.post(name: .islandRailEdgeDebug, object: RailEdgeRequest(side: side, y: CGFloat(y),
+                                                                                         display: query["display"].flatMap { CGDirectDisplayID($0) }))
         }
         // Demos that change the drag state return that input, so it joins the batch below.
         var inputs: [IslandInput] = query["demo"].map { runDemo($0, query: query) } ?? []

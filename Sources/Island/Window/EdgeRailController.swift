@@ -35,6 +35,14 @@ final class EdgeRailController {
     /// The tab was dropped (or placed from the debug route) and the preferences written: the manager re-places the
     /// rails from them.
     var onPlaced: (() -> Void)?
+    /// Called once each time the rail goes from closed to open, however it opened, so the manager can close the same
+    /// display's top island panel (any display edge, 2026-11-18).
+    var onOpened: (() -> Void)?
+    /// The rail's display shows the top island (its placement has no edge side), as `reposition` last placed it. Such a
+    /// rail never rests on screen and opens only from an edge push (any display edge, 2026-11-18).
+    private(set) var islandOnTop = false
+    /// Whether the rail is open now (a card or the open rows).
+    var isOpen: Bool { railModel.state.isOpen }
     /// The press on the tab from mouse down to mouse up (rail drag, Isaac 2026-11-11).
     private var press: EdgeTabPress?
     private var liftTimer: Timer?
@@ -72,6 +80,7 @@ final class EdgeRailController {
         var window: NSRect
         var anchor: CGFloat
         var spans: [EdgeSide: [ClosedRange<CGFloat>]]
+        var islandOnTop: Bool
     }
 
     /// The edge this rail lives on and its anchor (where the center of the full rest rail sits, as a fraction of the
@@ -487,7 +496,9 @@ final class EdgeRailController {
             restoreTimer = nil
         }
         if !open, wasOpen { closeStarted() }
+        let opened = open && !wasOpen
         wasOpen = open
+        if opened { onOpened?() }
         if open { cancelDwell() } else {
             closeTimer?.invalidate()
             closeTimer = nil
@@ -579,7 +590,7 @@ final class EdgeRailController {
         var metrics = railModel.metrics
         metrics.layout = layout
         metrics.tabbed = !Self.ringsOn
-        metrics.concealed = EdgeTrigger.hidesRest(islandOnTop: false, tabbed: metrics.tabbed, spans: restPlace?.spans ?? [:])
+        metrics.concealed = EdgeTrigger.hidesRest(islandOnTop: restPlace?.islandOnTop ?? false, tabbed: metrics.tabbed, spans: restPlace?.spans ?? [:])
         if railModel.metrics != metrics { railModel.metrics = metrics }
     }
 
@@ -611,11 +622,16 @@ final class EdgeRailController {
     /// opened away from its rest place keeps its place while it is open or its close settles, unless the screens or
     /// the placement changed: then it closes at once and the rest rail comes back.
     func reposition(on screen: NSScreen) {
+        // A Top display keeps its island; its rail rests on the right as the fallback and stays hidden (any display
+        // edge, 2026-11-18).
+        let onTop = screen.placement.edgeSide == nil
         let side = screen.placement.edgeSide ?? .right
         let frame = Self.frame(on: screen, side: side)
         let others = NSScreen.screens.filter { $0.displayID != displayID }.map(\.frame)
         let place = RestPlace(screen: screen.frame, window: frame, anchor: screen.edgeAnchor,
-                              spans: EdgeTrigger.spans(frame: screen.frame, visible: screen.visibleFrame, others: others))
+                              spans: EdgeTrigger.spans(frame: screen.frame, visible: screen.visibleFrame, others: others),
+                              islandOnTop: onTop)
+        islandOnTop = onTop
         let samePlace = place == restPlace
         restPlace = place
         if railModel.metrics.away {
@@ -642,7 +658,7 @@ final class EdgeRailController {
         let tabbed = ringsHeld ? railModel.metrics.tabbed : !Self.ringsOn
         // In tab mode the tab is hidden while a free edge can be pushed (Isaac 2026-11-18).
         let metrics = EdgeRailMetrics(height: frame.height, layout: layout, anchor: screen.edgeAnchor, side: side,
-                                      tabbed: tabbed, concealed: EdgeTrigger.hidesRest(islandOnTop: false, tabbed: tabbed, spans: place.spans))
+                                      tabbed: tabbed, concealed: EdgeTrigger.hidesRest(islandOnTop: onTop, tabbed: tabbed, spans: place.spans))
         if railModel.metrics != metrics { railModel.metrics = metrics }
         stateChanged()
         hiddenChanged()

@@ -14,6 +14,9 @@ final class IslandWindowManager {
     /// One rail window per edge display (Edge Rail step 2, 2026-11-10; either edge since Isaac 2026-11-11), kept by
     /// display ID.
     private(set) var rails: [EdgeRailController] = []
+    /// The rails whose display is an edge display, which is what "the rail" means to the panel route, the menu bar
+    /// items and the debug routes (any display edge, 2026-11-18). A Top display's rail only opens from an edge push.
+    var edgeRails: [EdgeRailController] { rails.filter { !$0.islandOnTop } }
     /// The live activities as menu bar items, one each (Isaac 2026-11-11), shown while there is a rail.
     private var menuBarActivities: MenuBarActivitiesController?
     private var tracker: MouseTracker?
@@ -24,7 +27,7 @@ final class IslandWindowManager {
 
     init(model: AppModel) {
         self.model = model
-        menuBarActivities = MenuBarActivitiesController(model: model, rails: { [weak self] in self?.rails ?? [] },
+        menuBarActivities = MenuBarActivitiesController(model: model, rails: { [weak self] in self?.edgeRails ?? [] },
                                                         islands: { [weak self] in self?.controllers.map(\.displayID) ?? [] })
         sync()
 
@@ -76,7 +79,7 @@ final class IslandWindowManager {
         ) { [weak self] note in
             let tool = note.object as? String
             MainActor.assumeIsolated {
-                for rail in self?.rails ?? [] { rail.debugSetOpen(tool != nil, tool: tool.flatMap(EdgeRailTool.init(rawValue:))) }
+                for rail in self?.edgeRails ?? [] { rail.debugSetOpen(tool != nil, tool: tool.flatMap(EdgeRailTool.init(rawValue:))) }
             }
         })
 
@@ -86,18 +89,22 @@ final class IslandWindowManager {
         ) { [weak self] note in
             let request = note.object as? RailPlaceRequest
             MainActor.assumeIsolated {
-                guard let request, let rail = self?.rails.first else { return }
+                guard let request, let rail = self?.edgeRails.first else { return }
                 rail.place(side: request.side, anchor: request.anchor ?? rail.anchor)
             }
         })
 
-        // `rail=edge`: the first rail opens as if that edge were pushed there, and waits for the pointer.
+        // `rail=edge`: the rail for `display=` (else the first edge rail, else the first rail) opens as if that edge were
+        // pushed there, and waits for the pointer.
         observers.append(NotificationCenter.default.addObserver(
             forName: .islandRailEdgeDebug, object: nil, queue: .main
         ) { [weak self] note in
             let request = note.object as? RailEdgeRequest
             MainActor.assumeIsolated {
-                guard let request, let rail = self?.rails.first else { return }
+                guard let request, let self else { return }
+                let rail = request.display.flatMap { id in self.rails.first { $0.displayID == id } }
+                    ?? self.edgeRails.first ?? self.rails.first
+                guard let rail else { return }
                 rail.openFromEdge(side: request.side, y: request.y, waitsForPointer: true)
             }
         })
@@ -109,7 +116,7 @@ final class IslandWindowManager {
             MainActor.assumeIsolated {
                 guard let tool else { return }
                 // Never takes the keyboard from the app in front: the route is for checks while someone works.
-                for rail in self?.rails ?? [] { rail.open(tool, takesKeyboard: false) }
+                for rail in self?.edgeRails ?? [] { rail.open(tool, takesKeyboard: false) }
             }
         })
 
@@ -127,8 +134,8 @@ final class IslandWindowManager {
         model.opensOnRail = { [weak self] tab, explicit in
             guard let self else { return false }
             let railID = PanelRoute.rail(underPointer: ScreenLocator.displayUnderPointer(),
-                                         rails: self.rails.map(\.displayID), islands: self.controllers.map(\.displayID))
-            guard let rail = self.rails.first(where: { $0.displayID == railID }) else { return false }
+                                         rails: self.edgeRails.map(\.displayID), islands: self.controllers.map(\.displayID))
+            guard let rail = self.edgeRails.first(where: { $0.displayID == railID }) else { return false }
             rail.openForPanel(tab: tab, explicit: explicit)
             return true
         }
@@ -144,6 +151,11 @@ final class IslandWindowManager {
             guard let self else { return }
             // A click on the child opens the panel under a pointer that has not moved: it is over the panel now.
             self.tracker?.update()
+            // One thing open per display: the panel opening closes that display's open rail (any display edge,
+            // 2026-11-18). The rail's own `onOpened` only acts when the panel is open, so the two never ping-pong.
+            if expanded, let rail = self.rails.first(where: { $0.displayID == self.model.activeDisplayID }), rail.isOpen {
+                rail.collapse()
+            }
             // The panel opens on the active display only; closing reaches every window, so whichever was key lets go.
             for controller in self.controllers where !expanded || controller.displayID == self.model.activeDisplayID {
                 controller.expandedChanged(expanded, explicit: explicit)
@@ -191,7 +203,15 @@ final class IslandWindowManager {
         // screens only.
         let screens = chosen.filter { $0.placement == .top }
         let railsBefore = rails.map(\.displayID)
-        syncRails(on: chosen.filter { $0.placement.edgeSide != nil })
+        let edgeRailsBefore = edgeRails.map(\.displayID)
+        // Edge displays get the rail instead of the island; a Top display with a free edge gets one as well, which
+        // only opens from a push (any display edge, 2026-11-18).
+        syncRails(on: chosen.filter { screen in
+            guard screen.placement.edgeSide == nil else { return true }
+            let others = NSScreen.screens.filter { $0.displayID != screen.displayID }.map(\.frame)
+            return EdgeTrigger.wantsRail(islandOnTop: true,
+                                         spans: EdgeTrigger.spans(frame: screen.frame, visible: screen.visibleFrame, others: others))
+        })
         let wanted = screens.map(\.displayID)
         var kept: [IslandWindowController] = []
         var spare = controllers.filter { !wanted.contains($0.displayID) }
@@ -221,7 +241,7 @@ final class IslandWindowManager {
         // A rail coming or going changes what the full screen watcher covers, as an island does.
         if changed || rails.map(\.displayID) != railsBefore { fullScreenWatcher?.check() }
         // The menu bar items show only while there is a rail, and drop what a native island on a rail display shows.
-        if rails.map(\.displayID) != railsBefore { menuBarActivities?.refresh() }
+        if edgeRails.map(\.displayID) != edgeRailsBefore { menuBarActivities?.refresh() }
         if changed { tracker?.update() }
         model.sceneMetricsChanged(styleChanged: styleChanged)
         model.topIslandDisplays = Set(kept.map(\.displayID))
@@ -238,6 +258,12 @@ final class IslandWindowManager {
                 ?? EdgeRailController(model: model, displayID: screen.displayID)
             // A dropped tab wrote its placement and anchor: place every window from them now, not a turn later.
             rail.onPlaced = { [weak self] in self?.sync() }
+            // One thing open per display: a rail opening closes its display's open top island panel.
+            rail.onOpened = { [weak self, weak rail] in
+                guard let self, let rail, self.model.machine.isExpanded,
+                      self.model.activeDisplayID == rail.displayID else { return }
+                self.model.send(.escape)
+            }
             rail.reposition(on: screen)
             rail.applySharing()
             kept.append(rail)
