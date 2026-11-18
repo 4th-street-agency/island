@@ -21,7 +21,7 @@
 - Away rail: slides out from fully hidden (peek 36 to 0) while the body grows, on `IslandMotion.railOpen`; closes in reverse on `railClose` after `EdgeRailMotion.shrinkDelay`; Reduce Motion fades. The resting tab or rings rail is not shown while the rail is away and fades back after the close. No grab area while away. A screen change closes it.
 - Not while hidden (Hide Island, hidden in a full screen app), while placing after a drop, or during a press.
 - Debug route: `island://debug?rail=edge&side=left|right&y=<points from the visible frame's top>` opens the first rail as if that edge were pushed there.
-- `deltaX` while pinned is unverified (first probe logged nothing). Task 4 Step 1 settles it; if macOS reports no motion at a pinned edge, `EdgePush` is replaced by resting on the edge for 0.3 s and Isaac is told before continuing.
+- Measured 2026-11-17 (probe, Isaac pushing the Studio Display's right edge): with the pointer pinned at x = 2560.0 (the frame's maxX itself, sometimes 2559.6) macOS kept reporting `deltaX` of 24 to 48 per `mouseMoved`. The move that brings the pointer onto the edge carries the whole approach (dx 251 seen), so it never counts toward the push: only moves that start on the edge do.
 - IslandCore stays pure; `swift test` passes (989 today plus new tests). Install with `bash scripts/install.sh`; verify by tight crops of the edge only, never by moving the pointer. Never use `island://debug?breaks=reset|soon`. Record and restore `island.placements`, `island.edgeAnchors` and `rail.rings` around any test. No em or en dashes in copy or comments.
 
 ## Review Focus
@@ -69,11 +69,12 @@
 **Interfaces:**
 - Produces:
   - `public struct EdgePush: Equatable, Sendable` with `public static let threshold: CGFloat = 16`, `public static let release: CGFloat = 4`, `public init()`, `public private(set) var held: Bool`.
-  - `public mutating func moved(on side: EdgeSide?, deltaX: CGFloat, buttonsDown: Bool) -> Bool`: true exactly once, on the move that brings the outward sum to `threshold` or more. Outward is `deltaX < 0` on `.left`, `deltaX > 0` on `.right`; inward motion adds to an inward sum that resets everything once it reaches `release`. `side == nil` resets the sums and lets go of a hold. `buttonsDown` resets the sums and returns false. While held, returns false.
+  - `public mutating func moved(on side: EdgeSide?, deltaX: CGFloat, buttonsDown: Bool) -> Bool`: true exactly once, on the move that brings the outward sum to `threshold` or more. Outward is `deltaX < 0` on `.left`, `deltaX > 0` on `.right`. The first move on a side (the previous move was off it, or on the other side) only arms the push and adds nothing; inward motion adds to an inward sum that resets everything once it reaches `release`. `side == nil` resets the sums and lets go of a hold. `buttonsDown` resets the sums and returns false. While held, returns false.
   - `public mutating func hold()`: holds until the pointer leaves the edge (`side == nil`) or moves `release` inward; also resets the sums.
 
-- [ ] **Step 1: Write the failing tests**:
-  - `opensAtThreshold`: on `.left`, deltas -5, -5, -5 return false; the next -1 returns true; a further -10 returns false (fires once).
+- [ ] **Step 1: Write the failing tests**. Convention: apart from `arrivalDoesNotCount`, every sequence below starts with an arriving move of -1 on `.left` (+1 on `.right`), and so does every return to the edge after `moved(on: nil, ...)`; the deltas listed come after it.
+  - `arrivalDoesNotCount`: the first move on `.left` with -251 returns false; the next -16 returns true.
+  - `opensAtThreshold`: on `.left`, after an arriving move of -1, deltas -5, -5, -5 return false; the next -1 returns true; a further -10 returns false (fires once).
   - `rightIsPositive`: on `.right`, +16 in one move returns true; on `.left`, +16 returns false.
   - `leavingResets`: -10 on `.left`, then `moved(on: nil, ...)`, then -10 on `.left` is false.
   - `inwardRelease`: -10 on `.left`, then +4 (inward) then -10 is false; +3 inward does not reset (-10, +3, -6 is true).
@@ -118,7 +119,7 @@
 - Consumes: `EdgeTrigger.spans/side(at:)` (Task 1), `EdgePush` (Task 2), `EdgeRailMetrics.away`, `anchor(forFirstRowAt:)` (Task 3).
 - Produces: `EdgeRailController.openFromEdge(side: EdgeSide, y: CGFloat)` (y in window local points from the visible frame's top), used by the push and the debug route; `Notification.Name.islandRailEdgeDebug` carrying `RailEdgeRequest(side:y:)`.
 
-- [ ] **Step 1: Settle the push.** Read `/private/tmp/claude-501/-Users-isaacwinters/66ca42dd-c3bf-4885-a306-f57eaa4d7357/tasks/b0iqf47jg.output` (the probe Isaac pushed against). Lines starting `L x=0.0` with `dx` below 0 while x stays 0 mean motion is reported at a pinned edge: go on. If every line at x=0 has `dx=0.00` or there are none after Isaac's push, stop and report: the fallback (rest 0.3 s on the edge) needs Isaac's word first.
+- [ ] **Step 1: (settled)** `deltaX` is reported at a pinned edge (see Global Constraints). Nothing to do.
 - [ ] **Step 2: Spans.** `reposition(on:)` computes and stores `EdgeTrigger.spans(frame: screen.frame, visible: screen.visibleFrame, others: NSScreen.screens.filter { $0.displayID != displayID }.map(\.frame))`. Only a rail display has a controller, so nothing else is needed for top placed displays. If the rail is away when `reposition` runs, it closes first (`send(.escape)`) and returns to rest metrics and the stored side.
 - [ ] **Step 3: The push.** The global and local `mouseMoved` monitors pass the event to `update(_ event: NSEvent?)`; with an event, `push.moved(on: EdgeTrigger.side(at: NSEvent.mouseLocation, frame: screen.frame, spans:), deltaX: event.deltaX, buttonsDown: NSEvent.pressedMouseButtons != 0)` runs first, while the rail is closed, not hidden, not placing, with no press. When it returns true: if the pointer's height (window local) is inside the rest `hotZone`'s y range and the side is the rest side, open as `dwelled()` does; else `openFromEdge(side:y:)`. Every close of the rail (`send(.left)`, `.escape`) calls `push.hold()`.
 - [ ] **Step 4: `openFromEdge`.** Moves the panel to `Self.frame(on: screen, side: side)` when the side differs, sets `railModel.metrics` to the rest metrics with `side: side, anchor: metrics.anchor(forFirstRowAt: y), away: true` in one plain transaction (so the view starts fully hidden), then on the next run loop sends `.dwelled` and `openedAtPointer`. When the rail has closed and `EdgeRailMotion.shrinkDelay` plus `IslandMotion.railClose.settleTime` has passed (or at once with Reduce Motion), `reposition(on:)` restores the stored side and metrics, and the rest tab or rings rail fades in (`IslandMotion.hoverIn`).
