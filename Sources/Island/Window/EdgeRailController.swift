@@ -57,6 +57,22 @@ final class EdgeRailController {
     private var closedAt: TimeInterval?
     private var settleTimer: Timer?
     private var wasOpen = false
+    /// The push against a free side edge that opens the rail there (edge trigger, 2026-11-17), fed every `mouseMoved`.
+    private var push = EdgePush()
+    /// Where the rail rests and which edges trigger, as `reposition` last placed it.
+    private var restPlace: RestPlace?
+    /// After a rail opened away from its rest place has closed: puts the rest rail back once the close has settled.
+    private var restoreTimer: Timer?
+
+    /// What `reposition` places the rail from: its screen, the rest window frame and anchor, and the trigger spans. A
+    /// change of any of them while the rail is away (a screen plugged in, unplugged or rearranged, a new placement)
+    /// closes it; a re-place that changes none of them (a defaults write) leaves it open.
+    private struct RestPlace: Equatable {
+        var screen: CGRect
+        var window: NSRect
+        var anchor: CGFloat
+        var spans: [EdgeSide: [ClosedRange<CGFloat>]]
+    }
 
     /// The edge this rail lives on and its anchor (where the center of the full rest rail sits, as a fraction of the
     /// visible height; rail rings, 2026-11-13), as placed.
@@ -123,11 +139,11 @@ final class EdgeRailController {
             return taken ? nil : event
         }) { monitors.append(m) }
         let moves: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged]
-        if let m = NSEvent.addGlobalMonitorForEvents(matching: moves, handler: { [weak self] _ in
-            MainActor.assumeIsolated { self?.update() }
+        if let m = NSEvent.addGlobalMonitorForEvents(matching: moves, handler: { [weak self] event in
+            MainActor.assumeIsolated { self?.update(event) }
         }) { monitors.append(m) }
         if let m = NSEvent.addLocalMonitorForEvents(matching: moves, handler: { [weak self] event in
-            MainActor.assumeIsolated { self?.update() }
+            MainActor.assumeIsolated { self?.update(event) }
             return event
         }) { monitors.append(m) }
         // A click anywhere off the rail closes it at once.
@@ -295,8 +311,10 @@ final class EdgeRailController {
 
     private var pointerIsOverRail: Bool { isOverRail(localPointer) }
 
-    /// One pass over the pointer for every move: the dwell, the hovered tool, the close delay and the mouse switch.
-    private func update() {
+    /// One pass over the pointer for every move: the push against an edge, the dwell, the hovered tool, the close delay
+    /// and the mouse switch. `event` is the move itself, when there is one.
+    private func update(_ event: NSEvent? = nil) {
+        let pushed = event.flatMap { pushedEdge($0) }
         // A press whose release was lost ends here (and has refreshed the mouse).
         if press != nil, releaseWasLost() { return }
         // A press on the tab, and a tab snapping into place, have the pointer to themselves.
@@ -312,6 +330,13 @@ final class EdgeRailController {
         let p = localPointer
         let state = railModel.state
         if !state.isOpen {
+            // A push against a free edge opens the rail there, or in place at the tab's height (edge trigger).
+            if let pushed {
+                cancelDwell()
+                openFromEdge(side: pushed, y: p.y)
+                refreshMouse()
+                return
+            }
             // After a drop the dwell waits for the pointer to leave the hot zone once (`EdgeDwellGate`).
             if dwellGate.pointer(inHotZone: inHotZone(p)) {
                 if dwellTimer == nil {
@@ -338,6 +363,16 @@ final class EdgeRailController {
             }
         }
         refreshMouse()
+    }
+
+    /// The side a `mouseMoved` pushed hard enough to open the rail on, from the pointer and the move's `deltaX`
+    /// (`EdgePush`). Every move is fed, open or closed, so the push knows when the pointer arrives on and leaves the
+    /// edge; the caller acts on it only while the rail is closed, shown, not placing and with no press.
+    private func pushedEdge(_ event: NSEvent) -> EdgeSide? {
+        guard event.type == .mouseMoved, let place = restPlace else { return nil }
+        let side = EdgeTrigger.side(at: NSEvent.mouseLocation, frame: place.screen, spans: place.spans)
+        guard push.moved(on: side, deltaX: event.deltaX, buttonsDown: NSEvent.pressedMouseButtons != 0) else { return nil }
+        return side
     }
 
     /// Opens on the tool under the pointer, as the spec has it (final review 2026-11-10): `.dwelled` selects the first
@@ -445,6 +480,9 @@ final class EdgeRailController {
         if open, !wasOpen {
             settleTimer?.invalidate()
             settleTimer = nil
+            // An away rail opened again before it was put back stays where it is.
+            restoreTimer?.invalidate()
+            restoreTimer = nil
         }
         if !open, wasOpen { closeStarted() }
         wasOpen = open
@@ -470,6 +508,9 @@ final class EdgeRailController {
     /// moved the rows while the tools were still fading and the body had not shrunk (final review of feat/rail-rings,
     /// 2026-11-16).
     private func closeStarted() {
+        // Pushing on against the edge does not reopen the rail until the pointer has left the edge (`EdgePush.hold`).
+        push.hold()
+        if railModel.metrics.away { scheduleRestore() }
         closedAt = ProcessInfo.processInfo.systemUptime
         settleTimer?.invalidate()
         let settle = Timer(timeInterval: EdgeRailMotion.closeSettled + 0.02, repeats: false) { [weak self] _ in
@@ -563,12 +604,32 @@ final class EdgeRailController {
     private var screen: NSScreen? { NSScreen.screens.first { $0.displayID == displayID } }
 
     /// Places the window on the edge `screen`'s placement names, at its stored height, and refreshes the tools and
-    /// the frames.
+    /// the frames. Also works out which of the screen's side edges a push opens the rail from (`EdgeTrigger`). A rail
+    /// opened away from its rest place keeps its place while it is open or its close settles, unless the screens or
+    /// the placement changed: then it closes at once and the rest rail comes back.
     func reposition(on screen: NSScreen) {
         let side = screen.placement.edgeSide ?? .right
-        // An open rail does not jump across the screen with its card: it closes first.
-        if side != railModel.metrics.side, railModel.state.isOpen { send(.escape) }
         let frame = Self.frame(on: screen, side: side)
+        let others = NSScreen.screens.filter { $0.displayID != displayID }.map(\.frame)
+        let place = RestPlace(screen: screen.frame, window: frame, anchor: screen.edgeAnchor,
+                              spans: EdgeTrigger.spans(frame: screen.frame, visible: screen.visibleFrame, others: others))
+        let samePlace = place == restPlace
+        restPlace = place
+        if railModel.metrics.away {
+            if samePlace, railModel.state.isOpen || restoreTimer != nil {
+                stateChanged()
+                hiddenChanged()
+                return
+            }
+            // No close animation: the rest rail comes back in the same turn (`EdgeRailView`), so the restore the
+            // close schedules is not needed.
+            closeAtOnce(.escape)
+            restoreTimer?.invalidate()
+            restoreTimer = nil
+        } else if side != railModel.metrics.side, railModel.state.isOpen {
+            // An open rail does not jump across the screen with its card: it closes first.
+            send(.escape)
+        }
         if panel.frame != frame { panel.setFrame(frame, display: true) }
         // From the rings drawn now, held or fresh, so the rows and the rings stay one set.
         let layout = currentLayout
@@ -581,6 +642,74 @@ final class EdgeRailController {
         if railModel.metrics != metrics { railModel.metrics = metrics }
         stateChanged()
         hiddenChanged()
+    }
+
+    /// Opens the rail as a push against `side` at `y` (window local, from the visible frame's top) would: in place, as
+    /// a dwell does, when that is the side the rail rests on and `y` is inside the rest hot zone; anywhere else away
+    /// from its rest place (edge trigger, 2026-11-17). Away, the window moves to `side` for this opening only, and the
+    /// metrics are set in one plain transaction with the first row's center at `y` (then clamped) and the rail fully
+    /// past the edge, so nothing shows; on the next turn it opens and slides out of the edge. Nothing is written to the
+    /// preferences. `waitsForPointer` (the debug route) holds it open until the pointer has come and gone, as
+    /// `debugSetOpen` does.
+    func openFromEdge(side: EdgeSide, y: CGFloat, waitsForPointer: Bool = false) {
+        guard !railModel.hidden, !railModel.state.isOpen, press == nil, !placing, !closed, let screen else { return }
+        cancelDwell()
+        let rest = railModel.metrics
+        if !rest.away, side == rest.side {
+            let zone = rest.hotZone.intersection(bounds)
+            if !zone.isNull, y >= zone.minY, y <= zone.maxY {
+                send(.dwelled(buttonsDown: false))
+                openedAt(y: y, waitsForPointer: waitsForPointer)
+                return
+            }
+        }
+        // A push while the last away rail is still settling replaces it.
+        restoreTimer?.invalidate()
+        restoreTimer = nil
+        let frame = Self.frame(on: screen, side: side)
+        var away = EdgeRailMetrics(height: frame.height, layout: rest.layout, side: side, tabbed: rest.tabbed, away: true)
+        away.anchor = away.anchor(forFirstRowAt: y)
+        var plain = Transaction()
+        plain.disablesAnimations = true
+        withTransaction(plain) { railModel.metrics = away }
+        // The window moves on the next turn too, once the rail it shows is the hidden one: the shape is past the
+        // window's edge on either side, so the move shows nothing.
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.railModel.metrics == away, !self.railModel.hidden, !self.railModel.state.isOpen,
+                      self.press == nil, !self.placing, !self.closed else { return }
+                if self.panel.frame != frame { self.panel.setFrame(frame, display: true) }
+                self.send(.dwelled(buttonsDown: false))
+                self.openedAt(y: y, waitsForPointer: waitsForPointer)
+            }
+        }
+    }
+
+    /// The rail just opened from an edge with the pointer at `y`: the row nearest it is selected, as for a dwell. The
+    /// debug route's rail waits for the pointer before its close delay arms.
+    private func openedAt(y: CGFloat, waitsForPointer: Bool) {
+        openedAtPointer(CGPoint(x: railModel.metrics.openRail.midX, y: y))
+        if waitsForPointer { enteredSinceOpen = false }
+    }
+
+    /// An away rail has started to close: once its body has slid back into the edge (`shrinkDelay` and `railClose`),
+    /// or with Reduce Motion once the open rail has faded out, `reposition` puts the rest rail back on its stored side
+    /// and it fades in.
+    private func scheduleRestore() {
+        restoreTimer?.invalidate()
+        let wait = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            ? IslandMotion.reducedMotionDuration : EdgeRailMotion.shrinkDelay + IslandMotion.railClose.settleTime
+        let timer = Timer(timeInterval: wait, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.restoreTimer = nil
+                guard !self.closed, self.railModel.metrics.away, !self.railModel.state.isOpen, let screen = self.screen
+                else { return }
+                self.reposition(on: screen)
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        restoreTimer = timer
     }
 
     /// Hide Island in the menu bar item hides the rail as it does the island (final review 2026-11-10): the handle fades,
@@ -883,7 +1012,8 @@ final class EdgeRailController {
     /// other display's, and never Top) and the manager re-places the rail; the floating tab goes once the rail window
     /// shows its own tab there. Landing where the tab already is changes nothing and writes nothing.
     func place(side: EdgeSide, anchor: CGFloat) {
-        guard !placing, !closed else { return }
+        // Not while the rail is away from its rest place: there is no rest rail on screen to move (edge trigger).
+        guard !placing, !closed, !railModel.metrics.away else { return }
         guard let screen, let uuid = screen.uuidString else {
             putBack()
             return
@@ -951,6 +1081,8 @@ final class EdgeRailController {
         ringTimer = nil
         settleTimer?.invalidate()
         settleTimer = nil
+        restoreTimer?.invalidate()
+        restoreTimer = nil
         for observer in systemObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
         systemObservers = []
         float?.close()

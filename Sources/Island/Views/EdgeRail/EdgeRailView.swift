@@ -18,7 +18,7 @@ struct EdgeRailView: View {
     /// The body the shape draws, moved to `target`'s on the rail's springs by `grow`. Nil until the view appears.
     @State private var drawnBody: CGFloat?
     /// How far the shape is pushed toward the screen edge, moved with the body (rail tab mode, 2026-11-17): the tab's
-    /// 31 at rest, 0 open. Nil until the view appears.
+    /// 31 at rest, 0 open, and the whole 36 at rest while the rail is away (edge trigger). Nil until the view appears.
     @State private var drawnPeek: CGFloat?
 
     /// What the shape's body should be: the open body while the rail is open, else the rest body.
@@ -26,12 +26,14 @@ struct EdgeRailView: View {
         var open: Bool
         var body: CGFloat
         var peek: CGFloat
+        /// Opened away from its rest place (edge trigger, 2026-11-17).
+        var away: Bool
     }
 
     private var target: Target {
         let open = model.state.isOpen
         return Target(open: open, body: open ? model.metrics.openBodyHeight : model.metrics.restBodyHeight,
-                      peek: open ? 0 : model.metrics.peek)
+                      peek: open ? 0 : model.metrics.peek, away: model.metrics.away)
     }
 
     var body: some View {
@@ -45,6 +47,12 @@ struct EdgeRailView: View {
                         y: metrics.shapeOrigin.y)
                 .frame(width: EdgeRailMetrics.width, height: metrics.height, alignment: .topLeading)
                 .clipped()
+                // The rest rail and a rail opened away from it are drawn as two copies (edge trigger, 2026-11-17): the
+                // rest copy goes at once when the rail goes away, hidden past the edge, and fades back in on `hoverIn`
+                // once the away rail has slid back into the edge and been put back.
+                .id(metrics.away)
+                .transition(.asymmetric(insertion: metrics.away ? .identity : .opacity.animation(IslandMotion.hoverIn.animation),
+                                        removal: .identity))
             card
             EdgeRailLabel(model: model, shown: open && cardTool == nil)
                 // The rail's buttons already carry the names.
@@ -69,9 +77,11 @@ struct EdgeRailView: View {
     /// at once, and a ring going shrinks on `railClose` once it has faded, as the tools do (`ringMotion`). With Reduce
     /// Motion the body is set plainly: nothing grows. So it is while the rail is lifted: a hold closes an open rail at
     /// once, with no close animation, and the floating copy shows the rest rail (controller ruling on Task 4,
-    /// 2026-11-16).
+    /// 2026-11-16). So it is when the rail goes away from its rest place or is put back (edge trigger, 2026-11-17): the
+    /// away rail starts fully past the edge, peek 36, and slides out as it grows and back in on the close; the rest
+    /// copy comes back where it was, faded in rather than slid (`body`).
     private func grow(from old: Target, to new: Target) {
-        guard !reduceMotion, !model.tabHidden else {
+        guard !reduceMotion, !model.tabHidden, old.away == new.away else {
             var plain = Transaction()
             plain.disablesAnimations = true
             withTransaction(plain) {
