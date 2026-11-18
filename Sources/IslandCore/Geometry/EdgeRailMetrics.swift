@@ -160,18 +160,23 @@ public struct EdgeRailMetrics: Equatable, Sendable {
     /// Rings off: the rail rests as a tab (`tabWidth` by `tabLength`) instead of the 36 pt ring rail. Only the rest
     /// frames change; `top` and every open frame are as they are untabbed.
     public var tabbed: Bool
+    /// The rail opened away from its rest place (edge trigger): at rest it sits fully past the screen edge, so it is
+    /// invisible and has no grab area or hot zone. Open frames are as they are when not away.
+    public var away: Bool
 
     public init(height: CGFloat, layout: EdgeRailLayout, anchor: CGFloat = 0.5, side: EdgeSide = .right,
-                tabbed: Bool = false) {
+                tabbed: Bool = false, away: Bool = false) {
         self.height = height
         self.layout = layout
         self.anchor = Self.finite(anchor)
         self.side = side
         self.tabbed = tabbed
+        self.away = away
     }
 
-    /// How far the drawn rail shape is pushed toward the screen edge at rest: 36 less the 5 that show, 31 when tabbed.
-    public var peek: CGFloat { tabbed ? Self.railWidth - Self.tabWidth : 0 }
+    /// How far the drawn rail shape is pushed toward the screen edge at rest: 36 less the 5 that show, 31 when tabbed,
+    /// the full 36 when away.
+    public var peek: CGFloat { away ? Self.railWidth : tabbed ? Self.railWidth - Self.tabWidth : 0 }
 
     /// The drawn 36 wide rail's top left with no peek, as placed on `side`.
     public var shapeOrigin: CGPoint {
@@ -215,6 +220,7 @@ public struct EdgeRailMetrics: Equatable, Sendable {
 
     /// What wakes the rail: the rest rail's bounding box, shoulders included (settled reading of the spec).
     public var hotZone: CGRect {
+        guard !away else { return .null }
         guard tabbed else { return restRail }
         return placed(CGRect(x: Self.width - Self.tabHotWidth, y: restRail.midY - Self.tabHotLength / 2,
                              width: Self.tabHotWidth, height: Self.tabHotLength))
@@ -225,6 +231,7 @@ public struct EdgeRailMetrics: Equatable, Sendable {
     /// the tool rows below, which the rest rail's bottom shoulder overlaps, keep their own buttons (settled reading of
     /// the spec; Review Focus 5).
     public func grabArea(open: Bool) -> CGRect {
+        guard !away else { return .null }
         guard open else { return tabbed ? hotZone : restRail }
         let length = Self.shoulder + (layout.ringCount > 0 ? restBodyHeight : 0)
         return placed(CGRect(x: Self.width - Self.railWidth, y: top, width: Self.railWidth, height: length))
@@ -307,6 +314,12 @@ public struct EdgeRailMetrics: Equatable, Sendable {
     /// this is `anchor(forTop:)` of that top; the same as `anchor(forTop:)` when not tabbed.
     public func anchor(forRestTop y: CGFloat) -> CGFloat {
         anchor(forTop: tabbed ? y - Self.tabRise : y)
+    }
+
+    /// The anchor whose unclamped `top` puts the first row's center at `y` (window local, y down): `anchor(forTop:)` of
+    /// `y` less the first row's offset from `top`, which does not depend on the clamp. `top` then clamps as always.
+    public func anchor(forFirstRowAt y: CGFloat) -> CGFloat {
+        anchor(forTop: y - (rowFrame(0).midY - top))
     }
 
     /// The anchor as the clamp lands it: what a drop stores, so a stored anchor below the limit reads as the limit
