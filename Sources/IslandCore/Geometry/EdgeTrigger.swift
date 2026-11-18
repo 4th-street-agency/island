@@ -37,11 +37,23 @@ public enum EdgeTrigger {
         return [.left: left, .right: right]
     }
 
-    /// Whether the resting tab is hidden (Isaac 2026-11-18: "the rail still shows, that should be hidden"): in tab mode,
-    /// whenever a push on a free edge can open the rail. With no free edge the tab stays, so the rail is never out of
-    /// reach; the rings rail always shows, since it carries live activities.
-    public static func concealsTab(tabbed: Bool, spans: [EdgeSide: [ClosedRange<CGFloat>]]) -> Bool {
-        tabbed && spans.values.contains { !$0.isEmpty }
+    /// Whether any side has a free span, so a push on some edge can open the rail.
+    public static func hasFreeEdge(_ spans: [EdgeSide: [ClosedRange<CGFloat>]]) -> Bool {
+        spans.values.contains { !$0.isEmpty }
+    }
+
+    /// Whether a display gets a rail at all. A display without a top island always does. A display that keeps its top
+    /// island gets one only for a free edge to push, since otherwise the rail would have no way to open.
+    public static func wantsRail(islandOnTop: Bool, spans: [EdgeSide: [ClosedRange<CGFloat>]]) -> Bool {
+        !islandOnTop || hasFreeEdge(spans)
+    }
+
+    /// Whether the rest rail is hidden (Isaac 2026-11-18: "the rail still shows, that should be hidden"). On a display
+    /// with a top island it always is, because that island already shows the live activities. Otherwise only in tab
+    /// mode, whenever a push on a free edge can open the rail. With no free edge the tab stays, so the rail is never
+    /// out of reach; the rings rail shows, since it carries live activities.
+    public static func hidesRest(islandOnTop: Bool, tabbed: Bool, spans: [EdgeSide: [ClosedRange<CGFloat>]]) -> Bool {
+        islandOnTop || (tabbed && hasFreeEdge(spans))
     }
 
     /// The side the pointer pushes against: inside `frame`, within `edgeSlop` of its left or right edge, and inside one

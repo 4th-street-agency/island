@@ -234,20 +234,39 @@ import Testing
     }
 }
 
-@Suite("Edge trigger hides the tab") struct EdgeTriggerConcealTests {
+@Suite("Edge trigger rest rail rules") struct EdgeTriggerRestTests {
     private static let free: [EdgeSide: [ClosedRange<CGFloat>]] = [.left: [0...1093], .right: []]
     private static let none: [EdgeSide: [ClosedRange<CGFloat>]] = [.left: [], .right: []]
 
-    @Test func tabHiddenWhenAnEdgeIsFree() {
-        #expect(EdgeTrigger.concealsTab(tabbed: true, spans: Self.free))
+    @Test func hasFreeEdgeFollowsTheSpans() {
+        #expect(EdgeTrigger.hasFreeEdge(Self.free))
+        #expect(!EdgeTrigger.hasFreeEdge(Self.none))
+        #expect(!EdgeTrigger.hasFreeEdge([:]))
     }
 
-    @Test func tabShownWhenNoEdgeIsFree() {
-        #expect(!EdgeTrigger.concealsTab(tabbed: true, spans: Self.none))
-        #expect(!EdgeTrigger.concealsTab(tabbed: true, spans: [:]))
+    @Test func railAlwaysWantedWithoutATopIsland() {
+        #expect(EdgeTrigger.wantsRail(islandOnTop: false, spans: Self.free))
+        #expect(EdgeTrigger.wantsRail(islandOnTop: false, spans: Self.none))
+        #expect(EdgeTrigger.wantsRail(islandOnTop: false, spans: [:]))
     }
 
-    @Test func ringsRailNeverHidden() {
-        #expect(!EdgeTrigger.concealsTab(tabbed: false, spans: Self.free))
+    @Test func topIslandDisplayWantsARailOnlyForAFreeEdge() {
+        #expect(EdgeTrigger.wantsRail(islandOnTop: true, spans: Self.free))
+        #expect(!EdgeTrigger.wantsRail(islandOnTop: true, spans: Self.none))
+        #expect(!EdgeTrigger.wantsRail(islandOnTop: true, spans: [:]))
+    }
+
+    @Test func restRailHidesOnATopDisplay() {
+        #expect(EdgeTrigger.hidesRest(islandOnTop: true, tabbed: false, spans: Self.none))
+        #expect(EdgeTrigger.hidesRest(islandOnTop: true, tabbed: true, spans: Self.free))
+    }
+
+    @Test func tabHidesWhileAFreeEdgeCanBePushed() {
+        #expect(EdgeTrigger.hidesRest(islandOnTop: false, tabbed: true, spans: Self.free))
+        #expect(!EdgeTrigger.hidesRest(islandOnTop: false, tabbed: true, spans: Self.none))
+    }
+
+    @Test func ringsRailShowsWithoutATopIsland() {
+        #expect(!EdgeTrigger.hidesRest(islandOnTop: false, tabbed: false, spans: Self.free))
     }
 }
