@@ -5,6 +5,10 @@ Each tagged version, newest first. Tester disk images are attached to the matchi
 `scripts/release.sh`. Island needs macOS 15 or later. Test builds are not notarized: testers use Open Anyway in
 System Settings, Privacy and Security.
 
+## Unreleased
+
+- Clicking a screenshot's menu bar icon opens that screenshot in the markup editor.
+
 ## 0.10.2 (2026-11-18)
 
 - Any free side edge opens the rail, on every display Island shows on. A display that keeps its top island (an
