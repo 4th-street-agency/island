@@ -8,6 +8,8 @@ final class ScreenshotFeature: IslandFeature {
     private var watcher: DirectoryWatcher?
     private var directory: URL?
     private var seen = Set<String>()
+    /// The newest screenshot or recording announced, for a click on its menu bar item.
+    private var lastSaved: URL?
     /// True while the folder is being opened off main (possibly behind a permission prompt), so repeated
     /// `syncWithPrefs` calls do not start another attempt.
     private var opening = false
@@ -58,15 +60,20 @@ final class ScreenshotFeature: IslandFeature {
         return ScreenshotFiles.directory(fromDefaultsValue: value, home: FileManager.default.homeDirectoryForCurrentUser)
     }
 
+    /// Its tray item, while the tray still has it.
+    var lastSavedItem: TrayItem? { lastSaved.flatMap { tray.store.item(referencing: $0.path) } }
+
     private func scan() {
         guard let directory, let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else { return }
         for name in names where !seen.contains(name) {
             seen.insert(name)
             guard ScreenshotFiles.isScreenshot(filename: name) else { continue }
-            tray.addReference(directory.appendingPathComponent(name))
+            let url = directory.appendingPathComponent(name)
+            tray.addReference(url)
+            lastSaved = url
             let now = Date()
             let recording = ScreenshotFiles.kind(of: name) == .file
-            hub.send(.upsert(LiveActivity(id: "screenshot", kind: .screenshot, presentation: .peek, startedAt: now,
+            hub.send(.upsert(LiveActivity(id: MenuBarMarkup.savedID, kind: .screenshot, presentation: .peek, startedAt: now,
                                           expiresAt: now.addingTimeInterval(3),
                                           title: recording ? "Recording saved" : "Screenshot saved",
                                           subtitle: "In the tray, ready to drag", symbol: "camera.viewfinder",

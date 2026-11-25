@@ -7,7 +7,7 @@ import IslandCore
 /// island. Shortcuts, the overlay, the card and pins arrive in later tasks.
 @MainActor
 final class CaptureFeature: ObservableObject, IslandFeature {
-    static let cardID = "capture.card"
+    static let cardID = MenuBarMarkup.cardID
     static let timerID = "capture.timer"
     static let permissionID = "capture.permission"
     static let tintHex = "#64D2FF"

@@ -316,6 +316,20 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// A click on an activity's menu bar item: a screenshot opens in the markup editor (Isaac 2026-11-24; its capture
+    /// card closes, as with the card's own Edit), anything else is `activateActivity`.
+    func activateFromMenuBar(_ id: String) -> Bool {
+        guard let item = menuBarMarkup(id) else { return activateActivity(id) }
+        if id == CaptureFeature.cardID { capture.edit() } else { tray.open(item) }
+        return true
+    }
+
+    /// The screenshot a click on that menu bar item opens, nil when the click is for something else.
+    func menuBarMarkup(_ id: String) -> TrayItem? {
+        guard FeatureSwitch.capture.isOn else { return nil }
+        return MenuBarMarkup.target(activity: id, card: capture.card?.item, saved: screenshots.lastSavedItem)
+    }
+
     /// What `activateActivity` would do for `id`, for VoiceOver's help on a menu bar item (final review 2026-11-11);
     /// nil when the click is left to the caller.
     func activityHelp(_ id: String) -> String? {

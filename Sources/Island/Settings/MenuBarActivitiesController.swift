@@ -1,4 +1,5 @@
 import AppKit
+import OSLog
 import SwiftUI
 import IslandCore
 
@@ -12,6 +13,7 @@ import IslandCore
 /// `StatusItemController`, Island's own optional capsule icon.
 @MainActor
 final class MenuBarActivitiesController: NSObject {
+    private static let log = Logger(subsystem: "com.4thstreet.island", category: "menubar")
     private let model: AppModel
     private let rails: () -> [EdgeRailController]
     /// The displays with a top island, for `PanelRoute`.
@@ -113,15 +115,27 @@ final class MenuBarActivitiesController: NSObject {
     /// What a click does, for VoiceOver (final review 2026-11-11): the island's own click for the activity ("Switches
     /// to Terminal", "Cancels the capture countdown"), else "Opens the Timer card"; nil for a chip with no card.
     private static func help(for chip: EdgeChip, model: AppModel) -> String? {
-        model.activityHelp(chip.id) ?? chip.tool.map { "Opens the \($0.title) card" }
+        if model.menuBarMarkup(chip.id) != nil { return "Opens the screenshot in the markup editor" }
+        return model.activityHelp(chip.id) ?? chip.tool.map { "Opens the \($0.title) card" }
     }
 
-    /// The island's click for the activity (`AppModel.activateActivity`: an agent's app, a countdown cancelled, the
+    /// `island://debug?menubar=press&id=<activity>`: the item's own button, pressed in process (no pointer moves).
+    func debugPress(_ id: String) {
+        guard let button = items.first(where: { $0.content.chip.id == id })?.item.button else {
+            Self.log.notice("press id=\(id, privacy: .public): no such item")
+            return
+        }
+        button.performClick(nil)
+    }
+
+    /// A screenshot opens in the markup editor (`AppModel.activateFromMenuBar`, Isaac 2026-11-24). Otherwise the
+    /// island's click for the activity (`AppModel.activateActivity`: an agent's app, a countdown cancelled, the
     /// recording controls, Privacy), else the item's card by the "Open Island" path, or closed when it already shows
     /// (`MenuBarClick`, final review 2026-11-11). A chip with no card does nothing more.
     @objc private func clicked(_ sender: NSStatusBarButton) {
+        Self.log.notice("click id=\(sender.identifier?.rawValue ?? "nil", privacy: .public) items=\(self.items.map(\.content.chip.id).joined(separator: ","), privacy: .public) event=\(NSApp.currentEvent.map { String($0.type.rawValue) } ?? "none", privacy: .public)")
         guard let id = sender.identifier?.rawValue, let chip = items.first(where: { $0.content.chip.id == id })?.content.chip else { return }
-        if model.activateActivity(chip.id) { return }
+        if model.activateFromMenuBar(chip.id) { return }
         guard let tab = chip.tool?.tab else { return }
         let rails = rails()
         let click = MenuBarClick.make(

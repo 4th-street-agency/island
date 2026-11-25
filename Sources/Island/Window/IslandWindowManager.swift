@@ -132,6 +132,13 @@ final class IslandWindowManager {
             }
         })
 
+        observers.append(NotificationCenter.default.addObserver(
+            forName: .islandMenuBarPressDebug, object: nil, queue: .main
+        ) { [weak self] note in
+            let id = note.object as? String
+            MainActor.assumeIsolated { if let id { self?.menuBarActivities?.debugPress(id) } }
+        })
+
         model.onHiddenChange = { [weak self] in
             self?.tracker?.update()
             for rail in self?.rails ?? [] { rail.hiddenChanged() }

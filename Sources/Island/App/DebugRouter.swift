@@ -19,6 +19,8 @@ extension Notification.Name {
     /// edge rail, else the first rail), opens as if that edge were pushed at that height (object: a `RailEdgeRequest`).
     /// A `display=` that matches no rail does nothing.
     static let islandRailEdgeDebug = Notification.Name("IslandRailEdgeDebug")
+    /// `menubar=press&id=`: presses that activity's menu bar item in process (object: the activity's id).
+    static let islandMenuBarPressDebug = Notification.Name("IslandMenuBarPressDebug")
 }
 
 /// Where `rail=place` puts the first edge rail's tab; no anchor keeps its height.
@@ -92,6 +94,9 @@ extension AppModel {
         case "copy": tray.copySelection()
         case "clear": tray.clearSelection()
         default: break
+        }
+        if query["menubar"] == "press", let id = query["id"] {
+            NotificationCenter.default.post(name: .islandMenuBarPressDebug, object: id)
         }
         switch query["capture"] {
         case "overlay": CaptureOverlayController.shared.showProof()
