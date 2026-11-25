@@ -5,6 +5,11 @@ Each tagged version, newest first. Tester disk images are attached to the matchi
 `scripts/release.sh`. Island needs macOS 15 or later. Test builds are not notarized: testers use Open Anyway in
 System Settings, Privacy and Security.
 
+## Unreleased
+
+- A click on a screenshot's menu bar icon now reaches it: pressing the icon used to close the capture card and take
+  the icon away before the click landed.
+
 ## 0.10.3 (2026-11-25)
 
 - Clicking a screenshot's menu bar icon opens that screenshot in the markup editor.

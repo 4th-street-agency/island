@@ -47,7 +47,13 @@ final class IslandWindowManager {
             },
             onClickOutside: { [weak model] in
                 guard let model else { return }
-                if model.machine.isExpanded { model.send(.escape) } else { model.capture.dismissCard() }
+                if model.machine.isExpanded {
+                    model.send(.escape)
+                } else if !Self.pressIsInMenuBar() {
+                    // A press on the card's own menu bar item reaches Island as a press outside it (the menu bar is
+                    // another process): closing the card there removed the item before its click landed.
+                    model.capture.dismissCard()
+                }
             })
         dragWatcher = DragWatcher(
             onChange: { [weak self] dragging in
@@ -196,6 +202,13 @@ final class IslandWindowManager {
 
     /// The screens the full screen watcher covers: those with a top island and those with a rail, so "Hide in full
     /// screen apps" hides the rail as it does the island (stress test 2026-11-11).
+    /// Whether the pointer is in a screen's menu bar (`MenuBarStrip`), for a press just made.
+    private static func pressIsInMenuBar() -> Bool {
+        MenuBarStrip.contains(NSEvent.mouseLocation,
+                              screens: NSScreen.screens.map { MenuBarStrip.Screen(frame: $0.frame, visibleFrame: $0.visibleFrame) },
+                              minimumHeight: NSStatusBar.system.thickness)
+    }
+
     private func islandScreens() -> [NSScreen] {
         let ids = Set(controllers.map(\.displayID) + rails.map(\.displayID))
         return NSScreen.screens.filter { ids.contains($0.displayID) }
