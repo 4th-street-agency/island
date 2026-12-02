@@ -27,12 +27,16 @@ public struct EdgeRailState: Equatable, Sendable {
     /// The tool under the pointer (or the open card's tool). Kept when the rail closes, so the next open can reuse it.
     public private(set) var selected: EdgeRailTool?
     /// Tools shown, top to bottom (features switched off in Settings are left out). Setting it drops a selection or
-    /// card that is no longer in it.
+    /// card that is no longer in it. A rail still open never keeps an empty selection: it falls back to the open
+    /// card's tool, or on the bare rail to the first tool left.
     public var tools: [EdgeRailTool] {
         didSet {
             if let tool = selected, !tools.contains(tool) { selected = nil }
             if case .card(let tool) = phase, !tools.contains(tool) { phase = .rest }
             if phase == .open && tools.isEmpty { phase = .rest }
+            guard selected == nil else { return }
+            if case .card(let tool) = phase { selected = tool }
+            if phase == .open { selected = tools.first }
         }
     }
 

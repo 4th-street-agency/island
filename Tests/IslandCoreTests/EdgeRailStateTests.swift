@@ -71,6 +71,55 @@ import Testing
         #expect(s.selected == nil)
     }
 
+    /// An open rail never shows without a selection: switching off the selected tool moves it to the first one left.
+    @Test func aToolSwitchedOffWhileSelectedOnTheOpenRailSelectsTheFirstLeft() {
+        var s = fresh()
+        s.handle(.dwelled(buttonsDown: false))
+        s.handle(.hovered(.calendar))
+        s.tools = EdgeRailTool.allCases.filter { $0 != .calendar }
+        #expect(s.phase == .open)
+        #expect(s.selected == s.tools.first)
+    }
+
+    /// Switching off a tool that is not selected keeps the selection where it is.
+    @Test func anotherToolSwitchedOffKeepsTheSelection() {
+        var s = fresh()
+        s.handle(.dwelled(buttonsDown: false))
+        s.handle(.hovered(.calendar))
+        s.tools = EdgeRailTool.allCases.filter { $0 != .tray }
+        #expect(s.phase == .open)
+        #expect(s.selected == .calendar)
+    }
+
+    /// Hovering another tool over an open card, then switching that tool off, falls back to the card's own tool.
+    @Test func aHoveredToolSwitchedOffOverACardFallsBackToTheCardsTool() {
+        var s = fresh()
+        s.handle(.open(.tray))
+        s.handle(.hovered(.calendar))
+        s.tools = EdgeRailTool.allCases.filter { $0 != .calendar }
+        #expect(s.phase == .card(.tray))
+        #expect(s.selected == .tray)
+    }
+
+    /// An open rail that loses every tool goes to rest.
+    @Test func anOpenRailThatLosesEveryToolRests() {
+        var s = fresh()
+        s.handle(.dwelled(buttonsDown: false))
+        s.tools = []
+        #expect(s.phase == .rest)
+        #expect(s.selected == nil)
+    }
+
+    /// At rest a removed selection is still dropped; the next open picks its own tool.
+    @Test func aSelectionSwitchedOffAtRestIsDropped() {
+        var s = fresh()
+        s.handle(.open(.calendar))
+        s.handle(.left)
+        s.tools = EdgeRailTool.allCases.filter { $0 != .calendar }
+        #expect(s.phase == .rest)
+        #expect(s.selected == nil)
+    }
+
     // MARK: The tab (controller ruling on Isaac's rail drag, 2026-11-11)
 
     /// A click on the resting tab opens the rail on the tool nearest the pointer, as the dwell does.

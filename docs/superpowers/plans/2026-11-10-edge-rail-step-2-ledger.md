@@ -41,6 +41,7 @@ Task 2: minor (deferred): no tests for anchor extremes, a top-clamped card, or a
 Task 2: complete (commits 759a15c..5d8ba44, review clean)
 Task 3: implementer DONE (342e241)
 Task 3: minor (deferred): rail can be open with selected nil after the selected tool is switched off; reselect tools.first or test it
+Task 3: done by improvement loop: loop/island/2026-12-02 (open rail reselects the first tool left, an open card falls back to its own tool; also covers the pruned-while-open and empty-while-open test gaps)
 Task 3: minor (deferred): untested paths: selection pruned while open, empty tools while open, dwell while open, click at rest, init with []
 Task 3: minor (deferred): dwelled doc comment wording
 Task 3: complete (commits 5d8ba44..342e241, review clean)
