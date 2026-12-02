@@ -9,6 +9,8 @@ System Settings, Privacy and Security.
 
 - A click on a screenshot's menu bar icon now reaches it: pressing the icon used to close the capture card and take
   the icon away before the click landed.
+- Both Command keys pressed together can be a capture shortcut: press them while recording a shortcut in Settings,
+  Capture. Outside Island it needs Accessibility, as the volume and brightness keys do.
 
 ## 0.10.3 (2026-11-25)
 

@@ -93,7 +93,8 @@ struct CaptureSettings: View {
     }
 }
 
-/// One shortcut: its keys, Record (the next key press with ⌘, ⌃ or ⌥ becomes it), and Off.
+/// One shortcut: its keys, Record (the next key press with ⌘, ⌃ or ⌥ becomes it, or both Command keys pressed
+/// together), and Off.
 private struct ShortcutRow: View {
     let action: CaptureAction
     let failed: Bool
@@ -109,7 +110,7 @@ private struct ShortcutRow: View {
     }
 
     var body: some View {
-        SettingsRow(title: action.title, caption: failed ? "In use by another app" : nil) {
+        SettingsRow(title: action.title, caption: caption) {
             HStack(spacing: 8) {
                 Text(recording ? "Press keys" : (CaptureShortcut(stored: stored)?.display ?? "Off"))
                     .font(.system(size: 12, weight: .medium).monospacedDigit())
@@ -121,10 +122,29 @@ private struct ShortcutRow: View {
         .onDisappear(perform: stop)
     }
 
+    /// Both Command keys are read from other apps' events, which needs Accessibility.
+    private var caption: String? {
+        if failed { return "In use by another app" }
+        if CaptureShortcut(stored: stored)?.isBothCommand == true, !AXIsProcessTrusted() {
+            return "Needs Accessibility to work in other apps"
+        }
+        return nil
+    }
+
     private func start() {
         recording = true
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+        HotkeyCenter.paused = true
+        var chord = BothCommandChord()
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { event in
             let flags = event.modifierFlags
+            if event.type == .flagsChanged {
+                if chord.flagsChanged(flags.rawValue) {
+                    stored = CaptureShortcut.bothCommand.stored
+                    stop()
+                }
+                return event
+            }
+            chord.keyDown(flags.rawValue)
             guard flags.contains(.command) || flags.contains(.control) || flags.contains(.option) else {
                 if event.keyCode == 53 { stop() }
                 return nil
@@ -141,5 +161,6 @@ private struct ShortcutRow: View {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         recording = false
+        HotkeyCenter.paused = false
     }
 }
