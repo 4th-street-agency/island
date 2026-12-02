@@ -2,10 +2,14 @@ import AppKit
 import IslandCore
 
 /// One borderless window per display for choosing what to capture: above everything (screen saver level), on every
-/// Space and over full screen apps, taking the keyboard while it is open.
-final class CaptureOverlayWindow: NSWindow {
+/// Space and over full screen apps, taking the keyboard while it is open. A non-activating panel, so it takes the
+/// keyboard even when macOS declines to bring Island to the front: from the ⌘⌘ shortcut it did, and Escape went to
+/// the app in front instead (Isaac 2026-12-02).
+final class CaptureOverlayWindow: NSPanel {
     init(screen: NSScreen) {
-        super.init(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        super.init(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered,
+                   defer: false)
+        hidesOnDeactivate = false
         level = .screenSaver
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         isOpaque = false
@@ -21,8 +25,9 @@ final class CaptureOverlayWindow: NSWindow {
     override var canBecomeMain: Bool { true }
 }
 
-/// Opens and closes the overlay windows. Island is activated while they are open so Escape and Return reach them,
-/// and the app that was in front gets the keyboard back when they close.
+/// Opens and closes the overlay windows. Island asks to be activated while they are open, and the app that was in
+/// front gets the keyboard back when they close. Escape and Return reach the overlay whether or not that request is
+/// granted, because the windows are non-activating panels.
 @MainActor
 final class CaptureOverlayController {
     static let shared = CaptureOverlayController()
