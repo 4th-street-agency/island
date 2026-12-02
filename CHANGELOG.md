@@ -5,6 +5,11 @@ Each tagged version, newest first. Tester disk images are attached to the matchi
 `scripts/release.sh`. Island needs macOS 15 or later. Test builds are not notarized: testers use Open Anyway in
 System Settings, Privacy and Security.
 
+## Unreleased
+
+- Escape closes the capture overlay again when it was opened with both ⌘ keys. macOS kept the app in front, so
+  Escape went to that app; the overlay now takes the keyboard without needing Island in front.
+
 ## 0.10.5 (2026-12-02)
 
 - Capturing an area shows only the crosshair pointer: no guide lines across the screen and no magnifier.
