@@ -40,15 +40,6 @@ private let above = CaptureDisplay(id: 3, frame: CGRect(x: 300, y: -900, width: 
         #expect(CaptureGeometry.clamp(CGRect(x: 3000, y: 100, width: 10, height: 10), to: main).isEmpty)
     }
 
-    @Test func theMagnifierSourceStaysInsideTheDisplay() {
-        #expect(CaptureGeometry.magnifierSource(around: CGPoint(x: 100, y: 100), on: main, side: 15)
-                == CGRect(x: 92.5, y: 92.5, width: 15, height: 15))
-        #expect(CaptureGeometry.magnifierSource(around: CGPoint(x: 2, y: 2), on: main, side: 15)
-                == CGRect(x: 0, y: 0, width: 15, height: 15))
-        #expect(CaptureGeometry.magnifierSource(around: CGPoint(x: -1, y: 1279), on: left, side: 15)
-                == CGRect(x: 1905, y: 1065, width: 15, height: 15))
-    }
-
     @Test func nudgingKeepsTheSizeAndStaysInside() {
         let rect = CGRect(x: 10, y: 10, width: 100, height: 50)
         #expect(CaptureGeometry.nudged(rect, dx: 1, dy: 0, within: main) == CGRect(x: 11, y: 10, width: 100, height: 50))
@@ -336,30 +327,6 @@ private let above = CaptureDisplay(id: 3, frame: CGRect(x: 300, y: -900, width: 
         var fresh = CaptureShortcutNotice()
         #expect(fresh.announce(failed: [.area, .record], bindings: bindings)?.title == "⌥⇧4 and ⌥⇧7 are in use")
         #expect(fresh.announce(failed: [], bindings: bindings) == nil)
-    }
-
-    /// Item 5: live mode captures only a small square round the pointer, kept on the display.
-    @Test func liveModeCapturesARegionRoundThePointer() {
-        #expect(CaptureGeometry.liveRegion(around: CGPoint(x: 1000, y: 700), on: main, side: 160)
-                == CGRect(x: 920, y: 620, width: 160, height: 160))
-        #expect(CaptureGeometry.liveRegion(around: CGPoint(x: 10, y: 1435), on: main, side: 160)
-                == CGRect(x: 0, y: 1280, width: 160, height: 160))
-        let left = CaptureDisplay(id: 2, frame: CGRect(x: -1920, y: 0, width: 1920, height: 1080), scale: 1)
-        #expect(CaptureGeometry.liveRegion(around: CGPoint(x: -5, y: 5), on: left, side: 160)
-                == CGRect(x: -160, y: 0, width: 160, height: 160))
-    }
-
-    /// Item 5: the magnifier's pixels inside a still of part of the display, or nil when the still does not cover them.
-    @Test func theMagnifierCropsFromAPartialStill() {
-        let source = CGRect(x: 993, y: 693, width: 15, height: 15)
-        let area = CGRect(x: 920, y: 620, width: 160, height: 160)
-        #expect(CaptureGeometry.magnifierCrop(source: source, stillArea: area, scale: 2)
-                == CGRect(x: 146, y: 146, width: 30, height: 30))
-        let whole = CGRect(x: 0, y: 0, width: 2560, height: 1440)
-        #expect(CaptureGeometry.magnifierCrop(source: source, stillArea: whole, scale: 2)
-                == CGRect(x: 1986, y: 1386, width: 30, height: 30))
-        #expect(CaptureGeometry.magnifierCrop(source: CGRect(x: 1075, y: 693, width: 15, height: 15), stillArea: area,
-                                              scale: 2) == nil)
     }
 
     /// Item 3: the card's thumbnail is decoded at the card's size, never the capture's.

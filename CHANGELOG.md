@@ -5,6 +5,10 @@ Each tagged version, newest first. Tester disk images are attached to the matchi
 `scripts/release.sh`. Island needs macOS 15 or later. Test builds are not notarized: testers use Open Anyway in
 System Settings, Privacy and Security.
 
+## Unreleased
+
+- Capturing an area shows only the crosshair pointer: no guide lines across the screen and no magnifier.
+
 ## 0.10.4 (2026-12-02)
 
 - A click on a screenshot's menu bar icon now reaches it: pressing the icon used to close the capture card and take

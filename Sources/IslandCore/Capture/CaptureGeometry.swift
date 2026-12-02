@@ -52,34 +52,6 @@ public enum CaptureGeometry {
                       width: (local.width * scale).rounded(), height: (local.height * scale).rounded())
     }
 
-    /// The `side` by `side` points the magnifier enlarges, centred on `point`, moved to stay inside the display, in
-    /// local points.
-    public static func magnifierSource(around point: CGPoint, on display: CaptureDisplay, side: CGFloat = 15) -> CGRect {
-        let local = CGPoint(x: point.x - display.frame.minX, y: point.y - display.frame.minY)
-        let x = min(max(local.x - side / 2, 0), display.frame.width - side)
-        let y = min(max(local.y - side / 2, 0), display.frame.height - side)
-        return CGRect(x: x, y: y, width: side, height: side)
-    }
-
-    /// Live mode's magnifier source (stress test item 5: a whole display every 0.5 s): a `side` square centred on
-    /// `point`, moved to stay on the display, in global points.
-    public static func liveRegion(around point: CGPoint, on display: CaptureDisplay, side: CGFloat = 160) -> CGRect {
-        let bounds = display.frame
-        let side = min(side, bounds.width, bounds.height)
-        let x = min(max(point.x - side / 2, bounds.minX), bounds.maxX - side)
-        let y = min(max(point.y - side / 2, bounds.minY), bounds.maxY - side)
-        return CGRect(x: x, y: y, width: side, height: side)
-    }
-
-    /// The pixels of `source` (local points, from `magnifierSource`) in a still of `stillArea` (local points: the whole
-    /// display, or a live region) at `scale`; nil when the still does not cover all of it.
-    public static func magnifierCrop(source: CGRect, stillArea: CGRect, scale: CGFloat) -> CGRect? {
-        guard stillArea.contains(source) else { return nil }
-        return CGRect(x: ((source.minX - stillArea.minX) * scale).rounded(),
-                      y: ((source.minY - stillArea.minY) * scale).rounded(),
-                      width: (source.width * scale).rounded(), height: (source.height * scale).rounded())
-    }
-
     /// A thumbnail's pixel size: `size` (pixels) fitted inside `box` (points) at `scale`, never enlarged (stress test
     /// item 3: the card decoded a full size capture for a 150 by 96 point box).
     public static func thumbnailPixels(for size: CGSize, fitting box: CGSize, scale: CGFloat) -> CGSize {
