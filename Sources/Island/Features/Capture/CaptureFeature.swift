@@ -142,10 +142,9 @@ final class CaptureFeature: ObservableObject, IslandFeature {
     var lastArea: CaptureArea? {
         didSet { if let lastArea, lastArea != oldValue { Prefs.set(lastArea.stored, .captureLastArea) } }
     }
-    private var stillTimer: Timer?
 
     /// ⌥⇧4 (stress test item 5: full stills of every display, one after another, came before the overlay). Live mode
-    /// opens the overlay at once and keeps the magnifier fed with a small square round the pointer. Frozen mode takes
+    /// opens the overlay at once. Frozen mode takes
     /// every display's still together first: it must be taken before the overlay opens, because opening it activates
     /// Island, which closes another app's open menu, and keeping such menus is what freezing is for.
     func startArea(recording purpose: Bool = false) {
@@ -156,7 +155,6 @@ final class CaptureFeature: ObservableObject, IslandFeature {
         let displays = CaptureEngine.displays()
         guard options.freezeScreen else {
             openAreaOverlay(displays: displays, stills: [:])
-            startStillRefresh(displays: displays)
             return
         }
         busy = true
@@ -178,8 +176,6 @@ final class CaptureFeature: ObservableObject, IslandFeature {
     /// A display change closes the overlay, area or window mode alike (stress test item 6).
     private func watchDisplayChanges(_ overlay: CaptureOverlayController) {
         overlay.onDisplayChange = { [weak self] in
-            self?.stillTimer?.invalidate()
-            self?.stillTimer = nil
             self?.peek(id: "capture.failed", title: "Display changed", symbol: "display", seconds: 3)
         }
     }
@@ -199,38 +195,7 @@ final class CaptureFeature: ObservableObject, IslandFeature {
         }
     }
 
-    private var stillInFlight = false
-
-    /// Live mode: the magnifier's still of a small square round the pointer, every 0.2 s while the overlay is open.
-    private func startStillRefresh(displays: [CaptureDisplay]) {
-        stillTimer?.invalidate()
-        refreshLiveStill(displays: displays)
-        stillTimer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] timer in
-            MainActor.assumeIsolated {
-                guard let self, CaptureOverlayController.shared.isOpen else { timer.invalidate(); return }
-                self.refreshLiveStill(displays: displays)
-            }
-        }
-    }
-
-    private func refreshLiveStill(displays: [CaptureDisplay]) {
-        guard !stillInFlight, CaptureOverlayController.shared.isOpen else { return }
-        let pointer = Self.pointer()
-        guard let display = CaptureGeometry.display(containing: pointer, in: displays) else { return }
-        let region = CaptureGeometry.liveRegion(around: pointer, on: display)
-        stillInFlight = true
-        Task { @MainActor in
-            defer { stillInFlight = false }
-            if let shot = try? await CaptureEngine.capture(display: display, rect: region,
-                                                           hideDesktopIcons: options.hideDesktopIcons) {
-                CaptureOverlayController.shared.updateStill(shot.image, area: region, for: display.id)
-            }
-        }
-    }
-
     private func overlayFinished(_ result: CaptureOverlayController.Result, stills: [UInt32: CGImage]) {
-        stillTimer?.invalidate()
-        stillTimer = nil
         let purpose = overlayPurpose
         overlayPurpose = .capture
         if purpose == .record {
@@ -270,8 +235,6 @@ final class CaptureFeature: ObservableObject, IslandFeature {
     }
 
     private func switchToWindowMode(displays: [CaptureDisplay]) {
-        stillTimer?.invalidate()
-        stillTimer = nil
         // Set here too, so the capture menu's Window item (which opens no area overlay first) is covered.
         watchDisplayChanges(CaptureOverlayController.shared)
         CaptureOverlayController.shared.pickWindow(displays: displays) { [weak self] result in

@@ -30,7 +30,6 @@ final class CaptureOverlayController {
     private var windows: [CaptureOverlayWindow] = []
     /// The app that gets the keyboard back when the overlay closes.
     var previousApp: NSRunningApplication?
-    var selectionViews: [SelectionView] = []
     private var displayObserver: NSObjectProtocol?
     /// Called when a display change cancels the overlay.
     var onDisplayChange: (() -> Void)?
@@ -92,7 +91,6 @@ final class CaptureOverlayController {
         if restoringFocus { completion = nil }
         for window in windows { window.orderOut(nil) }
         windows = []
-        selectionViews = []
         if let displayObserver { NotificationCenter.default.removeObserver(displayObserver) }
         displayObserver = nil
         if restoringFocus {
@@ -130,17 +128,15 @@ extension CaptureOverlayController {
     }
 }
 
-/// The overlay's content on one display: dim with a clear hole for the selection, crosshair, magnifier and size
-/// label. The view is flipped, so its coordinates are the display's local points, top-left origin.
+/// The overlay's content on one display: dim with a clear hole for the selection and its size label, under the system
+/// crosshair pointer (Isaac 2026-12-02: no guide lines across the screen and no magnifier). The view is flipped, so its
+/// coordinates are the display's local points, top-left origin.
 final class SelectionView: NSView {
     let display: CaptureDisplay
-    /// A still of this display: drawn underneath when the screen is frozen, and the magnifier's source either way.
-    var still: CGImage?
-    /// What `still` covers, in local points: nil for the whole display (frozen), a square round the pointer (live).
-    var stillArea: CGRect?
+    /// A still of this display, drawn underneath when the screen is frozen.
+    let still: CGImage?
     let freeze: Bool
     var selection: CaptureSelection
-    var pointer: CGPoint?
     var onFinish: (CaptureOverlayController.Result) -> Void = { _ in }
     /// Space before any drag: switch to Window mode (Task 9).
     var onWindowMode: () -> Void = {}
@@ -151,9 +147,7 @@ final class SelectionView: NSView {
         self.freeze = freeze
         self.selection = CaptureSelection(bounds: display.frame)
         super.init(frame: CGRect(origin: .zero, size: display.frame.size))
-        // The crosshair and magnifier show at once, before the mouse moves.
-        pointer = CaptureFeature.pointer()
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeAlways, .inVisibleRect, .cursorUpdate],
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeAlways, .inVisibleRect, .cursorUpdate],
                                        owner: self))
     }
 
@@ -171,20 +165,13 @@ final class SelectionView: NSView {
         return CGPoint(x: display.frame.minX + local.x, y: display.frame.minY + local.y)
     }
 
-    override func mouseMoved(with event: NSEvent) {
-        pointer = global(event)
-        needsDisplay = true
-    }
-
     override func mouseDown(with event: NSEvent) {
         selection.begin(at: global(event))
-        pointer = global(event)
         needsDisplay = true
     }
 
     override func mouseDragged(with event: NSEvent) {
         selection.drag(to: global(event))
-        pointer = global(event)
         needsDisplay = true
     }
 
@@ -243,21 +230,6 @@ final class SelectionView: NSView {
             context.stroke(hole.insetBy(dx: 0.5, dy: 0.5))
             drawSizeLabel(for: hole)
         }
-        if let pointer, display.frame.contains(pointer) {
-            let local = CGPoint(x: pointer.x - display.frame.minX, y: pointer.y - display.frame.minY)
-            if !selection.hasSelection { drawCrosshair(at: local, in: context) }
-            drawMagnifier(at: local, pointer: pointer, in: context)
-        }
-    }
-
-    private func drawCrosshair(at point: CGPoint, in context: CGContext) {
-        context.setStrokeColor(NSColor.white.withAlphaComponent(0.7).cgColor)
-        context.setLineWidth(1)
-        context.move(to: CGPoint(x: 0, y: point.y.rounded() + 0.5))
-        context.addLine(to: CGPoint(x: bounds.maxX, y: point.y.rounded() + 0.5))
-        context.move(to: CGPoint(x: point.x.rounded() + 0.5, y: 0))
-        context.addLine(to: CGPoint(x: point.x.rounded() + 0.5, y: bounds.maxY))
-        context.strokePath()
     }
 
     private func drawSizeLabel(for hole: CGRect) {
@@ -272,48 +244,6 @@ final class SelectionView: NSView {
         NSBezierPath(roundedRect: pill, xRadius: pill.height / 2, yRadius: pill.height / 2).fill()
         text.draw(at: origin, withAttributes: attributes)
     }
-
-    /// 9x of 15 by 15 points in a 120 pt circle, the centre pixel outlined, and the position under it. Until a live
-    /// still covers the pointer (it moved past the last square), the circle shows dark.
-    private func drawMagnifier(at local: CGPoint, pointer: CGPoint, in context: CGContext) {
-        let diameter: CGFloat = 120
-        let source = CaptureGeometry.magnifierSource(around: pointer, on: display, side: 15)
-        let area = stillArea ?? CGRect(origin: .zero, size: display.frame.size)
-        let crop = still.flatMap { still in
-            CaptureGeometry.magnifierCrop(source: source, stillArea: area, scale: CGFloat(still.width) / area.width)
-                .flatMap { still.cropping(to: $0) }
-        }
-        guard crop != nil || !freeze else { return }
-        var center = CGPoint(x: local.x + 30 + diameter / 2, y: local.y + 30 + diameter / 2)
-        if center.x + diameter / 2 > bounds.maxX { center.x = local.x - 30 - diameter / 2 }
-        if center.y + diameter / 2 + 24 > bounds.maxY { center.y = local.y - 30 - diameter / 2 - 24 }
-        let circle = CGRect(x: center.x - diameter / 2, y: center.y - diameter / 2, width: diameter, height: diameter)
-        context.saveGState()
-        context.addEllipse(in: circle)
-        context.clip()
-        if let crop {
-            context.interpolationQuality = .none
-            context.translateBy(x: 0, y: circle.maxY + circle.minY)
-            context.scaleBy(x: 1, y: -1)
-            context.draw(crop, in: circle)
-        } else {
-            context.setFillColor(NSColor.black.withAlphaComponent(0.6).cgColor)
-            context.fill(circle)
-        }
-        context.restoreGState()
-        let cell = diameter / 15
-        context.setStrokeColor(NSColor.systemBlue.cgColor)
-        context.setLineWidth(1.5)
-        context.stroke(CGRect(x: center.x - cell / 2, y: center.y - cell / 2, width: cell, height: cell))
-        context.setStrokeColor(NSColor.white.cgColor)
-        context.setLineWidth(2)
-        context.strokeEllipse(in: circle)
-        let text = "\(Int(pointer.x)), \(Int(pointer.y))" as NSString
-        let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium),
-                                                         .foregroundColor: NSColor.white]
-        let size = text.size(withAttributes: attributes)
-        text.draw(at: CGPoint(x: center.x - size.width / 2, y: circle.maxY + 6), withAttributes: attributes)
-    }
 }
 
 extension CaptureOverlayController {
@@ -321,7 +251,6 @@ extension CaptureOverlayController {
     func selectArea(displays: [CaptureDisplay], stills: [UInt32: CGImage], freeze: Bool,
                     onWindowMode: @escaping () -> Void,
                     completion: @escaping (Result) -> Void) {
-        var views: [SelectionView] = []
         open { screen in
             let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID ?? 0
             let display = displays.first { $0.id == id }
@@ -329,19 +258,9 @@ extension CaptureOverlayController {
             let view = SelectionView(display: display, still: stills[id], freeze: freeze)
             view.onFinish = { [weak self] result in self?.finish(result) }
             view.onWindowMode = onWindowMode
-            views.append(view)
             return view
         }
-        selectionViews = views
         self.completion = completion
-    }
-
-    /// Live mode: a fresh still of `area` (global points on the display) for the magnifier.
-    func updateStill(_ still: CGImage, area: CGRect, for displayID: UInt32) {
-        guard let view = selectionViews.first(where: { $0.display.id == displayID }) else { return }
-        view.still = still
-        view.stillArea = CaptureGeometry.localRect(area, on: view.display)
-        view.needsDisplay = true
     }
 }
 
