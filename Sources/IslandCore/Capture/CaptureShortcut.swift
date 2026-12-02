@@ -91,12 +91,19 @@ public struct CaptureShortcut: Equatable, Hashable, Sendable {
         }
     }
 
+    /// Both Command keys together (`BothCommandChord`), stored as a key code no keyboard sends; never registered with
+    /// Carbon (Isaac 2026-12-02).
+    public static let bothCommand = CaptureShortcut(keyCode: 0xFFFF, modifiers: command)
+
+    public var isBothCommand: Bool { self == Self.bothCommand }
+
     public static func modifiers(command: Bool, shift: Bool, option: Bool, control: Bool) -> UInt32 {
         (command ? Self.command : 0) | (shift ? Self.shift : 0) | (option ? Self.option : 0) | (control ? Self.control : 0)
     }
 
     /// "⌥⇧4", in the order macOS menus use: ⌃⌥⇧⌘.
     public var display: String {
+        if isBothCommand { return "Left ⌘ + Right ⌘" }
         var text = ""
         if modifiers & Self.control != 0 { text += "⌃" }
         if modifiers & Self.option != 0 { text += "⌥" }
