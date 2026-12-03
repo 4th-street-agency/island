@@ -5,7 +5,7 @@ Each tagged version, newest first. Tester disk images are attached to the matchi
 `scripts/release.sh`. Island needs macOS 15 or later. Test builds are not notarized: testers use Open Anyway in
 System Settings, Privacy and Security.
 
-## Unreleased
+## 0.10.7 (2026-12-03)
 
 - Dictation and voice assistant apps no longer pause breaks as a call. Settings > Breaks has a new list, Never
   count as a call, that starts with Murmur and Grok Bot; add or remove apps there.
