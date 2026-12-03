@@ -5,6 +5,11 @@ Each tagged version, newest first. Tester disk images are attached to the matchi
 `scripts/release.sh`. Island needs macOS 15 or later. Test builds are not notarized: testers use Open Anyway in
 System Settings, Privacy and Security.
 
+## Unreleased
+
+- The headphones preview in Settings no longer crashes Island when its page was paused and shown again: the
+  spin's frame stays in range even when the time it holds is before its start.
+
 ## 0.10.7 (2026-12-03)
 
 - Dictation and voice assistant apps no longer pause breaks as a call. Settings > Breaks has a new list, Never
