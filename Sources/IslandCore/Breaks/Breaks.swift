@@ -800,9 +800,11 @@ public struct CallHold: Equatable, Sendable {
             && a.runs.mapValues { [$0.since, $0.seen] } == b.runs.mapValues { [$0.since, $0.seen] }
     }
 
-    /// Called once a second with every audio process and whether a camera is on. True while on a call.
-    public mutating func update(now: Date, processes: [AudioProcessInput], camera: Bool, excluding ownPID: Int32) -> Bool {
-        let others = processes.filter { $0.pid != ownPID }
+    /// Called once a second with every audio process and whether a camera is on. True while on a call. Apps in
+    /// `notCalls` (bundle IDs, `NotCallApps`) are left out, as Island itself is.
+    public mutating func update(now: Date, processes: [AudioProcessInput], camera: Bool, excluding ownPID: Int32,
+                                notCalls: Set<String> = []) -> Bool {
+        let others = processes.filter { $0.pid != ownPID && !NotCallApps.contains($0.bundleID, in: notCalls) }
         for pid in others.filter(\.isRunningInput).map(\.pid) {
             let since = runs[pid].flatMap { now.timeIntervalSince($0.seen) <= Self.gap ? $0.since : nil } ?? now
             runs[pid] = (since, now)

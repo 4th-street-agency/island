@@ -53,6 +53,8 @@ final class BreaksFeature: ObservableObject, IslandFeature {
     private let pointerCountdown = PointerCountdown()
     private var pauseForMeetings = true
     private var pauseForCalendar = true
+    /// Apps that never count as a call (`NotCallApps`), from Settings.
+    private var notCallApps: Set<String> = []
     private var pauseForFullScreen = false
     private var shownCountdown: String?
     private var showLive = true
@@ -103,6 +105,7 @@ final class BreaksFeature: ObservableObject, IslandFeature {
         pauseForMeetings = Prefs.bool(.breaksSmartPauseMeetings)
         pauseForFullScreen = Prefs.bool(.breaksSmartPauseFullScreen)
         pauseForCalendar = Prefs.bool(.breaksSmartPauseCalendar)
+        notCallApps = NotCallApps.parse(Prefs.string(.breaksNotCallApps))
         showLive = Prefs.bool(.breaksLiveActivity)
         let settings = Self.storedSettings()
         let enabled = Prefs.on(.breaksEnabled, .breaks)
@@ -331,8 +334,16 @@ final class BreaksFeature: ObservableObject, IslandFeature {
             }
         }
         if pauseForMeetings {
-            callHeld = callHold.update(now: now, processes: microphone.processes, camera: camera.isInUse,
-                                       excluding: ProcessInfo.processInfo.processIdentifier)
+            // A process without its own bundle ID goes by its app's, so the list can match it.
+            let processes = microphone.processes.map { process in
+                var process = process
+                if process.bundleID == nil {
+                    process.bundleID = NSRunningApplication(processIdentifier: process.pid)?.bundleIdentifier
+                }
+                return process
+            }
+            callHeld = callHold.update(now: now, processes: processes, camera: camera.isInUse,
+                                       excluding: ProcessInfo.processInfo.processIdentifier, notCalls: notCallApps)
         }
         let app = callHeld ? recorderName() : nil
         if app != callApp { callApp = app }

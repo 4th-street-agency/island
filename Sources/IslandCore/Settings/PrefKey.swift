@@ -103,6 +103,8 @@ public enum PrefKey: String, CaseIterable, Sendable {
     case breaksSmartPauseFullScreen = "breaks.smartPauseFullScreen"
     /// A calendar meeting with a join link in progress counts as a call too (with the meetings pause on).
     case breaksSmartPauseCalendar = "breaks.smartPauseCalendar"
+    /// Apps that never count as a call (`NotCallApps`): bundle IDs separated by commas (2026-12-03).
+    case breaksNotCallApps = "breaks.notCallApps"
     /// Pause what is playing when a break starts, and play it again when it ends.
     case breaksPauseMedia = "breaks.pauseMedia"
     case breaksMessage = "breaks.message"

@@ -87,6 +87,9 @@ struct BreaksSettings: View {
                     ToggleRow(title: "Pause while a full screen app is in front",
                               caption: "For up to 60 minutes at a time. After that, breaks count again.", isOn: $fullScreen)
                 }
+                AppListEditor(key: .breaksNotCallApps, title: "Never count as a call",
+                              caption: "Dictation and voice assistants use the microphone without being on a call.")
+                    .disabled(!meetings)
                 SettingsGroup(title: "Time away") {
                     PickerRow(title: "Pause when idle for",
                               caption: "No keyboard or mouse input this long pauses the countdown, with a notification. It carries on when you are back.",

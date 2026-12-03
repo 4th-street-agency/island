@@ -123,7 +123,7 @@ extension SettingsPage {
         case .breaksEnabled, .breaksInterval, .breaksShortDuration, .breaksLongEnabled, .breaksLongEvery,
              .breaksLongDuration, .breaksEnforcement, .breaksSnoozesPerDay, .breaksDoubleEscapeSkips,
              .breaksWaitForTyping, .breaksSmartPauseMeetings, .breaksSmartPauseFullScreen, .breaksAwayMinutes,
-             .breaksIdlePauseMinutes, .breaksSmartPauseCalendar, .breaksMusic,
+             .breaksIdlePauseMinutes, .breaksSmartPauseCalendar, .breaksNotCallApps, .breaksMusic,
              .breaksLiveActivity, .breaksCountdownLead, .breaksOvertimeNudge, .breaksSoundStart, .breaksSoundEnd,
              .breaksMessage, .breaksBackground, .breaksArtZoom, .breaksPointerCountdown:
             return .control(.breaks)
