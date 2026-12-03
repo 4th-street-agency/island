@@ -396,27 +396,36 @@ struct TraySettings: View {
                 }
                 .disabled(!clipboard)
             }
-            IgnoredAppsEditor()
+            AppListEditor(key: .clipboardIgnoredApps, title: "Never keep copies from",
+                          caption: "Password managers and Keychain Access are always skipped.")
                 .disabled(!clipboard)
         }
     }
 }
 
-/// Apps whose copies are never kept: its own group, since the list can grow.
-struct IgnoredAppsEditor: View {
-    @AppStorage(PrefKey.clipboardIgnoredApps.rawValue) private var raw = ""
+/// A list of apps kept as bundle IDs separated by commas, in its own group since the list can grow: apps whose copies
+/// are never kept, and apps that never count as a call.
+struct AppListEditor: View {
+    let title: String
+    let caption: String
+    @AppStorage private var raw: String
+
+    init(key: PrefKey, title: String, caption: String) {
+        self.title = title
+        self.caption = caption
+        _raw = AppStorage(wrappedValue: "", key.rawValue)
+    }
 
     private var ids: [String] { raw.split(separator: ",").map(String.init).filter { !$0.isEmpty } }
 
     var body: some View {
-        SettingsGroup(title: "Never keep copies from") {
+        SettingsGroup(title: title) {
             ForEach(ids, id: \.self) { id in
                 SettingsRow(title: appName(id)) {
                     Button("Remove") { raw = ids.filter { $0 != id }.joined(separator: ",") }
                 }
             }
-            SettingsRow(title: ids.isEmpty ? "No apps yet" : "Another app",
-                        caption: "Password managers and Keychain Access are always skipped.") {
+            SettingsRow(title: ids.isEmpty ? "No apps yet" : "Another app", caption: caption) {
                 Button("Add app...") { pickApp() }
             }
         }

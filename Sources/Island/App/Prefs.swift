@@ -19,6 +19,7 @@ enum Prefs {
             .breaksSnoozesPerDay: 0, .breaksCountdownLead: 10, .breaksIdleStop: 120, .breaksWaitForTyping: true,
             .breaksAwayMinutes: 5, .breaksIdlePauseMinutes: 2, .breaksTypingQuiet: 2, .breaksTypingMaxWait: 60, .breaksSmartPauseCooldown: 60,
             .breaksSmartPauseMeetings: true, .breaksSmartPauseFullScreen: false, .breaksSmartPauseCalendar: true,
+            .breaksNotCallApps: NotCallApps.defaults,
             .breaksPauseMedia: true,
             .breaksMessage: "Look at something far away", .breaksSoundStart: false, .breaksSoundEnd: false,
             .captureShortcutFullscreen: CaptureShortcut.defaultFor(.fullscreen).stored,

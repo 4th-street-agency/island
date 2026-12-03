@@ -61,7 +61,7 @@ import Testing
             .breaks: [.breaksEnabled, .breaksInterval, .breaksShortDuration, .breaksLongEnabled, .breaksLongEvery,
                       .breaksLongDuration, .breaksEnforcement, .breaksSnoozesPerDay, .breaksDoubleEscapeSkips,
                       .breaksWaitForTyping, .breaksSmartPauseMeetings, .breaksSmartPauseFullScreen,
-                      .breaksAwayMinutes, .breaksIdlePauseMinutes, .breaksSmartPauseCalendar,
+                      .breaksAwayMinutes, .breaksIdlePauseMinutes, .breaksSmartPauseCalendar, .breaksNotCallApps,
                       .breaksMusic, .breaksLiveActivity, .breaksCountdownLead, .breaksOvertimeNudge,
                       .breaksSoundStart, .breaksSoundEnd, .breaksMessage, .breaksBackground, .breaksArtZoom,
                       .breaksPointerCountdown],
