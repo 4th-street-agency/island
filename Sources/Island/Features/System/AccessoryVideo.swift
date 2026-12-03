@@ -159,10 +159,12 @@ struct AccessoryVideoView: View {
 
     var body: some View {
         Group {
-            if let loaded = frames.loaded, loaded.name == name, loaded.duration > 0 {
+            if let loaded = frames.loaded, loaded.name == name, loaded.duration > 0, !loaded.frames.isEmpty {
                 TimelineView(.animation(paused: paused)) { context in
-                    let elapsed = context.date.timeIntervalSince(start).truncatingRemainder(dividingBy: loaded.duration)
-                    let index = min(loaded.frames.count - 1, Int(elapsed / loaded.duration * Double(loaded.frames.count)))
+                    // A paused preview keeps the time it paused at while `start` can move later, so the elapsed time
+                    // can be negative; `FrameLoop` keeps the index in range (2026-12-03, it was -3).
+                    let index = FrameLoop.index(elapsed: context.date.timeIntervalSince(start),
+                                                duration: loaded.duration, count: loaded.frames.count) ?? 0
                     Image(decorative: loaded.frames[index], scale: CGFloat(loaded.pixelHeight) / height)
                         .resizable()
                         .interpolation(.high)
