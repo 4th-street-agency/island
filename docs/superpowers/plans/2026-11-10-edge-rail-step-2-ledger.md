@@ -32,6 +32,7 @@ Task 1: implementer reported DONE_WITH_CONCERNS (759a15c); concerns: CLT build w
 Task 1: minor (deferred): no test of a valid entry surviving beside a damaged one (e.g. "A=top,garbage,B=right", "a=b=c")
 Task 1: minor (deferred): force unwrap map[$0]! in PlacementStore.encode
 Task 1: minor (deferred): a built-in display with cameraGap <= 0 would default to the edge; guard gap > 0
+Task 1: done by improvement loop: loop/island/2026-12-03 (hasNativeIsland now needs a gap above zero, so such a display starts at the top and keeps its menu bar items)
 Task 1: complete (commits d5856d0..759a15c, review clean)
 Task 2: implementer DONE (5d8ba44)
 Task 2: minor (deferred): hot zone reaches 20 pt outside the window at anchor extremes; clip at the call site (Task 4/5 window)

@@ -35,10 +35,11 @@ public enum IslandPlacement: String, CaseIterable, Sendable {
         hasNativeIsland(isBuiltIn: isBuiltIn, cameraGap: cameraGap) ? .rightEdge : .top
     }
 
-    /// Whether a display has a native Dynamic Island: built in, with a camera gap under `nativeIslandGapLimit`. The
-    /// default placement and the menu bar items (which drop what that island shows, Isaac 2026-11-10) both ask this.
+    /// Whether a display has a native Dynamic Island: built in, with a camera gap above zero and under
+    /// `nativeIslandGapLimit`. A gap of zero or less is not a camera housing. The default placement and the menu bar
+    /// items (which drop what that island shows, Isaac 2026-11-10) both ask this.
     public static func hasNativeIsland(isBuiltIn: Bool, cameraGap: CGFloat?) -> Bool {
-        guard isBuiltIn, let gap = cameraGap else { return false }
+        guard isBuiltIn, let gap = cameraGap, gap > 0 else { return false }
         return gap < nativeIslandGapLimit
     }
 }

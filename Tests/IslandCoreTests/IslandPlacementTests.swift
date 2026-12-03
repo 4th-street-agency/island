@@ -21,6 +21,14 @@ import Testing
         #expect(!IslandPlacement.hasNativeIsland(isBuiltIn: true, cameraGap: nil))
     }
 
+    /// Ledger Task 1 minor: a gap of zero or less is not a camera housing, so it is not a native island.
+    @Test func aCameraGapOfZeroOrLessIsNotANativeIsland() {
+        #expect(!IslandPlacement.hasNativeIsland(isBuiltIn: true, cameraGap: 0))
+        #expect(!IslandPlacement.hasNativeIsland(isBuiltIn: true, cameraGap: -12))
+        #expect(IslandPlacement.default(isBuiltIn: true, cameraGap: 0) == .top)
+        #expect(IslandPlacement.default(isBuiltIn: true, cameraGap: -12) == .top)
+    }
+
     @Test func storedChoicesRoundTripAndWinOverTheDefault() {
         let stored = PlacementStore.setting(.top, for: "A-1", in: PlacementStore.setting(.rightEdge, for: "B-2", in: ""))
         #expect(PlacementStore.decode(stored) == ["A-1": .top, "B-2": .rightEdge])
