@@ -47,6 +47,15 @@ public struct IslandMetrics: Equatable, Sendable {
         self.notch = notch
     }
 
+    /// The width of the camera housing's gap in a screen's top edge: the screen's width minus the menu bar areas left
+    /// and right of it. Nil unless the screen has a top inset, both areas, and a gap above zero, so a screen that
+    /// reports odd areas never gets a zero or negative notch (verify follow up to loop/island/2026-12-03).
+    public static func cameraGap(screenWidth: CGFloat, topInset: CGFloat, leftWidth: CGFloat?, rightWidth: CGFloat?) -> CGFloat? {
+        guard topInset > 0, let leftWidth, let rightWidth else { return nil }
+        let gap = screenWidth - leftWidth - rightWidth
+        return gap > 0 ? gap : nil
+    }
+
     public var topInset: CGFloat { notch == nil ? 2.5 : 0 }
 
     /// True on a screen with a physical notch: the island always takes the notch's flush, flared form

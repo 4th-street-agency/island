@@ -20,9 +20,7 @@ enum ScreenLocator {
     static func metrics(for screen: NSScreen) -> IslandMetrics {
         let menuBar = screen.frame.maxY - screen.visibleFrame.maxY
         let height = menuBar > 0 ? menuBar : max(24, screen.safeAreaInsets.top)
-        if screen.safeAreaInsets.top > 0,
-           let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea {
-            let notchWidth = screen.frame.width - left.width - right.width
+        if let notchWidth = screen.cameraGap {
             return IslandMetrics(menuBarHeight: height, notch: CGSize(width: notchWidth, height: screen.safeAreaInsets.top))
         }
         return IslandMetrics(menuBarHeight: height)
@@ -49,10 +47,10 @@ extension NSScreen {
         return text.uppercased()
     }
 
-    /// The width of the camera housing's gap in the top edge; nil unless the screen has a notch.
+    /// The width of the camera housing's gap in the top edge; nil unless the screen has a notch with a gap above zero.
     var cameraGap: CGFloat? {
-        guard safeAreaInsets.top > 0, let left = auxiliaryTopLeftArea, let right = auxiliaryTopRightArea else { return nil }
-        return frame.width - left.width - right.width
+        IslandMetrics.cameraGap(screenWidth: frame.width, topInset: safeAreaInsets.top,
+                                leftWidth: auxiliaryTopLeftArea?.width, rightWidth: auxiliaryTopRightArea?.width)
     }
 
     /// Where this display's island lives: the stored choice, else Right edge on a laptop panel with a small camera

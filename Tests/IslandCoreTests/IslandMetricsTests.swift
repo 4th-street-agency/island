@@ -44,6 +44,17 @@ import Testing
         #expect(studio.corners(for: .dropZone) == IslandCorners(top: 16, bottom: 24))
     }
 
+    /// The camera gap is the top edge minus the two menu bar areas beside it. A screen that reports no top inset, or
+    /// areas that leave no gap, has no notch (verify follow up to loop/island/2026-12-03).
+    @Test func cameraGapIsOnlyAPositiveWidthUnderATopInset() {
+        #expect(IslandMetrics.cameraGap(screenWidth: 1512, topInset: 32, leftWidth: 662, rightWidth: 665) == 185)
+        #expect(IslandMetrics.cameraGap(screenWidth: 1512, topInset: 0, leftWidth: 662, rightWidth: 665) == nil)
+        #expect(IslandMetrics.cameraGap(screenWidth: 1512, topInset: 32, leftWidth: 756, rightWidth: 756) == nil)
+        #expect(IslandMetrics.cameraGap(screenWidth: 1512, topInset: 32, leftWidth: 800, rightWidth: 800) == nil)
+        #expect(IslandMetrics.cameraGap(screenWidth: 1512, topInset: 32, leftWidth: nil, rightWidth: 665) == nil)
+        #expect(IslandMetrics.cameraGap(screenWidth: 1512, topInset: 32, leftWidth: 662, rightWidth: nil) == nil)
+    }
+
     @Test func notchedScreenWrapsTheNotch() {
         let macBook = IslandMetrics(menuBarHeight: 38, notch: CGSize(width: 185, height: 32))
         #expect(macBook.topInset == 0)
