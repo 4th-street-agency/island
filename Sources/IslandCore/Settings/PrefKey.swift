@@ -26,6 +26,10 @@ public enum PrefKey: String, CaseIterable, Sendable {
     case claudeEnabled = "agents.claude"
     case codexEnabled = "agents.codex"
     case cursorEnabled = "agents.cursor"
+    /// Antigravity CLI quota from `agy usage` (2026-12-09).
+    case antigravityEnabled = "agents.antigravity"
+    /// Grok Bot's weekly plan usage from its own cache (2026-12-09).
+    case grokBotEnabled = "agents.grokBot"
     /// Peek "done" when a session that worked at least a minute finishes.
     case agentsDoneNotice = "agents.doneNotice"
     case screenshotsToTray = "tray.screenshots"

@@ -118,7 +118,7 @@ extension SettingsPage {
             return .control(.nowPlaying)
         case .calendarEnabled, .calendarLeadMinutes, .calendarHidden:
             return .control(.calendar)
-        case .claudeEnabled, .codexEnabled, .cursorEnabled, .agentsDoneNotice:
+        case .claudeEnabled, .codexEnabled, .cursorEnabled, .antigravityEnabled, .grokBotEnabled, .agentsDoneNotice:
             return .control(.agents)
         case .breaksEnabled, .breaksInterval, .breaksShortDuration, .breaksLongEnabled, .breaksLongEvery,
              .breaksLongDuration, .breaksEnforcement, .breaksSnoozesPerDay, .breaksDoubleEscapeSkips,

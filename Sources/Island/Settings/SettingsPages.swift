@@ -289,6 +289,8 @@ struct AgentsSettings: View {
     @AppStorage(PrefKey.claudeEnabled.rawValue) private var claude = true
     @AppStorage(PrefKey.codexEnabled.rawValue) private var codex = true
     @AppStorage(PrefKey.cursorEnabled.rawValue) private var cursor = true
+    @AppStorage(PrefKey.antigravityEnabled.rawValue) private var antigravity = true
+    @AppStorage(PrefKey.grokBotEnabled.rawValue) private var grokBot = true
     @AppStorage(PrefKey.agentsDoneNotice.rawValue) private var doneNotice = true
 
     var body: some View {
@@ -299,6 +301,12 @@ struct AgentsSettings: View {
                 ToggleRow(title: "Claude Code sessions", isOn: $claude)
                 ToggleRow(title: "Codex sessions and limits", isOn: $codex)
                 ToggleRow(title: "Cursor sessions", isOn: $cursor)
+                ToggleRow(title: "Antigravity limits",
+                          caption: "Island runs agy usage every 15 minutes, and once a minute while Antigravity is working.",
+                          isOn: $antigravity)
+                ToggleRow(title: "Grok Bot weekly usage",
+                          caption: "Read from what Grok Bot last saved on this Mac. Island never contacts Grok.",
+                          isOn: $grokBot)
                 ToggleRow(title: "Show a notice when a session finishes",
                           caption: "Only after it worked for at least a minute. Sessions that need you always show.",
                           isOn: $doneNotice)

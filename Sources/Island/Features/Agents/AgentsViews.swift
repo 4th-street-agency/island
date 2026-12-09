@@ -28,13 +28,15 @@ struct AgentsPage: View {
             // drop onto their own line when both are showing.
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .bottom, spacing: 12) {
-                    UsageFooter(claudeToday: agents.claudeToday, claude: agents.claudeLimits, codex: agents.codexLimits)
+                    UsageFooter(claudeToday: agents.claudeToday, claude: agents.claudeLimits, codex: agents.codexLimits,
+                                antigravity: agents.antigravity, grokBot: agents.grokBot)
                     Spacer(minLength: 0)
                     connectButtons
                 }
                 VStack(spacing: 8) {
                     connectButtons
-                    UsageFooter(claudeToday: agents.claudeToday, claude: agents.claudeLimits, codex: agents.codexLimits)
+                    UsageFooter(claudeToday: agents.claudeToday, claude: agents.claudeLimits, codex: agents.codexLimits,
+                                antigravity: agents.antigravity, grokBot: agents.grokBot)
                 }
             }
         }
@@ -171,42 +173,47 @@ struct UsageFooter: View {
     let claudeToday: TokenTally
     let claude: ClaudeRateLimits?
     let codex: CodexRateLimits?
+    var antigravity: AntigravityQuota? = nil
+    var grokBot: GrokBotUsage? = nil
     @Environment(\.narrowPage) private var narrow
 
+    /// One row per source, the names in a column as wide as the longest (2026-12-09: "Claude/GPT" no longer fit the
+    /// old 42 pt column).
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .top, spacing: 12) {
-                Text("Claude").frame(width: 42, alignment: .leading)
+        Grid(alignment: .topLeading, horizontalSpacing: 12, verticalSpacing: 4) {
+            GridRow {
+                Text("Claude")
                 if let claude, !claude.isEmpty {
                     meters {
-                        if let window = claude.fiveHour {
-                            LimitMeter(label: "5h", used: window.usedPercent, resetsAt: window.resetsAt, resetStyle: .time,
-                                       labelWidth: labelWidth)
-                        }
-                        if let window = claude.sevenDay {
-                            LimitMeter(label: "Week", used: window.usedPercent, resetsAt: window.resetsAt, resetStyle: .weekday,
-                                       labelWidth: labelWidth)
-                        }
+                        if let window = claude.fiveHour { fiveHour(window.usedPercent, window.resetsAt) }
+                        if let window = claude.sevenDay { week(window.usedPercent, window.resetsAt) }
                     }
                 } else {
                     Text("\(TokenText.short(claudeToday.billable)) tokens today")
                 }
-                Spacer(minLength: 0)
             }
             if let codex, codex.primary != nil || codex.secondary != nil {
-                HStack(alignment: .top, spacing: 12) {
-                    Text("Codex").frame(width: 42, alignment: .leading)
+                GridRow {
+                    Text("Codex")
                     meters {
-                        if let window = codex.primary {
-                            LimitMeter(label: "5h", used: window.usedPercent, resetsAt: window.resetsAt, resetStyle: .time,
-                                       labelWidth: labelWidth)
-                        }
-                        if let window = codex.secondary {
-                            LimitMeter(label: "Week", used: window.usedPercent, resetsAt: window.resetsAt, resetStyle: .weekday,
-                                       labelWidth: labelWidth)
-                        }
+                        if let window = codex.primary { fiveHour(window.usedPercent, window.resetsAt) }
+                        if let window = codex.secondary { week(window.usedPercent, window.resetsAt) }
                     }
-                    Spacer(minLength: 0)
+                }
+            }
+            ForEach(antigravityGroups, id: \.name) { group in
+                GridRow {
+                    Text(group.shortLabel)
+                    meters {
+                        if let window = group.fiveHour { fiveHour(window.usedPercent, window.resetsAt) }
+                        if let window = group.weekly { week(window.usedPercent, window.resetsAt) }
+                    }
+                }
+            }
+            if let grokBot {
+                GridRow {
+                    Text("Grok")
+                    meters { week(grokBot.usedPercent, grokBot.resetsAt) }
                 }
             }
         }
@@ -215,8 +222,23 @@ struct UsageFooter: View {
         .lineLimit(1)
     }
 
+    /// Antigravity's first group (Gemini) always; any other only once it has been used, so an untouched Claude/GPT
+    /// allowance does not take a line.
+    private var antigravityGroups: [AntigravityQuota.Group] {
+        guard let groups = antigravity?.groups else { return [] }
+        return groups.enumerated().filter { $0.offset == 0 || $0.element.isUsed }.map(\.element)
+    }
+
+    private func fiveHour(_ used: Double, _ resetsAt: Date?) -> LimitMeter {
+        LimitMeter(label: "5h", used: used, resetsAt: resetsAt, resetStyle: .time, labelWidth: labelWidth)
+    }
+
+    private func week(_ used: Double, _ resetsAt: Date?) -> LimitMeter {
+        LimitMeter(label: "Week", used: used, resetsAt: resetsAt, resetStyle: .weekday, labelWidth: labelWidth)
+    }
+
     /// Side by side in the panel; in the edge rail's card one meter a line, their bars aligned, since the pair is
-    /// about 260 pt beside the 42 pt name in a 272 pt page (stress test 2026-11-11).
+    /// about 260 pt beside the name in a 272 pt page (stress test 2026-11-11).
     @ViewBuilder
     private func meters(@ViewBuilder _ content: () -> some View) -> some View {
         if narrow {
@@ -233,13 +255,14 @@ struct LimitMeter: View {
     enum ResetStyle { case time, weekday }
     let label: String
     let used: Double
-    let resetsAt: Date
+    /// nil for a window nothing has used yet (Antigravity gives no reset time then).
+    let resetsAt: Date?
     let resetStyle: ResetStyle
     /// A fixed width for the label, so stacked meters line their bars up; nil sizes it to the text.
     var labelWidth: CGFloat? = nil
 
     var body: some View {
-        let isReset = resetsAt < Date()
+        let isReset = resetsAt.map { $0 < Date() } ?? false
         let shown = isReset ? 0 : used
         HStack(spacing: 5) {
             Text(label).frame(width: labelWidth, alignment: .leading)
@@ -249,7 +272,7 @@ struct LimitMeter: View {
             }
             .frame(width: 36, height: 4)
             Text("\(Int(shown.rounded()))%").monospacedDigit()
-            if !isReset {
+            if let resetsAt, !isReset {
                 Text(resetStyle == .time ? resetsAt.formatted(date: .omitted, time: .shortened)
                                          : resetsAt.formatted(.dateTime.weekday(.abbreviated)))
                     .foregroundStyle(.white.opacity(0.4))

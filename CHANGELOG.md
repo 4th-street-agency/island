@@ -5,6 +5,13 @@ Each tagged version, newest first. Tester disk images are attached to the matchi
 `scripts/release.sh`. Island needs macOS 15 or later. Test builds are not notarized: testers use Open Anyway in
 System Settings, Privacy and Security.
 
+## Unreleased
+
+- The Agents usage footer now shows Antigravity's Gemini limits (5 hour and weekly) and Grok Bot's weekly plan
+  usage. Antigravity's Claude and GPT allowance shows once it has been used. Island reads Antigravity with
+  `agy usage` every 15 minutes, and once a minute while Antigravity is working, and reads Grok Bot's usage from what
+  the app saved on this Mac. Each has its own switch in Settings > Agents.
+
 ## 0.10.8 (2026-12-03)
 
 - The headphones preview in Settings no longer crashes Island when its page was paused and shown again: the

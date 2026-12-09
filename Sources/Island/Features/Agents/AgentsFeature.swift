@@ -6,6 +6,10 @@ final class AgentsFeature: ObservableObject, IslandFeature {
     @Published private(set) var sessions: [AgentSession] = []
     @Published private(set) var claudeToday = TokenTally()
     @Published private(set) var codexLimits: CodexRateLimits?
+    /// Antigravity CLI quota (`agy usage`), nil until read or while it is off.
+    @Published private(set) var antigravity: AntigravityQuota?
+    /// Grok Bot's weekly plan usage from its own cache, nil when there is none or it is off.
+    @Published private(set) var grokBot: GrokBotUsage?
     @Published private(set) var hookInstalled = false
     @Published private(set) var cursorHookInstalled = false
     @Published private(set) var lastError: String?
@@ -30,6 +34,10 @@ final class AgentsFeature: ObservableObject, IslandFeature {
     /// True from start until the first publish: states restored from the replayed inbox never peek.
     private var restoring = false
     private var branchCache: [String: (branch: String?, at: Date)] = [:]
+    private var antigravityLastFetch: Date?
+    private var antigravityInFlight = false
+    /// Bumped when the feature stops or Antigravity is turned off, so a read already running is dropped.
+    private var antigravityGeneration = 0
 
     init(hub: ActivityHub) {
         self.hub = hub
@@ -38,7 +46,8 @@ final class AgentsFeature: ObservableObject, IslandFeature {
 
     func syncWithPrefs() {
         let enabled = FeatureSwitch.agents.isOn
-            && (Prefs.bool(.claudeEnabled) || Prefs.bool(.codexEnabled) || Prefs.bool(.cursorEnabled))
+            && (Prefs.bool(.claudeEnabled) || Prefs.bool(.codexEnabled) || Prefs.bool(.cursorEnabled)
+                || Prefs.bool(.antigravityEnabled) || Prefs.bool(.grokBotEnabled))
         if enabled, !running {
             running = true
             let inboxURL = IslandPaths.agentInbox()
@@ -48,6 +57,8 @@ final class AgentsFeature: ObservableObject, IslandFeature {
             restoring = true
             scan(now: Date(), includeCodex: true, replayingInbox: true)
             refreshUsage(Date())
+            refreshAntigravity(Date())
+            refreshGrokBot()
             let generation = codexGeneration
             DispatchQueue.global(qos: .utility).async { [weak self] in
                 let limits = CodexScanner.latestLimits(now: Date())
@@ -62,6 +73,8 @@ final class AgentsFeature: ObservableObject, IslandFeature {
             running = false
             codexGeneration += 1
             codexScanInFlight = false
+            stopAntigravity()
+            grokBot = nil
             store = AgentSessionStore()
             publish(now: Date())
         }
@@ -168,6 +181,60 @@ final class AgentsFeature: ObservableObject, IslandFeature {
         scan(now: now, includeCodex: ticks % 10 == 0)
         if ticks % 5 == 1 { loadClaudeLimits(now) }
         if ticks % 60 == 0 { refreshUsage(now) }
+        if ticks % 10 == 2 { refreshAntigravity(now) }
+        if ticks % 30 == 3 { refreshGrokBot() }
+    }
+
+    // MARK: Antigravity and Grok Bot usage
+
+    /// Runs `agy usage` off the main thread when `AntigravityRefresh` says it is due.
+    private func refreshAntigravity(_ now: Date) {
+        guard Prefs.bool(.antigravityEnabled) else {
+            stopAntigravity()
+            return
+        }
+        guard !antigravityInFlight else { return }
+        let lastFetch = antigravityLastFetch, generation = antigravityGeneration
+        antigravityInFlight = true
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            guard AntigravityRefresh.isDue(now: now, lastFetch: lastFetch,
+                                           lastActivity: AntigravityUsageReader.lastActivity()) else {
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        guard let self, self.antigravityGeneration == generation else { return }
+                        self.antigravityInFlight = false
+                    }
+                }
+                return
+            }
+            let quota = AntigravityUsageReader.fetch(now: now)
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self, self.antigravityGeneration == generation else { return }
+                    self.antigravityInFlight = false
+                    self.antigravityLastFetch = now
+                    guard self.running, Prefs.bool(.antigravityEnabled) else { return }
+                    // A failed read (signed out, offline) keeps the last good one; its meters read 0 once it resets.
+                    if let quota, quota != self.antigravity { self.antigravity = quota }
+                }
+            }
+        }
+    }
+
+    private func stopAntigravity() {
+        antigravityGeneration += 1
+        antigravityInFlight = false
+        antigravityLastFetch = nil
+        antigravity = nil
+    }
+
+    private func refreshGrokBot() {
+        guard Prefs.bool(.grokBotEnabled) else {
+            grokBot = nil
+            return
+        }
+        let usage = GrokBotUsageReader.read()
+        if usage != grokBot { grokBot = usage }
     }
 
     private func loadClaudeLimits(_ now: Date) {
