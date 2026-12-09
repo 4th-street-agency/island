@@ -131,3 +131,70 @@ final class ClaudeUsageTracker: @unchecked Sendable {
         }
     }
 }
+
+/// Antigravity's account quota from `agy usage --json` (2026-12-09). It asks Google's servers, so it runs off the
+/// main thread and only as often as `AntigravityRefresh` allows. `--log-file /dev/null` keeps each run from leaving a
+/// log file in ~/.gemini/antigravity-cli/log (measured: without it every run adds one).
+enum AntigravityUsageReader {
+    static let root = home.appendingPathComponent(".gemini/antigravity-cli", isDirectory: true)
+    private static let candidates = [
+        home.appendingPathComponent(".local/bin/agy").path, "/opt/homebrew/bin/agy", "/usr/local/bin/agy",
+    ]
+
+    static func executable() -> URL? {
+        candidates.first { FileManager.default.isExecutableFile(atPath: $0) }.map { URL(fileURLWithPath: $0) }
+    }
+
+    /// When Antigravity last wrote a conversation: its summaries database (and write-ahead log) and the recent
+    /// conversations cache change with every turn.
+    static func lastActivity() -> Date? {
+        ["conversation_summaries.db", "conversation_summaries.db-wal", "cache/last_conversations.json"]
+            .compactMap { path in
+                try? root.appendingPathComponent(path).resourceValues(forKeys: [.contentModificationDateKey])
+                    .contentModificationDate
+            }
+            .max()
+    }
+
+    /// Blocks for as long as the CLI takes (about 2.5 s; stopped after 30 s). Call off the main thread.
+    static func fetch(now: Date) -> AntigravityQuota? {
+        guard let executable = executable() else { return nil }
+        let process = Process()
+        process.executableURL = executable
+        process.arguments = ["--log-file", "/dev/null", "usage", "--json"]
+        process.currentDirectoryURL = home
+        let output = Pipe()
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        process.standardInput = FileHandle.nullDevice
+        do { try process.run() } catch { return nil }
+        let deadline = DispatchWorkItem { if process.isRunning { process.terminate() } }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 30, execute: deadline)
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        deadline.cancel()
+        guard process.terminationStatus == 0 else { return nil }
+        return AntigravityUsageParser.parse(data, now: now)
+    }
+}
+
+/// Grok Bot's weekly plan usage as the app last cached it (2026-12-09). Reads two small files; never signs in or
+/// calls Grok's servers.
+enum GrokBotUsageReader {
+    static let folder = home.appendingPathComponent(
+        "Library/Application Support/Grok Bot/sand-client-persistence", isDirectory: true)
+
+    static func read() -> GrokBotUsage? {
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { return nil }
+        var files: [String: String] = [:]
+        for name in names {
+            if let key = GrokBotStore.key(fromFileName: name) { files[key] = name }
+        }
+        let slot = files[GrokBotStore.accountSlotKey]
+            .flatMap { try? Data(contentsOf: folder.appendingPathComponent($0)) }
+            .flatMap(GrokBotStore.activeAccount(from:))
+        guard let key = GrokBotStore.usageKey(among: Array(files.keys), activeAccount: slot), let name = files[key],
+              let data = try? Data(contentsOf: folder.appendingPathComponent(name)) else { return nil }
+        return GrokBotUsageParser.parse(data)
+    }
+}
