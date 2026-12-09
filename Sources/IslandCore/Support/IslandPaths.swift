@@ -21,4 +21,9 @@ public enum IslandPaths {
     public static func claudeLimits(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
         support(home: home).appendingPathComponent("claude-limits.json")
     }
+
+    /// Why breaks paused for a call (`CallPauseLog`), one line each.
+    public static func callPauseLog(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
+        support(home: home).appendingPathComponent("call-pause.log")
+    }
 }

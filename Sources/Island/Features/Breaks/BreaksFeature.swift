@@ -347,6 +347,7 @@ final class BreaksFeature: ObservableObject, IslandFeature {
         }
         let app = callHeld ? recorderName() : nil
         if app != callApp { callApp = app }
+        writePauseLog(now)
         // During a break, a call app that starts playing is a ring (read directly: only while a break shows).
         if scheduler.isOnBreak, incomingCall == nil,
            let ringing = CallApps.newlyPlaying(atStart: callAppsAtBreakStart, now: CallApps.playing(AudioProcessWatcher.snapshot())) {
@@ -376,6 +377,42 @@ final class BreaksFeature: ObservableObject, IslandFeature {
                                         localizedName: NSRunningApplication(processIdentifier: pid)?.localizedName)
         callAppCache = (pid, name)
         return name
+    }
+
+    /// Why breaks pause for a call right now, for `call-pause.log` (2026-12-09). Follows `smartPause`'s call checks.
+    private func callPauseCause() -> CallPauseCause? {
+        if let until = debugCallUntil, Date() < until { return .test }
+        guard pauseForMeetings else { return nil }
+        if callHeld {
+            switch callHold.reason {
+            case .recording: return .microphone(app: recorderLabel())
+            case .recorderPlaying: return .stillPlaying(app: recorderLabel())
+            case .camera: return .camera
+            case .afterMicrophone: return .holdAfterMicrophone
+            case .afterCamera: return .holdAfterCamera
+            case .afterAnswer, nil: return .holdAfterAnswer
+            }
+        }
+        if pauseForCalendar && calendarCallInProgress() { return .calendar }
+        return nil
+    }
+
+    /// The recorder's app name, else its bundle ID, else its process number.
+    private func recorderLabel() -> String {
+        if let name = recorderName() { return name }
+        guard let pid = callHold.recorder else { return "An app" }
+        return microphone.processes.first { $0.pid == pid }?.bundleID
+            ?? NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? "Process \(pid)"
+    }
+
+    private var pauseLog = CallPauseLog()
+    private static let pauseLogQueue = DispatchQueue(label: "island.breaks.call-pause-log", qos: .utility)
+
+    private func writePauseLog(_ now: Date) {
+        let lines = pauseLog.update(cause: callPauseCause(), now: now)
+        guard !lines.isEmpty else { return }
+        let url = IslandPaths.callPauseLog()
+        Self.pauseLogQueue.async { CallPauseLog.append(lines, to: url) }
     }
 
     private func smartPause() -> BreakPauseReason {

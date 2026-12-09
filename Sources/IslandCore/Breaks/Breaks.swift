@@ -792,11 +792,26 @@ public struct CallHold: Equatable, Sendable {
     public private(set) var recorder: Int32?
     /// Each recording process: when its current run began and when it was last seen recording.
     private var runs: [Int32: (since: Date, seen: Date)] = [:]
+    /// Why the last `update` said the call holds, for the pause log (2026-12-09); nil when it said no.
+    public private(set) var reason: Reason?
+    /// What gave `lastSignalAt`.
+    private var lastSignal: Reason?
+
+    public enum Reason: Equatable, Sendable {
+        /// An app records now, and has for `sustained` seconds.
+        case recording
+        case camera
+        /// The app that recorded let go of the microphone but still plays audio.
+        case recorderPlaying
+        /// The three minutes after the last microphone use, camera use or answered call.
+        case afterMicrophone, afterCamera, afterAnswer
+    }
 
     public init() {}
 
     public static func == (a: CallHold, b: CallHold) -> Bool {
-        a.lastSignalAt == b.lastSignalAt && a.recorder == b.recorder
+        a.lastSignalAt == b.lastSignalAt && a.recorder == b.recorder && a.reason == b.reason
+            && a.lastSignal == b.lastSignal
             && a.runs.mapValues { [$0.since, $0.seen] } == b.runs.mapValues { [$0.since, $0.seen] }
     }
 
@@ -815,19 +830,32 @@ public struct CallHold: Equatable, Sendable {
         if let first = recorders.first {
             if !(recorder.map(recorders.contains) ?? false) { recorder = first }
             lastSignalAt = now
+            lastSignal = .afterMicrophone
         }
-        if camera { lastSignalAt = now }
-        if !recorders.isEmpty || camera { return true }
+        if camera {
+            lastSignalAt = now
+            lastSignal = .afterCamera
+        }
+        if !recorders.isEmpty || camera {
+            reason = recorders.isEmpty ? .camera : .recording
+            return true
+        }
         if let recorder {
-            if others.contains(where: { $0.pid == recorder && $0.isRunningOutput }) { return true }
+            if others.contains(where: { $0.pid == recorder && $0.isRunningOutput }) {
+                reason = .recorderPlaying
+                return true
+            }
             self.recorder = nil
         }
-        return lastSignalAt.map { now.timeIntervalSince($0) < Self.hold } ?? false
+        let holding = lastSignalAt.map { now.timeIntervalSince($0) < Self.hold } ?? false
+        reason = holding ? lastSignal : nil
+        return holding
     }
 
     /// "Answer call" on a break screen: a call is about to start, so it holds as if the microphone had been used.
     public mutating func answered(now: Date) {
         lastSignalAt = now
+        lastSignal = .afterAnswer
     }
 }
 
