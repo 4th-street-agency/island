@@ -5,6 +5,12 @@ Each tagged version, newest first. Tester disk images are attached to the matchi
 `scripts/release.sh`. Island needs macOS 15 or later. Test builds are not notarized: testers use Open Anyway in
 System Settings, Privacy and Security.
 
+## Unreleased
+
+- When breaks pause for a call, Island writes down why in `~/Library/Application Support/Island/call-pause.log`: the
+  app using the microphone, the camera, a calendar meeting (never its title) or the 3 minute hold after one, then
+  when the pause ends and how long it lasted.
+
 ## 0.10.9 (2026-12-09)
 
 - The Agents usage footer now shows Antigravity's Gemini limits (5 hour and weekly) and Grok Bot's weekly plan
