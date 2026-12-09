@@ -5,7 +5,7 @@ Each tagged version, newest first. Tester disk images are attached to the matchi
 `scripts/release.sh`. Island needs macOS 15 or later. Test builds are not notarized: testers use Open Anyway in
 System Settings, Privacy and Security.
 
-## Unreleased
+## 0.10.10 (2026-12-09)
 
 - When breaks pause for a call, Island writes down why in `~/Library/Application Support/Island/call-pause.log`: the
   app using the microphone, the camera, a calendar meeting (never its title) or the 3 minute hold after one, then
