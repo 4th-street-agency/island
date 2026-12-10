@@ -71,3 +71,35 @@ import Testing
         #expect(!NotCallApps.contains(nil, in: [murmur]))
     }
 }
+
+/// macOS's Now Playing service reads audio to draw its music waveform and shows as recording, with no mic indicator
+/// (call-pause.log, 2026-12-10: it recorded nonstop from 11:14 while Music played and held breaks "on a call" for
+/// almost an hour). It is never a call, whatever the Settings list says.
+@Suite struct SystemNotCallAppsTests {
+    let t0 = Date(timeIntervalSince1970: 1_790_000_000)
+    let island: Int32 = 100
+
+    @Test func theNowPlayingWaveformIsNeverACall() {
+        var hold = CallHold()
+        let service = AudioProcessInput(pid: 1950, isRunningInput: true, bundleID: "com.apple.MediaRemoteUIService")
+        let answers = (0...600).map { s in
+            hold.update(now: t0 + TimeInterval(s), processes: [service], camera: false, excluding: island, notCalls: [])
+        }
+        #expect(!answers.contains(true))
+        #expect(hold.reason == nil)
+    }
+
+    @Test func anEmptySettingsListStillLeavesItOut() {
+        #expect(NotCallApps.contains("com.apple.MediaRemoteUIService", in: []))
+        #expect(!NotCallApps.contains("us.zoom.xos", in: []))
+    }
+}
+
+/// A name made only of invisible characters is no name (MediaRemoteUIService's is a left-to-right mark, and the pause
+/// log read "Breaks paused for a call:  has used the microphone").
+@Suite struct CallAppNameTests {
+    @Test func invisibleCharactersAreNoName() {
+        #expect(CallApps.displayName(bundleID: "com.example.x", localizedName: "\u{200E}") == nil)
+        #expect(CallApps.displayName(bundleID: "com.example.x", localizedName: "\u{200E}Tuple\u{200F} ") == "Tuple")
+    }
+}
