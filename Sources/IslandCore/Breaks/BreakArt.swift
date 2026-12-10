@@ -50,13 +50,14 @@ public enum BreakArt {
 
 /// What a break screen shows behind its content (`breaks.background`).
 public enum BreakBackground: String, CaseIterable, Sendable {
-    case landscapes, dimmedDesktop
+    case landscapes, photos, dimmedDesktop
 
     public static let prefDefault = BreakBackground.landscapes
 
     public var title: String {
         switch self {
         case .landscapes: return "Landscapes"
+        case .photos: return "Your photos"
         case .dimmedDesktop: return "Dimmed desktop"
         }
     }

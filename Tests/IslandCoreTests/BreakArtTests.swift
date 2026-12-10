@@ -25,7 +25,7 @@ struct SeededGenerator: RandomNumberGenerator {
 
     @Test func theSettingDefaultsToLandscapes() {
         #expect(BreakBackground.prefDefault == .landscapes)
-        #expect(BreakBackground.allCases.map(\.title) == ["Landscapes", "Dimmed desktop"])
+        #expect(BreakBackground.allCases.map(\.title) == ["Landscapes", "Your photos", "Dimmed desktop"])
         #expect(BreakBackground(rawValue: "dimmedDesktop") == .dimmedDesktop)
         #expect(SettingsPage.placement(of: .breaksBackground) == .control(.breaks))
         #expect(SettingsPage.placement(of: .breaksArtQueue) == .stored(.breaks))

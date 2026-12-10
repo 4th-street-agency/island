@@ -65,7 +65,7 @@ import Testing
                       .breaksAwayMinutes, .breaksIdlePauseMinutes, .breaksSmartPauseCalendar, .breaksNotCallApps,
                       .breaksMusic, .breaksLiveActivity, .breaksCountdownLead, .breaksOvertimeNudge,
                       .breaksSoundStart, .breaksSoundEnd, .breaksMessage, .breaksBackground, .breaksArtZoom,
-                      .breaksPointerCountdown],
+                      .breaksPointerCountdown, .breaksPhotosSource, .breaksPhotosAlbum],
             .timer: [.timerDefaultMinutes],
             .tray: [.screenshotsToTray, .downloadsEnabled, .dropWhileDragging, .clipboardEnabled,
                     .clipboardRetentionDays, .clipboardIgnoredApps],
@@ -89,7 +89,7 @@ import Testing
             .breaksIdleStop, .breaksTypingQuiet, .breaksTypingMaxWait, .breaksSmartPauseCooldown,
             .breaksStateDay, .breaksStateSnoozes, .breaksStateSkipped, .breaksStatePausedUntil, .breaksStateFocus,
             .breaksStateNumber, .breaksStateLastTaken, .breaksStateMisses, .breaksStateSavedAt,
-            .onboardingCompleted, .heldPermissions, .captureLastArea, .annotateLastTool, .annotateStyles, .breaksArtQueue, .breaksMufflePermission, .breaksPauseMedia, .captureBubbleOrigin,
+            .onboardingCompleted, .heldPermissions, .captureLastArea, .annotateLastTool, .annotateStyles, .breaksArtQueue, .breaksPhotosRotation, .breaksMufflePermission, .breaksPauseMedia, .captureBubbleOrigin,
             .displayName, .edgeAnchors,
         ])
         // Set by dragging the rail's tab, not by a control (Isaac 2026-11-11).
