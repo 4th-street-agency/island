@@ -5,7 +5,7 @@ Each tagged version, newest first. Tester disk images are attached to the matchi
 `scripts/release.sh`. Island needs macOS 15 or later. Test builds are not notarized: testers use Open Anyway in
 System Settings, Privacy and Security.
 
-## Unreleased
+## 0.10.11 (2026-12-10)
 
 - macOS's Now Playing service no longer counts as a call. It reads audio to draw the music waveform, which looks like
   recording, and held breaks paused for almost an hour while music played.
