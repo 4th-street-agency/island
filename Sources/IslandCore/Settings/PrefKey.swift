@@ -114,6 +114,12 @@ public enum PrefKey: String, CaseIterable, Sendable {
     case breaksMessage = "breaks.message"
     /// `BreakBackground` raw value (2026-10-09).
     case breaksBackground = "breaks.background"
+    /// `PhotoSource` raw value: where Your photos draws from (2026-12-10).
+    case breaksPhotosSource = "breaks.photos.source"
+    /// The title of the album chosen when the source is an album.
+    case breaksPhotosAlbum = "breaks.photos.album"
+    /// `PhotoRotation.stored`.
+    case breaksPhotosRotation = "breaks.photos.rotation"
     /// `BreakArtRotation.stored`.
     case breaksArtQueue = "breaks.art.queue"
     /// Whether the landscape slowly zooms over a break (2026-10-09).

@@ -7,5 +7,7 @@
     <!-- Screen recording's microphone and face bubble: without these the hardened runtime denies both, no prompt. -->
     <key>com.apple.security.device.audio-input</key><true/>
     <key>com.apple.security.device.camera</key><true/>
+    <!-- Your photos on the break screen: without this the hardened runtime denies Photos access, no prompt. -->
+    <key>com.apple.security.personal-information.photos-library</key><true/>
 </dict>
 </plist>
