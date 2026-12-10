@@ -15,7 +15,8 @@ final class BreakScreenModel: ObservableObject {
 
     @Published var session: Session?
     @Published var controlsScreen = 0
-    /// The landscape this break shows, or nil for the dimmed desktop. Chosen once per break, shared by every display.
+    /// The landscape or photo this break shows, or nil for the dimmed desktop. Chosen once per break, shared by every
+    /// display.
     @Published var art: String?
 }
 
@@ -74,8 +75,13 @@ final class BreakWindowController {
         generation += 1
         isFadingOut = false
         // Each showing is a new break (a break that interrupts a fade out included), so it takes the next image.
+        // Your photos takes the photo prepared before the break, if one is ready and still in memory; otherwise
+        // (no access, an empty source, a download not done) that break shows a landscape. It never waits on Photos.
         let background = BreakBackground(rawValue: Prefs.string(.breaksBackground)) ?? .prefDefault
-        let slug = background == .landscapes ? BreakArtPicker.shared.next() : nil
+        let photo = background == .photos
+            ? PhotoArtProvider.shared.take().flatMap { BreakArtLibrary.image($0) != nil ? $0 : nil }
+            : nil
+        let slug = BreakArtChoice.key(background: background, photo: photo, landscape: { BreakArtPicker.shared.next() })
         model.art = slug.flatMap { BreakArtLibrary.image($0) != nil ? $0 : nil }
         // The app to hand the keyboard back to afterwards: a regular app, not Island or the login window.
         if previousApp == nil, let frontmost = NSWorkspace.shared.frontmostApplication, frontmost != .current,

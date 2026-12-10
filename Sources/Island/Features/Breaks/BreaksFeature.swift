@@ -64,6 +64,8 @@ final class BreaksFeature: ObservableObject, IslandFeature {
     /// Debug only: the live activity is held back until then (`island://debug?breaks=live`).
     private var liveHiddenUntil: Date?
     private var restored = false
+    /// Background, photo source and album as last synced: a change prepares the next photo.
+    private var photoPrefs: [String]?
     private var sleepObservers: [NSObjectProtocol] = []
     private static let screenLocked = Notification.Name("com.apple.screenIsLocked")
     private static let screenUnlocked = Notification.Name("com.apple.screenIsUnlocked")
@@ -107,6 +109,7 @@ final class BreaksFeature: ObservableObject, IslandFeature {
         pauseForCalendar = Prefs.bool(.breaksSmartPauseCalendar)
         notCallApps = NotCallApps.parse(Prefs.string(.breaksNotCallApps))
         showLive = Prefs.bool(.breaksLiveActivity)
+        syncPhotos()
         let settings = Self.storedSettings()
         let enabled = Prefs.on(.breaksEnabled, .breaks)
         if !restored {
@@ -432,7 +435,8 @@ final class BreaksFeature: ObservableObject, IslandFeature {
         for event in events {
             switch event {
             case .countdownStarted:
-                break
+                // Usually ready since the last break ended; this catches a photo that was not.
+                if PhotoArtProvider.backgroundIsPhotos { PhotoArtProvider.shared.prepare() }
             case .breakStarted:
                 callAppsAtBreakStart = CallApps.playing(AudioProcessWatcher.snapshot())
                 if Prefs.bool(.breaksSoundStart) { NSSound(named: "Glass")?.play() }
@@ -454,6 +458,7 @@ final class BreaksFeature: ObservableObject, IslandFeature {
                 case .nothing: break
                 }
                 resumeMedia(onCall: onCall, now: now)
+                preparePhotoAfterBreak()
                 guard taken else { break }
                 if Prefs.bool(.breaksSoundEnd) { NSSound(named: "Hero")?.play() }
                 peek("Break done", for: 2.5, now: now)
@@ -468,6 +473,28 @@ final class BreaksFeature: ObservableObject, IslandFeature {
         syncOnBreak()
         publishCountdown(now)
         publishLive(now)
+    }
+
+    /// The next break's photo, prepared once this break's screen has faded out: with the countdown off
+    /// (`countdownStarted` never comes) this is what has it ready. Not sooner, because storing it lets go of the
+    /// image the fading screen still draws.
+    private func preparePhotoAfterBreak() {
+        guard PhotoArtProvider.backgroundIsPhotos else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + BreakWindowController.fade + 1) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.onBreak == nil, PhotoArtProvider.backgroundIsPhotos else { return }
+                PhotoArtProvider.shared.prepare()
+            }
+        }
+    }
+
+    /// Your photos chosen at launch, or its background, source or album changed: the next photo is prepared now
+    /// rather than at the next countdown, which may never come (countdown off).
+    private func syncPhotos() {
+        let current = [Prefs.string(.breaksBackground), Prefs.string(.breaksPhotosSource), Prefs.string(.breaksPhotosAlbum)]
+        guard current != photoPrefs else { return }
+        photoPrefs = current
+        if PhotoArtProvider.backgroundIsPhotos { PhotoArtProvider.shared.prepare() }
     }
 
     private func peek(_ title: String, for seconds: TimeInterval, now: Date, symbol: String = IslandSymbols.screenBreak) {
