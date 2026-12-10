@@ -235,7 +235,8 @@ struct BreaksSettings: View {
     private var emptyCaption: String? {
         guard photos.access == .allowed, case .empty(let source) = photos.status,
               source.rawValue == photosSource, source != .album || !photosAlbum.isEmpty else { return nil }
-        return "No landscape photos in \(source.title). Breaks show landscapes until there are some."
+        let name = source == .album ? albums.first(where: { $0.id == photosAlbum })?.title ?? "this album" : source.title
+        return "No landscape photos in \(name). Breaks show landscapes until there are some."
     }
 
     private var muffleCaption: String {
