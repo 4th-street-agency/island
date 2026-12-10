@@ -304,7 +304,8 @@ struct BreaksSettingsPreview: View {
     let live: Bool
     let lead: Double
     let message: String
-    /// `BreakBackground` raw value: the landscapes draw the next break's image under glass, as the break will.
+    /// `BreakBackground` raw value: the landscapes and Your photos draw the next break's image under glass, as the
+    /// break will.
     let background: String
     @State private var countdown: Int? = nil
     /// Seconds since the preview started ticking: the break screen's readout and the capsule's cycle follow it.
@@ -342,7 +343,13 @@ struct BreaksSettingsPreview: View {
         let duration = max(15, Int(shortDuration))
         let session = BreakScreenModel.Session(kind: .short, startedAt: Self.started,
                                                endsAt: Self.started.addingTimeInterval(Double(duration)))
-        let peeked = background == BreakBackground.landscapes.rawValue ? BreakArtPicker.shared.peek() : nil
+        // Your photos shows the prepared photo, else (not ready, no access, an empty source) a landscape, as the
+        // break will.
+        let choice = BreakBackground(rawValue: background) ?? .prefDefault
+        let photo = choice == .photos
+            ? PhotoArtProvider.shared.peekKey().flatMap { BreakArtLibrary.image($0) != nil ? $0 : nil }
+            : nil
+        let peeked = BreakArtChoice.key(background: choice, photo: photo, landscape: { BreakArtPicker.shared.peek() })
         let art = peeked.flatMap { BreakArtLibrary.image($0) != nil ? $0 : nil }
         return BreakArtStage(slug: art, startedAt: Self.started, duration: 3600) {
             ZStack {

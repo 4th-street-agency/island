@@ -30,6 +30,11 @@ struct BreaksSettings: View {
     @AppStorage(PrefKey.breaksMessage.rawValue) private var message = "Look at something far away"
     @AppStorage(PrefKey.breaksBackground.rawValue) private var background = BreakBackground.prefDefault.rawValue
     @AppStorage(PrefKey.breaksArtZoom.rawValue) private var zoom = true
+    @AppStorage(PrefKey.breaksPhotosSource.rawValue) private var photosSource = PhotoSource.prefDefault.rawValue
+    @AppStorage(PrefKey.breaksPhotosAlbum.rawValue) private var photosAlbum = ""
+    @ObservedObject private var photos = PhotoArtProvider.shared
+    /// The user albums, by title, read off the main thread when the source is An album.
+    @State private var albums: [(id: String, title: String)] = []
     /// What Test the muffle last said, in place of the permission caption ("Play some music first").
     @State private var muffleNote: String?
 
@@ -136,8 +141,52 @@ struct BreaksSettings: View {
                     PickerRow(title: "Break background", selection: $background) {
                         ForEach(BreakBackground.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
                     }
-                    ToggleRow(title: "Slowly zoom the landscape", caption: "Off keeps the image still.", isOn: $zoom)
-                        .disabled(background != BreakBackground.landscapes.rawValue)
+                    if background == BreakBackground.photos.rawValue {
+                        PickerRow(title: "Photos from",
+                                  caption: photosSource == PhotoSource.album.rawValue ? nil : emptyCaption,
+                                  selection: $photosSource) {
+                            ForEach(PhotoSource.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
+                        }
+                        if photosSource == PhotoSource.album.rawValue {
+                            PickerRow(title: "Album", caption: emptyCaption, selection: $photosAlbum) {
+                                // None chosen yet, or the chosen album was deleted.
+                                if !albums.contains(where: { $0.id == photosAlbum }) {
+                                    Text("Choose an album").tag(photosAlbum)
+                                }
+                                ForEach(albums, id: \.id) { Text($0.title).tag($0.id) }
+                            }
+                        }
+                        if photos.access != .allowed {
+                            SettingsRow(title: "Island can't see your photos.") {
+                                if photos.access == .notAsked {
+                                    Button("Allow access") { Task { _ = await photos.requestAccess() } }
+                                } else {
+                                    Button("Open Privacy & Security") {
+                                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Photos") {
+                                            NSWorkspace.shared.open(url)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    ToggleRow(title: "Slowly zoom the image", caption: "Off keeps the image still.", isOn: $zoom)
+                        .disabled(background == BreakBackground.dimmedDesktop.rawValue)
+                }
+                // Photos access is asked here and only here: when Your photos is chosen.
+                .onChange(of: background) { _, chosen in
+                    guard chosen == BreakBackground.photos.rawValue else { return }
+                    photos.refreshAccess()
+                    if photos.access == .notAsked { Task { _ = await photos.requestAccess() } }
+                }
+                .onAppear {
+                    // For the preview: the next photo, if it is not ready yet. Never asks for access.
+                    if background == BreakBackground.photos.rawValue { photos.prepare() }
+                }
+                .task(id: "\(background)|\(photosSource)|\(photos.access)") {
+                    guard background == BreakBackground.photos.rawValue,
+                          photosSource == PhotoSource.album.rawValue else { return }
+                    albums = await photos.albums()
                 }
                 SettingsGroup(title: "Sounds") {
                     ToggleRow(title: "Play a sound when a break starts", isOn: $soundStart)
@@ -180,6 +229,13 @@ struct BreaksSettings: View {
         Binding(get: { BreakMusic.setting(stored: music,
                                           legacyPauseMedia: UserDefaults.standard.object(forKey: PrefKey.breaksPauseMedia.rawValue) as? Bool) },
                 set: { music = $0.rawValue })
+    }
+
+    /// The source has no landscape photos: said under the source (or the album, once one is chosen).
+    private var emptyCaption: String? {
+        guard photos.access == .allowed, case .empty(let source) = photos.status,
+              source.rawValue == photosSource, source != .album || !photosAlbum.isEmpty else { return nil }
+        return "No landscape photos in \(source.title). Breaks show landscapes until there are some."
     }
 
     private var muffleCaption: String {
