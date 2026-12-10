@@ -5,7 +5,7 @@ Each tagged version, newest first. Tester disk images are attached to the matchi
 `scripts/release.sh`. Island needs macOS 15 or later. Test builds are not notarized: testers use Open Anyway in
 System Settings, Privacy and Security.
 
-## Unreleased
+## 0.10.12 (2026-12-10)
 
 - Breaks can show your own photos. In Settings, Breaks, Break background, choose Your photos, then Favorites, an
   album or all photos. Island uses landscape photos only, skips screenshots, and never copies or changes them.
