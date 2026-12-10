@@ -27,7 +27,10 @@ public enum CallApps {
     /// own name without its helper part ("Google Chrome Helper (Renderer)" is Google Chrome). nil when unknown.
     public static func displayName(bundleID: String?, localizedName: String?) -> String? {
         if let name = knownName(bundleID: bundleID) { return name }
-        guard var name = localizedName?.trimmingCharacters(in: .whitespaces), !name.isEmpty else { return nil }
+        // Invisible marks count as nothing (MediaRemoteUIService's name is only a left-to-right mark).
+        let invisible = CharacterSet.whitespacesAndNewlines.union(.controlCharacters)
+        guard var name = localizedName.map({ String(String.UnicodeScalarView($0.unicodeScalars.filter { !invisible.contains($0) || $0 == " " })) })?
+                .trimmingCharacters(in: .whitespaces), !name.isEmpty else { return nil }
         if let helper = name.range(of: " Helper") { name = String(name[..<helper.lowerBound]) }
         return name.isEmpty ? nil : name
     }
@@ -55,9 +58,14 @@ public enum NotCallApps {
         Set(raw.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty })
     }
 
-    /// Whether this bundle ID is one of `ids` or a helper of one ("com.anysphere.sand.helper").
+    /// macOS services that record without being a call, left out whatever the Settings list says. The Now Playing
+    /// service reads audio to draw its music waveform, with no mic indicator (call-pause.log, 2026-12-10).
+    public static let system: Set<String> = ["com.apple.MediaRemoteUIService"]
+
+    /// Whether this bundle ID is a `system` service, one of `ids` or a helper of one ("com.anysphere.sand.helper").
     public static func contains(_ bundleID: String?, in ids: Set<String>) -> Bool {
         guard let bundleID else { return false }
-        return ids.contains(bundleID) || ids.contains { bundleID.hasPrefix($0 + ".") }
+        let all = ids.union(system)
+        return all.contains(bundleID) || all.contains { bundleID.hasPrefix($0 + ".") }
     }
 }
