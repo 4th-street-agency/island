@@ -23,6 +23,8 @@
     <key>NSMicrophoneUsageDescription</key><string>Island records your voice with your screen recordings.</string>
     <key>NSCameraUsageDescription</key><string>Island shows your camera in a bubble on your screen recordings.</string>
     <key>NSAudioCaptureUsageDescription</key><string>Island lowers and muffles what is playing during your screen breaks.</string>
+    <key>NSPhotoLibraryUsageDescription</key>
+    <string>Island shows photos from your library on the break screen. It never changes or copies them.</string>
     <key>NSBluetoothAlwaysUsageDescription</key>
     <string>Island shows which headphones are connected and how much charge they have left.</string>
     <key>CFBundleURLTypes</key>
