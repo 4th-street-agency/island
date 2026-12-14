@@ -521,6 +521,9 @@ struct TrackpadSettings: View {
     @AppStorage(PrefKey.trackpadSensitivity.rawValue) private var sensitivity = 1.0
     @AppStorage(PrefKey.trackpadEdgeWidth.rawValue) private var edgeWidth = 0.08
     @AppStorage(PrefKey.trackpadPressFirmness.rawValue) private var firmness = TrackpadFirmness.prefDefault.rawValue
+    @AppStorage(PrefKey.trackpadLayoutTwo.rawValue) private var layoutTwo = false
+    @AppStorage(PrefKey.trackpadLayoutThree.rawValue) private var layoutThree = false
+    @AppStorage(PrefKey.trackpadLayoutFour.rawValue) private var layoutFour = false
     @State private var trusted = AXIsProcessTrusted()
 
     var body: some View {
@@ -542,6 +545,11 @@ struct TrackpadSettings: View {
                         Text(level.title).tag(level.rawValue)
                     }
                 }
+            }
+            SettingsGroup {
+                ToggleRow(title: "Two windows", isOn: $layoutTwo)
+                ToggleRow(title: "Three windows", isOn: $layoutThree)
+                ToggleRow(title: "Four windows", isOn: $layoutFour)
             }
             if !trusted {
                 SettingsGroup {

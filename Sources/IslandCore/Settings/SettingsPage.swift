@@ -153,7 +153,7 @@ extension SettingsPage {
         case .hudEnabled, .hudHideSystem, .hudShowFocus:
             return .control(.hud)
         case .trackpadVolume, .trackpadBrightness, .trackpadTapPlayPause, .trackpadTapMute, .trackpadSensitivity,
-             .trackpadEdgeWidth, .trackpadPressFirmness:
+             .trackpadEdgeWidth, .trackpadPressFirmness, .trackpadLayoutTwo, .trackpadLayoutThree, .trackpadLayoutFour:
             return .control(.trackpad)
         case .powerAlerts, .lowBatteryThreshold, .accessoriesEnabled, .airPodsMaxColor:
             return .control(.power)

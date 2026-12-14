@@ -32,7 +32,7 @@ import Testing
         for key in SettingsPage.trackpad.controlKeys {
             #expect(key.rawValue.hasPrefix("trackpad."), "\(key)")
         }
-        #expect(SettingsPage.trackpad.controlKeys.count == 7)
+        #expect(SettingsPage.trackpad.controlKeys.count == 10)
     }
 
     @Test func eachCaptureActionHasItsShortcutKey() {
@@ -87,7 +87,8 @@ import Testing
                        .captureRecordSystemAudio, .captureRecordCamera],
             .hud: [.hudEnabled, .hudHideSystem, .hudShowFocus],
             .trackpad: [.trackpadVolume, .trackpadBrightness, .trackpadTapPlayPause, .trackpadTapMute,
-                        .trackpadSensitivity, .trackpadEdgeWidth, .trackpadPressFirmness],
+                        .trackpadSensitivity, .trackpadEdgeWidth, .trackpadPressFirmness,
+                        .trackpadLayoutTwo, .trackpadLayoutThree, .trackpadLayoutFour],
             .power: [.powerAlerts, .lowBatteryThreshold, .accessoriesEnabled, .airPodsMaxColor],
             .about: [],
         ]
