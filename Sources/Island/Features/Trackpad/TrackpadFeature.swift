@@ -49,7 +49,6 @@ final class TrackpadFeature: IslandFeature {
 
     func syncWithPrefs() {
         options = Prefs.trackpadOptions()
-        TrackpadDiagnostics.shared.synced(options: options, featureOn: FeatureSwitch.trackpad.isOn)
         let wanted = FeatureSwitch.trackpad.isOn && options.anyEnabled
         // Only asked when wanted, so MultitouchSupport is never loaded while the feature is off.
         let want = wanted && MultitouchBridge.isAvailable
@@ -64,16 +63,14 @@ final class TrackpadFeature: IslandFeature {
             return
         }
         if !running { start() }
-        apply(diagnosed("options update") { $0.update(options: options) })
+        apply(recognizer.update(options: options))
     }
 
     private func start() {
         // A debug slide queued while off must not feed the new recognizer.
         cancelDebugSlide()
         running = true
-        TrackpadDiagnostics.shared.event("feature start")
         recognizer = TrackpadGestureRecognizer(options: options)
-        TrackpadDiagnostics.shared.observe(state: recognizer.stateName, trigger: "feature start (new recognizer)")
         if bridge == nil {
             let made = MultitouchBridge { [weak self] frame in self?.handle(frame) }
             made.onRescan = { [weak self] in self?.releaseEverything() }
@@ -111,8 +108,7 @@ final class TrackpadFeature: IslandFeature {
     /// even if nothing was engaged. Safe to call any number of times (the app calls it again on quit).
     func stop() {
         cancelDebugSlide()
-        TrackpadDiagnostics.shared.event("feature stop")
-        apply(diagnosed("feature stop") { $0.reset() })
+        apply(recognizer.reset())
         bridge?.stop()
         for monitor in monitors { NSEvent.removeMonitor(monitor) }
         monitors = []
@@ -127,58 +123,39 @@ final class TrackpadFeature: IslandFeature {
     // MARK: Inputs
 
     private func handle(_ frame: TrackpadFrame) {
-        guard running else { TrackpadDiagnostics.shared.dropped(.featureNotRunning); return }
-        TrackpadDiagnostics.shared.handled(frame)
-        apply(diagnosed("frame", frame) { $0.handle(frame) })
+        guard running else { return }
+        apply(recognizer.handle(frame))
     }
 
     private func buttonDown() {
-        TrackpadDiagnostics.shared.buttonDown()
-        apply(diagnosed("button down") { $0.buttonDown() })
+        apply(recognizer.buttonDown())
     }
 
     private func tick() {
-        let now = ProcessInfo.processInfo.systemUptime
-        TrackpadDiagnostics.shared.tick(now: now)
-        let actions = diagnosed("watchdog tick") { $0.tick(now: now) }
-        if actions.contains(.release) { TrackpadDiagnostics.shared.tickReleased() }
-        apply(actions)
+        apply(recognizer.tick(now: ProcessInfo.processInfo.systemUptime))
         // The pointer is only ever detached while a slide is engaged; anything else is a missed release.
         if pointerDetached, !recognizer.isSliding { endSlide() }
     }
 
     private func willSleep() {
-        TrackpadDiagnostics.shared.event("will sleep")
         releaseEverything()
         bridge?.stop()
     }
 
     private func didWake() {
-        TrackpadDiagnostics.shared.event("did wake (running: \(running))")
         guard running else { return }
         bridge?.rescan()
     }
 
     /// A lift may never arrive (sleep, a device rescan): forget the gesture and release.
     private func releaseEverything() {
-        apply(diagnosed("release everything (rescan, sleep or debug cancel)") { $0.reset() })
+        apply(recognizer.reset())
         endSlide()
-    }
-
-    /// TEMPORARY diagnostics: runs one recognizer call and logs any state change with its cause. A change made by a
-    /// call that is not wrapped (the debug slide) is logged first, as "elsewhere".
-    private func diagnosed(_ trigger: String, _ frame: TrackpadFrame? = nil,
-                           _ call: (inout TrackpadGestureRecognizer) -> [TrackpadAction]) -> [TrackpadAction] {
-        TrackpadDiagnostics.shared.observe(state: recognizer.stateName, trigger: "elsewhere (debug slide)")
-        let actions = call(&recognizer)
-        TrackpadDiagnostics.shared.observe(state: recognizer.stateName, trigger: trigger, frame: frame)
-        return actions
     }
 
     // MARK: Actions
 
     private func apply(_ actions: [TrackpadAction]) {
-        TrackpadDiagnostics.shared.actions(actions)
         for action in actions {
             switch action {
             case .engage(let edge):

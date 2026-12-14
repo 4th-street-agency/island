@@ -249,12 +249,3 @@ public struct TrackpadGestureRecognizer: Sendable {
         corner == .topLeft ? options.tapPlayPause : options.tapMute
     }
 }
-
-// TEMPORARY diagnostics (2026-12-13 live bug): read only, pure. Revert with the diagnostics commit.
-extension TrackpadGestureRecognizer {
-    /// The current state's case name (idle, blocked, sliding or a candidate), for the trackpad diagnostics log.
-    public var stateName: String {
-        let described = String(describing: state)
-        return described.split(separator: "(", maxSplits: 1).first.map(String.init) ?? described
-    }
-}
