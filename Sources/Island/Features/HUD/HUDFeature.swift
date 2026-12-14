@@ -131,8 +131,10 @@ final class HUDFeature: IslandFeature {
     private var muteListener: AudioObjectPropertyListenerBlock?
     private var deviceListener: AudioObjectPropertyListenerBlock?
     private var keyTap: MediaKeyTap?
-    /// The last level Island set itself and showed (`showIslandChange`), with when, so the listeners skip its echo.
+    /// The last level Island set itself (`noteIslandChange`), with when, so the listeners skip its echo.
     private var lastIslandChange: (change: MediaKeyTap.Change, at: Date)?
+    /// The id of the HUD activity last sent: `hudID`, or `EdgeChips.trackpadHUDID` for a slide's.
+    private var shownHUDID: String?
     private lazy var focusWatcher = FocusBannerWatcher { [weak self] change in self?.showFocus(change) }
     private var trustTimer: Timer?
     private var revokeTimer: Timer?
@@ -145,6 +147,8 @@ final class HUDFeature: IslandFeature {
     private static let focusOffTintHex = "#8E8E93"
     /// How long the CoreAudio listener and the brightness poll ignore the value the tap or a trackpad slide just set.
     private static let echoWindow: TimeInterval = 0.2
+    /// The HUD for a key press or a change made outside Island.
+    private nonisolated static let hudID = "hud"
 
     init(hub: ActivityHub) {
         self.hub = hub
@@ -255,22 +259,39 @@ final class HUDFeature: IslandFeature {
     /// The tap already set the level; show exactly that value and remember it so the listeners do not show it again.
     private func keyTapChanged(_ change: MediaKeyTap.Change) {
         guard running else { return }
-        showIslandChange(change)
+        showIslandChange(change, id: Self.hudID)
     }
 
-    /// Island set this level itself (the key tap or a trackpad slide): show exactly that value and remember it so the
-    /// CoreAudio listener and the brightness poll do not show it again. Shows even while this feature is off, since
-    /// it is a trackpad slide's only feedback.
+    /// A trackpad slide or the Mute corner set this level: show exactly that value and remember it so the CoreAudio
+    /// listener and the brightness poll do not show it again. Shows even while this feature is off, since it is the
+    /// fallback when macOS's overlay cannot show it. Its id, `EdgeChips.trackpadHUDID`, keeps it in the menu bar
+    /// beside a native Dynamic Island, which never shows a level set in code (osd REPORT.md, 2026-12-13).
     func showIslandChange(_ change: MediaKeyTap.Change) {
+        showIslandChange(change, id: EdgeChips.trackpadHUDID)
+    }
+
+    /// Remembers a level Island set itself, exactly as `showIslandChange` does, without showing it: for a level macOS's
+    /// own overlay showed, or one no overlay update was due for, so the listeners still skip its echo.
+    func noteIslandChange(_ change: MediaKeyTap.Change) {
         lastIslandChange = (change, Date())
         switch change {
         case let .volume(level, muted):
             lastVolume = level
             lastMuted = muted
-            show(title: "Volume", level: Double(level), symbol: HUDSymbols.volume(level: Double(level), muted: muted), muted: muted)
         case let .brightness(level, display):
             lastBrightness[display] = level
-            show(title: "Brightness", level: Double(level), symbol: HUDSymbols.brightness(level: Double(level)), muted: false)
+        }
+    }
+
+    private func showIslandChange(_ change: MediaKeyTap.Change, id: String) {
+        noteIslandChange(change)
+        switch change {
+        case let .volume(level, muted):
+            show(id: id, title: "Volume", level: Double(level), symbol: HUDSymbols.volume(level: Double(level), muted: muted),
+                 muted: muted)
+        case let .brightness(level, _):
+            show(id: id, title: "Brightness", level: Double(level), symbol: HUDSymbols.brightness(level: Double(level)),
+                 muted: false)
         }
     }
 
@@ -364,7 +385,7 @@ final class HUDFeature: IslandFeature {
     }
 
     /// The levels Island set within `echoWindow`: the key tap's own record (set on its thread, so it is there even
-    /// before its hop to main) and the last change shown through `showIslandChange` (a trackpad slide, or the tap).
+    /// before its hop to main) and the last change noted through `noteIslandChange` (a trackpad slide, or the tap).
     private func recentIslandChanges() -> [MediaKeyTap.Change] {
         var changes: [MediaKeyTap.Change] = []
         if let change = keyTap?.recentChange(within: Self.echoWindow) { changes.append(change) }
@@ -383,11 +404,14 @@ final class HUDFeature: IslandFeature {
             tintHex: change.isOn ? Self.focusTintHex : Self.focusOffTintHex)))
     }
 
-    private func show(title: String, level: Double, symbol: String, muted: Bool) {
+    private func show(id: String = hudID, title: String, level: Double, symbol: String, muted: Bool) {
         SystemHUDSuppressor.shared.reassert()
+        // One HUD at a time: a slide's HUD replaces the system's and the other way round.
+        if let shownHUDID, shownHUDID != id { hub.send(.remove(id: shownHUDID)) }
+        shownHUDID = id
         let now = Date()
         hub.send(.upsert(LiveActivity(
-            id: "hud", kind: .hud, presentation: .compactWide, startedAt: now, expiresAt: now.addingTimeInterval(1.5),
+            id: id, kind: .hud, presentation: .compactWide, startedAt: now, expiresAt: now.addingTimeInterval(1.5),
             title: title, subtitle: muted ? "Muted" : "\(Int((level * 100).rounded()))%", symbol: symbol,
             progress: muted ? 0 : level)))
     }

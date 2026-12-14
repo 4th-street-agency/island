@@ -15,7 +15,6 @@ public struct TrackpadOptions: Equatable, Sendable {
     public var brightness: Bool
     public var tapPlayPause: Bool
     public var tapMute: Bool
-    public var sensitivity: Double
     public var edgeWidth: Double
     /// How firm a press arms a gesture.
     public var firmness: TrackpadFirmness
@@ -26,20 +25,18 @@ public struct TrackpadOptions: Equatable, Sendable {
     public var layoutThree: Bool
     public var layoutFour: Bool
 
-    public static let sensitivityRange: ClosedRange<Double> = 0.5...2.0
     public static let edgeWidthRange: ClosedRange<Double> = 0.05...0.15
 
     public static let defaults = TrackpadOptions(volume: true, brightness: true, tapPlayPause: false, tapMute: false,
-                                                 sensitivity: 1.0, edgeWidth: 0.08, firmness: .deep, forceGate: true)
+                                                 edgeWidth: 0.08, firmness: .deep, forceGate: true)
 
-    public init(volume: Bool, brightness: Bool, tapPlayPause: Bool, tapMute: Bool, sensitivity: Double, edgeWidth: Double,
+    public init(volume: Bool, brightness: Bool, tapPlayPause: Bool, tapMute: Bool, edgeWidth: Double,
                 firmness: TrackpadFirmness = .deep, forceGate: Bool = true,
                 layoutTwo: Bool = false, layoutThree: Bool = false, layoutFour: Bool = false) {
         self.volume = volume
         self.brightness = brightness
         self.tapPlayPause = tapPlayPause
         self.tapMute = tapMute
-        self.sensitivity = Self.clamp(sensitivity, Self.sensitivityRange, fallback: 1.0)
         self.edgeWidth = Self.clamp(edgeWidth, Self.edgeWidthRange, fallback: 0.08)
         self.firmness = firmness
         self.forceGate = forceGate

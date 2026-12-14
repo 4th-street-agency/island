@@ -31,8 +31,8 @@ public struct TrackpadFrame: Equatable, Sendable {
 
 public enum TrackpadAction: Equatable, Sendable {
     case engage(TrackpadEdge)
-    /// `travel` is the finger's `y` minus the `y` where the slide engaged.
-    case slide(TrackpadEdge, travel: Double)
+    /// `y` is the sliding finger's `y` in that frame (0 bottom, 1 top).
+    case slide(TrackpadEdge, y: Double)
     case release
     case tap(TrackpadCorner)
     /// The force gate armed: a deep press in a zone. The pointer holds still and clicks are swallowed until `.disarm`.
@@ -57,8 +57,8 @@ public enum TrackpadHoldPhase: Sendable, Equatable {
 /// `options.firmness.armThreshold`, which returns `.arm`. Moving `slideTravel` from the landing point before that makes
 /// it pointer motion until every finger lifts. Once armed the press stays armed at any lighter pressure until it lifts
 /// (or reads under `TrackpadPressure.releaseFloor`), and every way it ends returns `.disarm`, after `.release` when it
-/// was sliding. An armed slide measures its travel from the arm point; an armed corner taps on lift, under
-/// `tapMaxMovement` from the arm point and within `forceTapMaxHold` of arming.
+/// was sliding. An armed slide engages by its travel from the arm point and then reports the finger's `y`; an armed
+/// corner taps on lift, under `tapMaxMovement` from the arm point and within `forceTapMaxHold` of arming.
 public struct TrackpadGestureRecognizer: Sendable {
     public static let slideTravel = 0.04
     public static let horizontalRatio = 0.5
@@ -90,7 +90,7 @@ public struct TrackpadGestureRecognizer: Sendable {
         /// clears `maxDx` and the tap's `maxMove`, so everything after is measured from the arm point.
         case slideCandidate(id: Int32, edge: TrackpadEdge, landX: Double, landY: Double, maxDx: Double, tap: CornerTap?,
                             armedAt: TimeInterval?)
-        case sliding(id: Int32, edge: TrackpadEdge, engageY: Double, armed: Bool)
+        case sliding(id: Int32, edge: TrackpadEdge, armed: Bool)
         /// Arming moves the landing point and clears `maxMove` as for a slide candidate.
         case tapCandidate(id: Int32, corner: TrackpadCorner, landX: Double, landY: Double, landTime: TimeInterval,
                           maxMove: Double, armedAt: TimeInterval?)
@@ -117,7 +117,7 @@ public struct TrackpadGestureRecognizer: Sendable {
         switch state {
         case .idle:
             return .idle
-        case .blocked(let armed), .sliding(_, _, _, let armed):
+        case .blocked(let armed), .sliding(_, _, let armed):
             return armed ? .armed : .idle
         case .slideCandidate(_, _, _, _, _, _, let armedAt), .tapCandidate(_, _, _, _, _, _, let armedAt):
             if armedAt != nil { return .armed }
@@ -196,7 +196,7 @@ public struct TrackpadGestureRecognizer: Sendable {
                 // Decided once, the first time the vertical travel is reached: mostly vertical engages, else the
                 // finger is pointer motion (or, armed, inert) until it lifts.
                 if maxDx < Self.horizontalRatio * dy {
-                    state = .sliding(id: id, edge: edge, engageY: c.y, armed: armed)
+                    state = .sliding(id: id, edge: edge, armed: armed)
                     return [.engage(edge)]
                 }
                 state = .blocked(armed: armed)
@@ -209,7 +209,7 @@ public struct TrackpadGestureRecognizer: Sendable {
             state = .slideCandidate(id: id, edge: edge, landX: landX, landY: landY, maxDx: maxDx, tap: tap,
                                     armedAt: armedAt)
             return []
-        case .sliding(let id, let edge, let engageY, let armed):
+        case .sliding(let id, let edge, let armed):
             guard let c = contacts.first(where: { $0.id == id }) else {
                 let lifted = contacts.isEmpty
                 // Another finger still down keeps an armed press armed until it lifts too.
@@ -220,7 +220,7 @@ public struct TrackpadGestureRecognizer: Sendable {
                 state = .blocked(armed: false)
                 return [.release, .disarm]
             }
-            return [.slide(edge, travel: c.y - engageY)]
+            return [.slide(edge, y: c.y)]
         case .tapCandidate(let id, let corner, let landX, let landY, let landTime, let maxMove, let armedAt):
             guard let c = contacts.first(where: { $0.id == id }) else {
                 let lifted = contacts.isEmpty
@@ -284,7 +284,7 @@ public struct TrackpadGestureRecognizer: Sendable {
             guard silent > Self.candidateWatchdog else { return [] }
             state = .idle
             return []
-        case .sliding(_, _, _, let armed):
+        case .sliding(_, _, let armed):
             guard silent > Self.slideWatchdog else { return [] }
             state = .idle
             return armed ? [.release, .disarm] : [.release]
@@ -312,7 +312,7 @@ public struct TrackpadGestureRecognizer: Sendable {
         case .tapCandidate(_, let corner, _, _, _, _, let armedAt):
             if !enabled(corner) { state = .blocked(armed: armedAt != nil) }
             return []
-        case .sliding(_, let edge, _, let armed):
+        case .sliding(_, let edge, let armed):
             if !enabled(edge) {
                 state = .blocked(armed: armed)
                 return [.release]

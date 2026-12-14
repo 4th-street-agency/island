@@ -5,7 +5,7 @@ import Testing
 @Suite("Trackpad force gate") struct TrackpadForceGateTests {
     /// Every edge and corner on, gated, Deep (arms at 500).
     private let gated = TrackpadOptions(volume: true, brightness: true, tapPlayPause: true, tapMute: true,
-                                        sensitivity: 1, edgeWidth: 0.08, firmness: .deep, forceGate: true)
+                                        edgeWidth: 0.08, firmness: .deep, forceGate: true)
 
     /// One frame; each contact is (id, x, y, pressure).
     private func f(_ t: Double, _ contacts: (Int32, Double, Double, Double)...) -> TrackpadFrame {
@@ -57,11 +57,11 @@ import Testing
         var r = engaged()
         for (i, y) in [0.50, 0.60, 0.70].enumerated() {
             let out = r.handle(f(0.2 + 0.01 * Double(i), (1, 0.96, y, 50)))
-            guard case .slide(.right, let travel)? = out.first, out.count == 1 else {
+            guard case .slide(.right, let slideY)? = out.first, out.count == 1 else {
                 Issue.record("unexpected \(out)")
                 return
             }
-            #expect(abs(travel - (y - 0.44)) < 1e-9)
+            #expect(abs(slideY - y) < 1e-9)
         }
         #expect(r.isArmed)
     }
@@ -300,10 +300,10 @@ import Testing
         #expect(r.handle(f(0.15, (1, 0.96, 0.46, 300))) == [])
         #expect(r.handle(f(0.2, (1, 0.96, 0.47, 300))) == [.engage(.right)])
         let out = r.handle(f(0.25, (1, 0.96, 0.57, 300)))
-        guard case .slide(.right, let travel)? = out.first, out.count == 1 else {
+        guard case .slide(.right, let y)? = out.first, out.count == 1 else {
             Issue.record("unexpected \(out)")
             return
         }
-        #expect(abs(travel - 0.10) < 1e-9)
+        #expect(abs(y - 0.57) < 1e-9)
     }
 }

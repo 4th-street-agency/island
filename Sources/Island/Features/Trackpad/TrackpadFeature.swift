@@ -6,7 +6,9 @@ import IslandCore
 import os
 
 /// Trackpad edge controls: one finger along the right edge sets the output volume, along the left edge the
-/// brightness, and optional corner taps toggle Play/Pause and Mute, with the island's HUD showing the result.
+/// brightness, and optional corner taps toggle Play/Pause and Mute. The level follows where the finger is on the edge
+/// (`TrackpadLevel.mapped(y:)`), easing in from the system level over `TrackpadSlideLevel.easeDuration` when a slide
+/// engages, and `OSDPresenter` shows it (macOS's own overlay, else the island's HUD) at most 30 times a second.
 ///
 /// Force gate: every gesture waits for a deep press. Frames go from `MultitouchBridge` straight into `TrackpadInput`
 /// on the MultitouchSupport thread; `TrackpadClickTap` asks the same input, on its own thread, whether each click
@@ -22,8 +24,8 @@ import os
 @MainActor
 final class TrackpadFeature: IslandFeature {
     private enum SlideTarget {
-        case volume(AudioObjectID, start: Double)
-        case brightness(CGDirectDisplayID, start: Double)
+        case volume(AudioObjectID)
+        case brightness(CGDirectDisplayID)
     }
 
     private let hud: HUDFeature
@@ -46,6 +48,15 @@ final class TrackpadFeature: IslandFeature {
     /// What the engaged slide changes; nil while no slide is engaged, or when there is nothing it can change.
     private var target: SlideTarget?
     private var lastApplied: Double?
+    /// The engaged slide's eased level; nil while no slide with a target is engaged.
+    private var slideLevel: TrackpadSlideLevel?
+    /// The last level the engaged slide applied, as the system reports it; what the throttle's levels stand for.
+    private var lastChange: MediaKeyTap.Change?
+    private var throttle = TrackpadOSDThrottle()
+    /// Steps the ease and shows throttled levels at 60 Hz while a slide is engaged.
+    private var slideTimer: Timer?
+    /// Made on the first level shown, so OSD.framework is not loaded while the feature stays off.
+    private lazy var osd = OSDPresenter(hud: hud)
     private var pointerDetached = false
     /// A press is armed (between `.arm` and `.disarm` as applied here), and where the pointer was when it armed.
     private var armed = false
@@ -60,6 +71,7 @@ final class TrackpadFeature: IslandFeature {
     /// The watchdog tick; the recognizer drops a candidate whose frames stopped 0.3 s ago and releases a slide whose
     /// frames stopped 1.5 s ago (`TrackpadGestureRecognizer.slideWatchdog`, a default to tune on hardware).
     private static let tickInterval: TimeInterval = 0.1
+    private static let slideStepInterval: TimeInterval = 1.0 / 60
     private static let trustInterval: TimeInterval = 2
     /// The debug slide's device key and pressure (above every arm threshold).
     private static let debugDevice = -1
@@ -257,16 +269,21 @@ final class TrackpadFeature: IslandFeature {
                 detachPointer()
                 NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
             case .engage(let edge):
-                target = begin(edge)
-                lastApplied = nil
+                finishSlide()
+                if let begun = begin(edge) {
+                    target = begun.target
+                    slideLevel = TrackpadSlideLevel(start: begun.start)
+                    startSlideTimer()
+                }
                 // Ungated, only with something to change: with no settable output or display the pointer stays free.
                 // Gated, the arm already detached it.
                 if target != nil, !armed { detachPointer() }
-            case .slide(_, let travel):
-                slide(travel: travel)
+            case .slide(_, let y):
+                let now = ProcessInfo.processInfo.systemUptime
+                slideLevel?.follow(y: y, at: now)
+                step(now: now)
             case .release:
-                target = nil
-                lastApplied = nil
+                finishSlide()
                 // An armed press keeps the pointer until it disarms.
                 if !armed { reattachPointer() }
             case .disarm:
@@ -283,9 +300,31 @@ final class TrackpadFeature: IslandFeature {
 
     /// The one place a slide ends outside the action stream. Idempotent; disarms and always reattaches the pointer.
     private func endSlide() {
+        finishSlide()
+        disarm()
+    }
+
+    /// Ends the engaged slide where it is: stops the timer, shows the level the throttle still held, and forgets the
+    /// slide. The level reached stays; a lift during the ease never jumps to the finger's level. Idempotent.
+    private func finishSlide() {
+        slideTimer?.invalidate()
+        slideTimer = nil
+        // `finish` also resets the throttle for the next slide.
+        if let level = throttle.finish() { showOverlay(level) }
+        slideLevel = nil
+        lastChange = nil
         target = nil
         lastApplied = nil
-        disarm()
+    }
+
+    /// Common modes, so the ease still runs while a menu or a drag holds the run loop in tracking mode.
+    private func startSlideTimer() {
+        slideTimer?.invalidate()
+        let timer = Timer(timeInterval: Self.slideStepInterval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.step(now: ProcessInfo.processInfo.systemUptime) }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        slideTimer = timer
     }
 
     /// Puts the pointer back where it was when the press armed (if it moved), then reattaches it. Always reattaches.
@@ -300,15 +339,16 @@ final class TrackpadFeature: IslandFeature {
         reattachPointer()
     }
 
-    private func begin(_ edge: TrackpadEdge) -> SlideTarget? {
+    /// What an edge changes and its level now, where the ease starts; nil when there is nothing it can change.
+    private func begin(_ edge: TrackpadEdge) -> (target: SlideTarget, start: Double)? {
         switch edge {
         case .right:
             guard let device = AudioOutput.defaultDevice(), AudioOutput.canSetVolume(device),
                   let level = AudioOutput.volume(of: device) else { return nil }
-            return .volume(device, start: Double(level))
+            return (.volume(device), Double(level))
         case .left:
             guard let display = Self.brightnessDisplay(), let level = DisplayBrightness.level(of: display) else { return nil }
-            return .brightness(display, start: Double(level))
+            return (.brightness(display), Double(level))
         }
     }
 
@@ -325,28 +365,54 @@ final class TrackpadFeature: IslandFeature {
         return DisplayBrightness.canChange(main) ? main : nil
     }
 
-    private func slide(travel: Double) {
-        guard let target else { return }
+    /// Applies the eased level at `now` when it moved a step, notes it with the HUD (so the CoreAudio listener and the
+    /// brightness poll skip its echo) and offers it to the throttle; then shows whatever the throttle has due.
+    private func step(now: TimeInterval) {
+        if let target, let level = slideLevel?.level(at: now),
+           TrackpadLevel.shouldApply(previous: lastApplied, next: level),
+           let change = write(level, to: target) {
+            lastChange = change
+            hud.noteIslandChange(change)
+            if let shown = throttle.offer(Self.level(of: change), at: now) { showOverlay(shown) }
+        }
+        if let due = throttle.due(at: now) { showOverlay(due) }
+    }
+
+    /// Writes `level` to the slide's output or display; the change as the system then reports it, nil when the write
+    /// failed.
+    private func write(_ level: Double, to target: SlideTarget) -> MediaKeyTap.Change? {
+        let previous = lastApplied ?? slideLevel?.start ?? level
+        lastApplied = level
         switch target {
-        case let .volume(device, start):
-            let level = TrackpadLevel.level(start: start, travel: travel, sensitivity: options.sensitivity)
-            guard TrackpadLevel.shouldApply(previous: lastApplied, next: level) else { return }
-            lastApplied = level
-            guard AudioOutput.setVolume(Float(level), on: device) else { return }
-            // Like the volume up key: sliding up above 0 unmutes; sliding down, or to 0, does not.
-            if travel > 0, level > 0, AudioOutput.isMuted(device), AudioOutput.canMute(device) {
+        case let .volume(device):
+            guard AudioOutput.setVolume(Float(level), on: device) else { return nil }
+            // Like the volume up key: a level rising above 0 unmutes; falling, or reaching 0, does not.
+            if TrackpadLevel.shouldUnmute(from: previous, to: level), AudioOutput.isMuted(device),
+               AudioOutput.canMute(device) {
                 AudioOutput.setMuted(false, on: device)
             }
-            let shown = AudioOutput.volume(of: device) ?? Float(level)
-            hud.showIslandChange(.volume(shown, muted: AudioOutput.isMuted(device)))
-        case let .brightness(display, start):
-            let level = TrackpadLevel.level(start: start, travel: travel, sensitivity: options.sensitivity)
-            guard TrackpadLevel.shouldApply(previous: lastApplied, next: level) else { return }
-            lastApplied = level
-            guard DisplayBrightness.set(Float(level), on: display) else { return }
+            return .volume(AudioOutput.volume(of: device) ?? Float(level), muted: AudioOutput.isMuted(device))
+        case let .brightness(display):
+            guard DisplayBrightness.set(Float(level), on: display) else { return nil }
             // The level the display reports, so the brightness poll's echo check matches what it will read.
-            let shown = DisplayBrightness.level(of: display) ?? Float(level)
-            hud.showIslandChange(.brightness(shown, display: display))
+            return .brightness(DisplayBrightness.level(of: display) ?? Float(level), display: display)
+        }
+    }
+
+    private static func level(of change: MediaKeyTap.Change) -> Double {
+        switch change {
+        case let .volume(level, _), let .brightness(level, _): Double(level)
+        }
+    }
+
+    /// Shows the slide's last change at `level`, a level the throttle released.
+    private func showOverlay(_ level: Double) {
+        guard let change = lastChange else { return }
+        switch change {
+        case let .volume(_, muted):
+            osd.show(.volume(Float(level), muted: muted))
+        case let .brightness(_, display):
+            osd.show(.brightness(Float(level), display: display))
         }
     }
 
@@ -360,7 +426,7 @@ final class TrackpadFeature: IslandFeature {
         guard let device = AudioOutput.defaultDevice(), AudioOutput.canMute(device) else { return }
         let muted = !AudioOutput.isMuted(device)
         guard AudioOutput.setMuted(muted, on: device) else { return }
-        hud.showIslandChange(.volume(AudioOutput.volume(of: device) ?? 0, muted: muted))
+        osd.show(.volume(AudioOutput.volume(of: device) ?? 0, muted: muted))
     }
 
     // MARK: Pointer
@@ -380,8 +446,9 @@ final class TrackpadFeature: IslandFeature {
 
     /// `island://debug?trackpad=slide&edge=left|right&from=<0..1>&to=<0..1>`: synthetic frames through the input,
     /// landing in the edge at y `from` pressed deep (pressure 600 on every frame, so it arms first), stepping to `to`
-    /// over 20 frames 10 ms apart, then lifting, so the HUD, the haptic and the pointer pairing can be checked without
-    /// touching a trackpad.
+    /// over 20 frames 10 ms apart, then lifting, so the overlay, the haptic and the pointer pairing can be checked
+    /// without touching a trackpad. `from` and `to` are pad positions (0 bottom, 1 top), so the level ends at
+    /// `TrackpadLevel.mapped(y: to)`: `from=0.3&to=0.04` drives it to 0. The 200 ms slide outlasts the ease.
     func debugSlide(edge: TrackpadEdge, from: Double, to: Double) {
         cancelDebugSlide()
         if !running {

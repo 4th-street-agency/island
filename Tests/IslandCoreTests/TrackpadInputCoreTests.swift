@@ -5,7 +5,7 @@ import Testing
 @Suite("Trackpad input core") struct TrackpadInputCoreTests {
     /// Every edge and corner on, gated, Deep (arms at 500).
     private let gated = TrackpadOptions(volume: true, brightness: true, tapPlayPause: true, tapMute: true,
-                                        sensitivity: 1, edgeWidth: 0.08, firmness: .deep, forceGate: true)
+                                        edgeWidth: 0.08, firmness: .deep, forceGate: true)
     private let t0: TimeInterval = 10
 
     /// One contact as (id, x, y, pressure).
@@ -70,11 +70,11 @@ import Testing
             return
         }
         #expect(actions[0] == .engage(.right))
-        guard case .slide(.right, let travel) = actions[1] else {
+        guard case .slide(.right, let y) = actions[1] else {
             Issue.record("expected a slide, got \(actions[1])")
             return
         }
-        #expect(abs(travel - 0.06) < 1e-9)
+        #expect(abs(y - 0.50) < 1e-9)
         #expect(Array(actions[2...]) == [.release, .disarm])
     }
 
@@ -333,7 +333,7 @@ import Testing
 
     @Test func layoutsWorkWithEveryEdgeOff() {
         let options = TrackpadOptions(volume: false, brightness: false, tapPlayPause: false, tapMute: false,
-                                      sensitivity: 1, edgeWidth: 0.08, firmness: .deep, forceGate: true,
+                                      edgeWidth: 0.08, firmness: .deep, forceGate: true,
                                       layoutTwo: true)
         var core = heldRightClick(options)
         #expect(core.frame(device: 0, contacts: two(600), time: t0 + 0.12) == .drop(through: 1))

@@ -5,7 +5,7 @@ import Testing
 @Suite("Trackpad layout recognizer") struct TrackpadLayoutRecognizerTests {
     /// Every layout on, Deep (arms at 500).
     private let all = TrackpadOptions(volume: true, brightness: true, tapPlayPause: true, tapMute: true,
-                                      sensitivity: 1, edgeWidth: 0.08, firmness: .deep, forceGate: true,
+                                      edgeWidth: 0.08, firmness: .deep, forceGate: true,
                                       layoutTwo: true, layoutThree: true, layoutFour: true)
 
     private func only(_ layout: TrackpadWindowLayout) -> TrackpadOptions {
