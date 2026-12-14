@@ -14,6 +14,9 @@ System Settings, Privacy and Security.
   Light touches and normal clicks near the edges work as before, and the pointer stays put while a gesture runs.
   Choose how firm in Settings, Trackpad, Press firmness. Holding back the click needs Accessibility. The Trackpad
   page also shows a demo that follows your settings.
+- Trackpad window layouts. Rest two, three or four fingers and press deep twice to arrange the frontmost windows on
+  the screen under the pointer: two side by side, three with one on the left half and two stacked on the right, or
+  four in quadrants. Turn each on in Settings, Trackpad. Moving windows needs Accessibility.
 
 ## 0.10.12 (2026-12-10)
 
