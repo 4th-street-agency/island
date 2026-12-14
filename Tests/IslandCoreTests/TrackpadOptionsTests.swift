@@ -74,4 +74,48 @@ import Testing
         }
         #expect(TrackpadPressure.releaseFloor < 150)
     }
+
+    private func layoutOptions(two: Bool = false, three: Bool = false, four: Bool = false, edges: Bool = false) -> TrackpadOptions {
+        TrackpadOptions(volume: edges, brightness: edges, tapPlayPause: false, tapMute: false, sensitivity: 1, edgeWidth: 0.08,
+                        layoutTwo: two, layoutThree: three, layoutFour: four)
+    }
+
+    @Test func layoutsAreOffByDefault() {
+        let d = TrackpadOptions.defaults
+        #expect(!d.layoutTwo && !d.layoutThree && !d.layoutFour)
+        let o = options()
+        #expect(!o.layoutTwo && !o.layoutThree && !o.layoutFour)
+    }
+
+    @Test func layoutEnabledFollowsEachFlag() {
+        let o = layoutOptions(two: false, three: true, four: false)
+        #expect(!o.layoutEnabled(.two))
+        #expect(o.layoutEnabled(.three))
+        #expect(!o.layoutEnabled(.four))
+        #expect(layoutOptions(two: true).layoutEnabled(.two))
+        #expect(layoutOptions(four: true).layoutEnabled(.four))
+    }
+
+    @Test func largestLayoutFingers() {
+        #expect(layoutOptions().largestLayoutFingers == nil)
+        #expect(layoutOptions(two: true, three: true).largestLayoutFingers == 3)
+        #expect(layoutOptions(two: true).largestLayoutFingers == 2)
+        #expect(layoutOptions(two: true, three: true, four: true).largestLayoutFingers == 4)
+    }
+
+    @Test func anyEnabledCountsLayouts() {
+        #expect(!layoutOptions().anyEnabled)
+        #expect(layoutOptions(four: true).anyEnabled)
+        #expect(layoutOptions(two: true).anyEnabled)
+    }
+
+    @Test func windowLayoutFingers() {
+        #expect(TrackpadWindowLayout(fingers: 1) == nil)
+        #expect(TrackpadWindowLayout(fingers: 5) == nil)
+        #expect(TrackpadWindowLayout(fingers: 2) == .two)
+        #expect(TrackpadWindowLayout(fingers: 3) == .three)
+        #expect(TrackpadWindowLayout(fingers: 4) == .four)
+        #expect(TrackpadWindowLayout.three.fingers == 3)
+        #expect(TrackpadWindowLayout.allCases.map(\.fingers) == [2, 3, 4])
+    }
 }

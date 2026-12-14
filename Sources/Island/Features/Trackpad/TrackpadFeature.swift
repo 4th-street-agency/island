@@ -272,6 +272,8 @@ final class TrackpadFeature: IslandFeature {
                 togglePlayPause()
             case .tap(.topRight):
                 toggleMute()
+            case .layout:
+                break
             }
         }
     }
