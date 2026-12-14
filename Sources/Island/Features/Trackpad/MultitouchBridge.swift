@@ -1,0 +1,267 @@
+import CoreFoundation
+import Foundation
+import IOKit
+import IslandCore
+import os
+
+/// Raw touches from the private MultitouchSupport framework, loaded with dlopen the way `DisplayBrightness` loads
+/// DisplayServices. If the framework or a required symbol is missing, `isAvailable` is false and `start()` starts
+/// nothing. The touch record layout is community documented, not Apple's: only the identifier, state, normalized
+/// position and major axis are read, and positions outside the pad are dropped (`TrackpadTouch`).
+/// The frame callback runs on a private MultitouchSupport thread. It copies plain values and hops to the main actor;
+/// everything else (merging pads, the recognizer, the pointer) happens on main.
+final class MultitouchBridge: @unchecked Sendable {
+    typealias MTDeviceRef = UnsafeMutableRawPointer
+    typealias MTContactCallback = @convention(c) (MTDeviceRef?, UnsafeMutableRawPointer?, Int32, Double, Int32) -> Int32
+
+    private typealias CreateList = @convention(c) () -> Unmanaged<CFArray>?
+    private typealias RegisterCallback = @convention(c) (MTDeviceRef, MTContactCallback) -> Void
+    private typealias DeviceStart = @convention(c) (MTDeviceRef, Int32) -> Void
+    private typealias DeviceStop = @convention(c) (MTDeviceRef) -> Void
+    private typealias GetFamilyID = @convention(c) (MTDeviceRef, UnsafeMutablePointer<Int32>) -> Int32
+
+    private struct MTPoint { var x: Float; var y: Float }
+    private struct MTVector { var position: MTPoint; var velocity: MTPoint }
+    private struct MTTouch {
+        var frame: Int32; var timestamp: Double; var identifier: Int32; var state: Int32
+        var fingerID: Int32; var handID: Int32; var normalized: MTVector; var size: Float; var zero1: Int32
+        var angle: Float; var majorAxis: Float; var minorAxis: Float; var absolute: MTVector
+        var zero2: Int32; var zero3: Int32; var density: Float
+    }
+
+    private static let handle = dlopen("/System/Library/PrivateFrameworks/MultitouchSupport.framework/MultitouchSupport", RTLD_LAZY)
+
+    private static let createList: CreateList? = {
+        guard let handle, let symbol = dlsym(handle, "MTDeviceCreateList") else { return nil }
+        return unsafeBitCast(symbol, to: CreateList.self)
+    }()
+
+    private static let registerCallback: RegisterCallback? = {
+        guard let handle, let symbol = dlsym(handle, "MTRegisterContactFrameCallback") else { return nil }
+        return unsafeBitCast(symbol, to: RegisterCallback.self)
+    }()
+
+    private static let unregisterCallback: RegisterCallback? = {
+        guard let handle, let symbol = dlsym(handle, "MTUnregisterContactFrameCallback") else { return nil }
+        return unsafeBitCast(symbol, to: RegisterCallback.self)
+    }()
+
+    private static let deviceStart: DeviceStart? = {
+        guard let handle, let symbol = dlsym(handle, "MTDeviceStart") else { return nil }
+        return unsafeBitCast(symbol, to: DeviceStart.self)
+    }()
+
+    private static let deviceStop: DeviceStop? = {
+        guard let handle, let symbol = dlsym(handle, "MTDeviceStop") else { return nil }
+        return unsafeBitCast(symbol, to: DeviceStop.self)
+    }()
+
+    /// Optional: without it every device is kept.
+    private static let getFamilyID: GetFamilyID? = {
+        guard let handle, let symbol = dlsym(handle, "MTDeviceGetFamilyID") else { return nil }
+        return unsafeBitCast(symbol, to: GetFamilyID.self)
+    }()
+
+    /// The framework opened and every required symbol resolved.
+    static let isAvailable: Bool = handle != nil && createList != nil && registerCallback != nil
+        && unregisterCallback != nil && deviceStart != nil && deviceStop != nil
+
+    /// Magic Mouse family IDs; every other multitouch device counts as a trackpad.
+    private static let mouseFamilies: Set<Int32> = [112, 113]
+    /// More touches than this in one frame means the record is not what we think it is; the frame is dropped.
+    private static let maxTouches: Int32 = 32
+    private static let rescanDelay: TimeInterval = 0.5
+    /// How long a stopped device list is kept alive, in case a frame callback was still finishing on the MT thread.
+    private static let releaseDelay: TimeInterval = 1
+
+    /// The running bridge the C callback routes to, and the run it belongs to. Guarded by `lock`.
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static weak var current: MultitouchBridge?
+    nonisolated(unsafe) private static var generation = 0
+
+    private static let log = Logger(subsystem: "com.4thstreet.island", category: "trackpad")
+
+    private static let contactCallback: MTContactCallback = { device, touches, count, timestamp, _ in
+        MultitouchBridge.receive(device: device, touches: touches, count: count, timestamp: timestamp)
+        return 0
+    }
+
+    private static let deviceCallback: IOServiceMatchingCallback = { refcon, iterator in
+        MultitouchBridge.drain(iterator)
+        guard let refcon else { return }
+        let bridge = Unmanaged<MultitouchBridge>.fromOpaque(refcon).takeUnretainedValue()
+        // The notification port's source is on the main run loop.
+        MainActor.assumeIsolated { bridge.devicesChanged() }
+    }
+
+    private let onFrame: @MainActor (TrackpadFrame) -> Void
+    /// Called on main before every rescan (a device plugged or unplugged, or wake): a lift frame may be lost, so the
+    /// owner releases any slide.
+    var onRescan: (@MainActor () -> Void)?
+
+    // Main actor only.
+    private var running = false
+    private var deviceList: CFArray?
+    private var devices: [MTDeviceRef] = []
+    private var merger = TrackpadFrameMerger()
+    private var notifyPort: IONotificationPortRef?
+    private var iterators: [io_iterator_t] = []
+    private var pendingRescan: DispatchWorkItem?
+
+    init(onFrame: @escaping @MainActor (TrackpadFrame) -> Void) {
+        self.onFrame = onFrame
+    }
+
+    /// Starts every trackpad and watches for plugging. Returns the number of trackpads started; 0 when unavailable.
+    @MainActor @discardableResult
+    func start() -> Int {
+        guard Self.isAvailable, let createList = Self.createList, let registerCallback = Self.registerCallback,
+              let deviceStart = Self.deviceStart else { return 0 }
+        guard !running else { return devices.count }
+        running = true
+        var picked: [MTDeviceRef] = []
+        let list = createList()?.takeRetainedValue()
+        if let list {
+            for index in 0..<CFArrayGetCount(list) {
+                guard let raw = CFArrayGetValueAtIndex(list, index) else { continue }
+                let device = UnsafeMutableRawPointer(mutating: raw)
+                if let getFamilyID = Self.getFamilyID {
+                    var family: Int32 = 0
+                    _ = getFamilyID(device, &family)
+                    if Self.mouseFamilies.contains(family) { continue }
+                }
+                picked.append(device)
+            }
+        }
+        Self.lock.withLock {
+            Self.current = self
+            Self.generation += 1
+        }
+        deviceList = list
+        devices = picked
+        for device in picked {
+            registerCallback(device, Self.contactCallback)
+            deviceStart(device, 0)
+        }
+        startWatching()
+        Self.log.info("trackpad started \(picked.count, privacy: .public) device(s)")
+        return picked.count
+    }
+
+    /// Unregisters, stops and releases every device and stops watching. Safe to call any number of times.
+    @MainActor
+    func stop() {
+        stopWatching()
+        Self.lock.withLock {
+            if Self.current === self { Self.current = nil }
+            Self.generation += 1
+        }
+        if let unregisterCallback = Self.unregisterCallback, let deviceStop = Self.deviceStop {
+            for device in devices {
+                unregisterCallback(device, Self.contactCallback)
+                deviceStop(device)
+            }
+        }
+        devices = []
+        if let list = deviceList {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.releaseDelay) { withExtendedLifetime(list) {} }
+        }
+        deviceList = nil
+        merger.reset()
+        if running { Self.log.info("trackpad stopped") }
+        running = false
+    }
+
+    /// Stop, then start, after telling the owner.
+    @MainActor
+    func rescan() {
+        onRescan?()
+        stop()
+        start()
+    }
+
+    // MARK: Frames (MultitouchSupport thread, then main)
+
+    private static func receive(device: MTDeviceRef?, touches: UnsafeMutableRawPointer?, count: Int32, timestamp: Double) {
+        let received = ProcessInfo.processInfo.systemUptime
+        guard (0...maxTouches).contains(count) else { return }
+        let (bridge, run) = lock.withLock { (current, generation) }
+        guard let bridge else { return }
+        var contacts: [TrackpadContact] = []
+        if count > 0, let touches {
+            let base = UnsafeRawPointer(touches)
+            let stride = MemoryLayout<MTTouch>.stride
+            for index in 0..<Int(count) {
+                let touch = base.loadUnaligned(fromByteOffset: index * stride, as: MTTouch.self)
+                if let contact = TrackpadTouch.contact(identifier: touch.identifier, state: touch.state,
+                                                       x: touch.normalized.position.x, y: touch.normalized.position.y,
+                                                       majorAxis: touch.majorAxis) {
+                    contacts.append(contact)
+                }
+            }
+        }
+        let key = Int(bitPattern: device)
+        let time = TrackpadFrameMerger.frameTime(reported: timestamp, receivedAt: received)
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated { bridge.deliver(device: key, contacts: contacts, time: time, run: run) }
+        }
+    }
+
+    @MainActor
+    private func deliver(device: Int, contacts: [TrackpadContact], time: TimeInterval, run: Int) {
+        // A frame still in flight from a run that has since stopped is dropped.
+        guard running, run == Self.lock.withLock({ Self.generation }) else { return }
+        onFrame(merger.merge(device: device, contacts: contacts, time: time))
+    }
+
+    // MARK: Plugging
+
+    @MainActor
+    private func startWatching() {
+        guard notifyPort == nil, let port = IONotificationPortCreate(kIOMainPortDefault) else { return }
+        notifyPort = port
+        if let source = IONotificationPortGetRunLoopSource(port)?.takeUnretainedValue() {
+            CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        }
+        let refcon = Unmanaged.passUnretained(self).toOpaque()
+        for type in [kIOFirstMatchNotification, kIOTerminatedNotification] {
+            var iterator: io_iterator_t = 0
+            // Each call consumes its matching dictionary, so each gets its own.
+            let result = IOServiceAddMatchingNotification(port, type, IOServiceMatching("AppleMultitouchDevice"),
+                                                          Self.deviceCallback, refcon, &iterator)
+            guard result == KERN_SUCCESS else { continue }
+            // The initial drain arms the notification; the devices already there were started above.
+            Self.drain(iterator)
+            iterators.append(iterator)
+        }
+    }
+
+    @MainActor
+    private func stopWatching() {
+        pendingRescan?.cancel()
+        pendingRescan = nil
+        for iterator in iterators { IOObjectRelease(iterator) }
+        iterators = []
+        if let notifyPort { IONotificationPortDestroy(notifyPort) }
+        notifyPort = nil
+    }
+
+    @MainActor
+    private func devicesChanged() {
+        guard running else { return }
+        pendingRescan?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.running else { return }
+                Self.log.info("trackpad devices changed, rescanning")
+                self.rescan()
+            }
+        }
+        pendingRescan = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.rescanDelay, execute: work)
+    }
+
+    private static func drain(_ iterator: io_iterator_t) {
+        while case let service = IOIteratorNext(iterator), service != 0 { IOObjectRelease(service) }
+    }
+}
