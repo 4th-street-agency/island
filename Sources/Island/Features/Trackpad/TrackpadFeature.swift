@@ -294,7 +294,7 @@ final class TrackpadFeature: IslandFeature {
             apply(recognizer.update(options: options))
         }
         let x = edge == .right ? 0.98 : 0.02
-        let start = min(max(from.isFinite ? from : 0.5, TrackpadEdgeZones.endDeadZone), 1 - TrackpadEdgeZones.endDeadZone)
+        let start = min(max(from.isFinite ? from : 0.5, 0), 1)
         let end = min(max(to.isFinite ? to : start, 0), 1)
         let steps = 20
         var frames: [[TrackpadContact]] = []

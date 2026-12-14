@@ -63,14 +63,134 @@ import Testing
         #expect(!r.isSliding)
     }
 
-    @Test func deadZoneNeverEngages() {
-        var r = TrackpadGestureRecognizer(options: allOn)
-        _ = r.handle(f(0, (1, 0.96, 0.05)))
-        var y = 0.05
-        while y < 0.5 {
-            y += 0.05
-            #expect(r.handle(f(y, (1, 0.96, y))) == [])
+    // MARK: Landing anywhere along the edge (no dead zone at the ends, 2026-12-13 live bug)
+
+    /// Lands at `y`, then moves 0.04 toward the middle: the first `.engage` must come on the second frame.
+    private func engagesFromTheEnd(_ options: TrackpadOptions, x: Double, y: Double) -> [TrackpadAction] {
+        var r = TrackpadGestureRecognizer(options: options)
+        let toward = y < 0.5 ? 0.04 : -0.04
+        var out = r.handle(f(0, (1, x, y)))
+        out += r.handle(f(0.01, (1, x, y + toward)))
+        out += r.handle(f(0.02, (1, x, y + 2 * toward)))
+        out += r.handle(f(0.03))
+        return out
+    }
+
+    @Test func landingAtTheEndsOfEitherEdgeSlides() {
+        for options in [TrackpadOptions.defaults, allOn] {
+            for y in [0.05, 0.95, 0.0, 1.0] {
+                let right = engagesFromTheEnd(options, x: 0.96, y: y)
+                #expect(right.first == .engage(.right), "right edge, y \(y), corners \(options.tapMute)")
+                #expect(right.last == .release)
+                #expect(!right.contains { if case .tap = $0 { return true }; return false })
+                let left = engagesFromTheEnd(options, x: 0.04, y: y)
+                #expect(left.first == .engage(.left), "left edge, y \(y), corners \(options.tapPlayPause)")
+                #expect(left.last == .release)
+                #expect(!left.contains { if case .tap = $0 { return true }; return false })
+            }
         }
+    }
+
+    @Test func bottomLandingSlidesUpTheWholeEdge() {
+        // The probe's real slide: x near 0, landing at y 0, all the way up.
+        var r = TrackpadGestureRecognizer(options: .defaults)
+        #expect(r.handle(f(0, (1, 0.0, 0.0))) == [])
+        #expect(r.handle(f(0.01, (1, 0.001, 0.008))) == [])
+        #expect(r.handle(f(0.02, (1, 0.001, 0.080))) == [.engage(.left)])
+        #expect(r.handle(f(0.03, (1, 0.003, 0.173))).count == 1)
+        #expect(r.isSliding)
+    }
+
+    @Test func cornerLandingInsideTheBandTaps() {
+        var r = TrackpadGestureRecognizer(options: allOn)
+        #expect(r.handle(f(0, (1, 0.04, 0.95))) == [])
+        #expect(r.handle(f(0.1, (1, 0.045, 0.955))) == [])
+        #expect(r.handle(f(0.2)) == [.tap(.topLeft)])
+
+        var s = TrackpadGestureRecognizer(options: allOn)
+        _ = s.handle(f(0, (1, 0.97, 0.97)))
+        #expect(s.handle(f(0.1)) == [.tap(.topRight)])
+    }
+
+    @Test func cornerLandingInsideTheBandThenSlideIsASlideNotATap() {
+        var r = TrackpadGestureRecognizer(options: allOn)
+        #expect(r.handle(f(0, (1, 0.04, 0.95))) == [])
+        #expect(r.handle(f(0.01, (1, 0.04, 0.91))) == [.engage(.left)])
+        let out = r.handle(f(0.02, (1, 0.04, 0.80)))
+        guard case .slide(.left, let travel)? = out.first, out.count == 1 else {
+            Issue.record("unexpected \(out)")
+            return
+        }
+        #expect(abs(travel - -0.11) < 1e-9)
+        // A quick lift after the slide is a release, never a tap.
+        #expect(r.handle(f(0.05)) == [.release])
+    }
+
+    @Test func cornerLandingInsideTheBandThatMovesTooFarForATapButNotASlideDoesNothing() {
+        var r = TrackpadGestureRecognizer(options: allOn)
+        _ = r.handle(f(0, (1, 0.04, 0.95)))
+        #expect(r.handle(f(0.05, (1, 0.04, 0.925))) == [])
+        #expect(r.handle(f(0.1)) == [])
+    }
+
+    @Test func cornerLandingOutsideTheBandNeverSlides() {
+        // x 0.10 is in the 0.12 corner square but outside the 0.08 edge band: a tap candidate only.
+        var r = TrackpadGestureRecognizer(options: allOn)
+        #expect(r.handle(f(0, (1, 0.10, 0.95))) == [])
+        #expect(r.handle(f(0.01, (1, 0.10, 0.91))) == [])
+        #expect(r.handle(f(0.02, (1, 0.10, 0.80))) == [])
+        #expect(!r.isSliding)
+        #expect(r.handle(f(0.03)) == [])
+
+        var s = TrackpadGestureRecognizer(options: allOn)
+        _ = s.handle(f(0, (1, 0.10, 0.95)))
+        #expect(s.handle(f(0.1)) == [.tap(.topLeft)])
+    }
+
+    @Test func edgeOffCornerOnStaysATapCandidate() {
+        var o = allOn
+        o.brightness = false
+        var r = TrackpadGestureRecognizer(options: o)
+        _ = r.handle(f(0, (1, 0.04, 0.95)))
+        #expect(r.handle(f(0.01, (1, 0.04, 0.91))) == [])
+        #expect(r.handle(f(0.02, (1, 0.04, 0.80))) == [])
+        #expect(!r.isSliding)
+        #expect(r.handle(f(0.03)) == [])
+
+        var s = TrackpadGestureRecognizer(options: o)
+        _ = s.handle(f(0, (1, 0.04, 0.95)))
+        #expect(s.handle(f(0.1)) == [.tap(.topLeft)])
+    }
+
+    @Test func cornerOffEdgeOnSlidesFromTheCornerSquare() {
+        var o = allOn
+        o.tapPlayPause = false
+        var r = TrackpadGestureRecognizer(options: o)
+        _ = r.handle(f(0, (1, 0.04, 0.95)))
+        #expect(r.handle(f(0.01, (1, 0.04, 0.91))) == [.engage(.left)])
+
+        // And a quick lift there is not a tap.
+        var s = TrackpadGestureRecognizer(options: o)
+        _ = s.handle(f(0, (1, 0.04, 0.95)))
+        #expect(s.handle(f(0.1)) == [])
+    }
+
+    @Test func turningTheCornerOffKeepsTheSlide() {
+        var r = TrackpadGestureRecognizer(options: allOn)
+        _ = r.handle(f(0, (1, 0.04, 0.95)))
+        var o = allOn
+        o.tapPlayPause = false
+        #expect(r.update(options: o) == [])
+        #expect(r.handle(f(0.01, (1, 0.04, 0.91))) == [.engage(.left)])
+    }
+
+    @Test func turningTheEdgeOffKeepsTheTap() {
+        var r = TrackpadGestureRecognizer(options: allOn)
+        _ = r.handle(f(0, (1, 0.04, 0.95)))
+        var o = allOn
+        o.brightness = false
+        #expect(r.update(options: o) == [])
+        #expect(r.handle(f(0.1)) == [.tap(.topLeft)])
     }
 
     @Test func secondContactCancelsAndBlocksUntilAllLift() {
