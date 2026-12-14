@@ -54,9 +54,26 @@ import Testing
     @Test func aSilentPadIsForgotten() {
         var m = TrackpadFrameMerger()
         _ = m.merge(device: 1, contacts: [c(1)], time: 1)
-        #expect(m.merge(device: 2, contacts: [c(1)], time: 1.29).contacts.count == 2)
-        #expect(m.merge(device: 2, contacts: [c(1)], time: 1.31).contacts.count == 1)
-        #expect(m.merge(device: 2, contacts: [], time: 1.32).contacts.isEmpty)
+        #expect(m.merge(device: 2, contacts: [c(1)], time: 2.49).contacts.count == 2)
+        #expect(m.merge(device: 2, contacts: [c(1)], time: 2.51).contacts.count == 1)
+        #expect(m.merge(device: 2, contacts: [], time: 2.52).contacts.isEmpty)
+    }
+
+    @Test func aStationaryFingerOutlastsAnotherPadUntilTheSlideWatchdog() {
+        // A finger held still on pad 1 may send no frames; an empty frame from pad 2 must not lift it before the
+        // recognizer's slide watchdog would.
+        #expect(TrackpadFrameMerger.staleAfter >= TrackpadGestureRecognizer.slideWatchdog)
+        var m = TrackpadFrameMerger()
+        _ = m.merge(device: 1, contacts: [c(1, 0.96, 0.5)], time: 1)
+        #expect(m.merge(device: 2, contacts: [], time: 1.4).contacts.count == 1)
+        #expect(m.merge(device: 2, contacts: [], time: 2.4).contacts.count == 1)
+    }
+
+    @Test func oneSilentPadKeepsItsFinger() {
+        // A single pad is never stale against itself: its own next frame replaces its contacts.
+        var m = TrackpadFrameMerger()
+        _ = m.merge(device: 1, contacts: [c(1, 0.96, 0.5)], time: 1)
+        #expect(m.merge(device: 1, contacts: [c(1, 0.96, 0.6)], time: 9).contacts.first?.y == 0.6)
     }
 
     @Test func resetForgetsEveryPad() {

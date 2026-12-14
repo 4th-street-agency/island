@@ -42,11 +42,16 @@ public struct TrackpadGestureRecognizer: Sendable {
     public static let tapMaxDuration: TimeInterval = 0.25
     public static let tapMaxMovement = 0.02
     public static let palmSize = 16.0
-    public static let watchdog: TimeInterval = 0.3
+    /// A candidate whose frames stop for this long is dropped.
+    public static let candidateWatchdog: TimeInterval = 0.3
+    /// An engaged slide whose frames stop for this long is released. Longer than the candidate's, since a finger held
+    /// still mid slide may send no frames; still bounds a lost lift frame. 1.5 s is a default: tune on hardware.
+    public static let slideWatchdog: TimeInterval = 1.5
 
     private enum State: Sendable {
         case idle
-        case slideCandidate(id: Int32, edge: TrackpadEdge, landX: Double, landY: Double)
+        /// `maxDx` is the widest horizontal excursion from the landing point so far.
+        case slideCandidate(id: Int32, edge: TrackpadEdge, landX: Double, landY: Double, maxDx: Double)
         case sliding(id: Int32, edge: TrackpadEdge, engageY: Double)
         case tapCandidate(id: Int32, corner: TrackpadCorner, landX: Double, landY: Double, landTime: TimeInterval, maxMove: Double)
         /// Waits for a frame with no contacts before anything can start again.
@@ -78,7 +83,7 @@ public struct TrackpadGestureRecognizer: Sendable {
             if cancelling { state = .blocked; return [] }
             switch TrackpadEdgeZones.zone(x: only.x, y: only.y, options: options) {
             case .edge(let edge):
-                state = .slideCandidate(id: only.id, edge: edge, landX: only.x, landY: only.y)
+                state = .slideCandidate(id: only.id, edge: edge, landX: only.x, landY: only.y, maxDx: 0)
             case .corner(let corner):
                 state = .tapCandidate(id: only.id, corner: corner, landX: only.x, landY: only.y,
                                       landTime: frame.time, maxMove: 0)
@@ -100,17 +105,28 @@ public struct TrackpadGestureRecognizer: Sendable {
         case .blocked:
             if contacts.isEmpty { state = .idle }
             return []
-        case .slideCandidate(let id, let edge, let landX, let landY):
+        case .slideCandidate(let id, let edge, let landX, let landY, let previousMaxDx):
             guard let c = contacts.first(where: { $0.id == id }) else {
                 state = contacts.isEmpty ? .idle : .blocked
                 return []
             }
-            let dx = abs(c.x - landX), dy = abs(c.y - landY)
-            if dy >= Self.slideTravel - Self.slack, dx < Self.horizontalRatio * dy {
-                state = .sliding(id: id, edge: edge, engageY: c.y)
-                return [.engage(edge)]
+            // The widest sideways excursion, not the current one: going out and curving back is still sideways.
+            let maxDx = max(previousMaxDx, abs(c.x - landX)), dy = abs(c.y - landY)
+            if dy >= Self.slideTravel - Self.slack {
+                // Decided once, the first time the vertical travel is reached: mostly vertical engages, else the
+                // finger is pointer motion until it lifts.
+                if maxDx < Self.horizontalRatio * dy {
+                    state = .sliding(id: id, edge: edge, engageY: c.y)
+                    return [.engage(edge)]
+                }
+                state = .blocked
+                return []
             }
-            if dx >= Self.slideTravel - Self.slack { state = .blocked }
+            if maxDx >= Self.slideTravel - Self.slack {
+                state = .blocked
+                return []
+            }
+            state = .slideCandidate(id: id, edge: edge, landX: landX, landY: landY, maxDx: maxDx)
             return []
         case .sliding(let id, let edge, let engageY):
             guard let c = contacts.first(where: { $0.id == id }) else {
@@ -147,16 +163,20 @@ public struct TrackpadGestureRecognizer: Sendable {
         }
     }
 
-    /// The watchdog: frames that stop arriving mid-gesture release a slide and drop a candidate.
+    /// The watchdog: frames that stop arriving mid-gesture drop a candidate after `candidateWatchdog` and release a
+    /// slide after `slideWatchdog`.
     public mutating func tick(now: TimeInterval) -> [TrackpadAction] {
-        guard let last = lastFrameTime, now - last > Self.watchdog else { return [] }
+        guard let last = lastFrameTime else { return [] }
+        let silent = now - last
         switch state {
         case .idle, .blocked:
             return []
         case .slideCandidate, .tapCandidate:
+            guard silent > Self.candidateWatchdog else { return [] }
             state = .idle
             return []
         case .sliding:
+            guard silent > Self.slideWatchdog else { return [] }
             state = .idle
             return [.release]
         }
@@ -166,7 +186,7 @@ public struct TrackpadGestureRecognizer: Sendable {
     public mutating func update(options new: TrackpadOptions) -> [TrackpadAction] {
         options = new
         switch state {
-        case .slideCandidate(_, let edge, _, _):
+        case .slideCandidate(_, let edge, _, _, _):
             if !enabled(edge) { state = .blocked }
             return []
         case .tapCandidate(_, let corner, _, _, _, _):

@@ -157,15 +157,168 @@ import Testing
         #expect(!s.isSliding)
     }
 
-    @Test func aSilentSlideReleasesAfterTheWatchdog() {
+    @Test func aSilentSlideReleasesAfterTheSlideWatchdog() {
         var r = TrackpadGestureRecognizer(options: allOn)
         _ = r.handle(f(0.9, (1, 0.96, 0.40)))
         _ = r.handle(f(1.0, (1, 0.96, 0.44)))
         #expect(r.isSliding)
-        #expect(r.tick(now: 1.2) == [])
-        #expect(r.tick(now: 1.31) == [.release])
+        // A finger held still mid slide may send no frames; a pause shorter than the slide watchdog keeps the slide.
+        #expect(r.tick(now: 1.31) == [])
+        #expect(r.tick(now: 2.4) == [])
+        #expect(r.isSliding)
+        #expect(r.tick(now: 2.51) == [.release])
         #expect(!r.isSliding)
-        #expect(r.tick(now: 2.0) == [])
+        #expect(r.tick(now: 3.0) == [])
+    }
+
+    @Test func slideResumesAfterAPauseShorterThanTheWatchdog() {
+        var r = engaged()
+        #expect(r.tick(now: 1.0) == [])
+        let out = r.handle(f(1.1, (1, 0.96, 0.54)))
+        guard case .slide(.right, let travel)? = out.first, out.count == 1 else {
+            Issue.record("unexpected \(out)")
+            return
+        }
+        #expect(abs(travel - 0.10) < 1e-9)
+    }
+
+    // MARK: Diagonal motion near an edge
+
+    @Test func diagonalBandNeverEngages() {
+        // dx at the engage check is at least half of dy, yet under the travel threshold: the audit's example.
+        var r = TrackpadGestureRecognizer(options: allOn)
+        #expect(r.handle(f(0, (1, 0.96, 0.40))) == [])
+        #expect(r.handle(f(0.01, (1, 0.935, 0.44))) == [])
+        #expect(r.handle(f(0.02, (1, 0.93, 0.47))) == [])
+        #expect(r.handle(f(0.03, (1, 0.93, 0.60))) == [])
+        #expect(r.handle(f(0.04, (1, 0.93, 0.80))) == [])
+        #expect(!r.isSliding)
+    }
+
+    @Test func diagonalBlocksUntilTheFingerLifts() {
+        var r = TrackpadGestureRecognizer(options: allOn)
+        _ = r.handle(f(0, (1, 0.96, 0.40)))
+        _ = r.handle(f(0.01, (1, 0.935, 0.44)))
+        _ = r.handle(f(0.02, (1, 0.96, 0.44)))
+        #expect(r.handle(f(0.03, (1, 0.96, 0.50))) == [])
+        #expect(r.handle(f(0.04)) == [])
+        _ = r.handle(f(0.05, (2, 0.96, 0.40)))
+        #expect(r.handle(f(0.06, (2, 0.96, 0.44))) == [.engage(.right)])
+    }
+
+    @Test func horizontalExcursionThenBackStillBlocks() {
+        // Out 0.035 sideways (under the travel threshold), back to the edge, then straight up: never a slide.
+        var r = TrackpadGestureRecognizer(options: allOn)
+        #expect(r.handle(f(0, (1, 0.96, 0.40))) == [])
+        #expect(r.handle(f(0.01, (1, 0.925, 0.41))) == [])
+        #expect(r.handle(f(0.02, (1, 0.96, 0.42))) == [])
+        #expect(r.handle(f(0.03, (1, 0.96, 0.44))) == [])
+        #expect(r.handle(f(0.04, (1, 0.96, 0.60))) == [])
+        #expect(!r.isSliding)
+    }
+
+    @Test func smallJitterStillEngages() {
+        var r = TrackpadGestureRecognizer(options: allOn)
+        _ = r.handle(f(0, (1, 0.96, 0.40)))
+        #expect(r.handle(f(0.01, (1, 0.97, 0.42))) == [])
+        #expect(r.handle(f(0.02, (1, 0.955, 0.44))) == [.engage(.right)])
+    }
+
+    @Test func pureHorizontalMotionBlocks() {
+        var r = TrackpadGestureRecognizer(options: allOn)
+        _ = r.handle(f(0, (1, 0.96, 0.40)))
+        #expect(r.handle(f(0.01, (1, 0.92, 0.40))) == [])
+        #expect(r.handle(f(0.02, (1, 0.96, 0.40))) == [])
+        #expect(r.handle(f(0.03, (1, 0.96, 0.60))) == [])
+        #expect(!r.isSliding)
+    }
+
+    // MARK: Edges, directions and other inputs
+
+    @Test func leftEdgeSlides() {
+        var r = TrackpadGestureRecognizer(options: allOn)
+        #expect(r.handle(f(0, (1, 0.04, 0.40))) == [])
+        #expect(r.handle(f(0.01, (1, 0.04, 0.44))) == [.engage(.left)])
+        let out = r.handle(f(0.02, (1, 0.05, 0.50)))
+        guard case .slide(.left, let travel)? = out.first, out.count == 1 else {
+            Issue.record("unexpected \(out)")
+            return
+        }
+        #expect(abs(travel - 0.06) < 1e-9)
+        #expect(r.handle(f(0.03)) == [.release])
+    }
+
+    @Test func downwardSlideHasNegativeTravel() {
+        var r = TrackpadGestureRecognizer(options: allOn)
+        #expect(r.handle(f(0, (1, 0.96, 0.60))) == [])
+        #expect(r.handle(f(0.01, (1, 0.96, 0.56))) == [.engage(.right)])
+        let out = r.handle(f(0.02, (1, 0.96, 0.40)))
+        guard case .slide(.right, let travel)? = out.first, out.count == 1 else {
+            Issue.record("unexpected \(out)")
+            return
+        }
+        #expect(abs(travel - -0.16) < 1e-9)
+    }
+
+    @Test func buttonDownCancelsATapCandidate() {
+        var r = TrackpadGestureRecognizer(options: allOn)
+        _ = r.handle(f(0, (1, 0.05, 0.95)))
+        #expect(r.buttonDown() == [])
+        #expect(r.handle(f(0.1)) == [])
+        // Lifted, so the next tap counts.
+        _ = r.handle(f(0.2, (1, 0.05, 0.95)))
+        #expect(r.handle(f(0.3)) == [.tap(.topLeft)])
+    }
+
+    @Test func tickDropsASilentSlideCandidate() {
+        var r = TrackpadGestureRecognizer(options: allOn)
+        _ = r.handle(f(0, (1, 0.96, 0.40)))
+        #expect(r.tick(now: 0.2) == [])
+        #expect(r.tick(now: 0.31) == [])
+        // The candidate is gone, so the finger lands again at 0.44 and has not travelled.
+        #expect(r.handle(f(0.32, (1, 0.96, 0.44))) == [])
+        #expect(r.handle(f(0.33, (1, 0.96, 0.48))) == [.engage(.right)])
+    }
+
+    @Test func tickKeepsACandidateBeforeTheWatchdog() {
+        var r = TrackpadGestureRecognizer(options: allOn)
+        _ = r.handle(f(0, (1, 0.96, 0.40)))
+        #expect(r.tick(now: 0.29) == [])
+        #expect(r.handle(f(0.295, (1, 0.96, 0.44))) == [.engage(.right)])
+    }
+
+    @Test func tickDropsASilentTapCandidate() {
+        var r = TrackpadGestureRecognizer(options: allOn)
+        _ = r.handle(f(0, (1, 0.05, 0.95)))
+        #expect(r.tick(now: 0.31) == [])
+        // Frames resume: a fresh landing at 0.35, so a lift soon after is a tap.
+        _ = r.handle(f(0.35, (1, 0.05, 0.95)))
+        #expect(r.handle(f(0.4)) == [.tap(.topLeft)])
+
+        var s = TrackpadGestureRecognizer(options: allOn)
+        _ = s.handle(f(0, (1, 0.05, 0.95)))
+        #expect(s.tick(now: 0.2) == [])
+        #expect(s.handle(f(0.22)) == [.tap(.topLeft)])
+    }
+
+    @Test func disablingTheCandidateEdgeCancelsIt() {
+        var r = TrackpadGestureRecognizer(options: allOn)
+        _ = r.handle(f(0, (1, 0.96, 0.40)))
+        var o = allOn
+        o.volume = false
+        #expect(r.update(options: o) == [])
+        #expect(r.handle(f(0.01, (1, 0.96, 0.44))) == [])
+        #expect(r.handle(f(0.02, (1, 0.96, 0.60))) == [])
+        #expect(!r.isSliding)
+    }
+
+    @Test func disablingTheCandidateCornerCancelsIt() {
+        var r = TrackpadGestureRecognizer(options: allOn)
+        _ = r.handle(f(0, (1, 0.05, 0.95)))
+        var o = allOn
+        o.tapPlayPause = false
+        #expect(r.update(options: o) == [])
+        #expect(r.handle(f(0.1)) == [])
     }
 
     @Test func disablingTheActiveEdgeReleases() {

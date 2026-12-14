@@ -16,9 +16,12 @@ public enum TrackpadTouch {
 }
 
 /// Every pad's latest contacts as one frame, so an empty frame from one pad is never read as a lift on another.
-/// A pad that has sent nothing for longer than the recognizer's watchdog is forgotten (unplugged mid touch).
+/// A pad that has sent nothing for longer than the recognizer's slide watchdog is forgotten (unplugged mid touch).
+/// Only a frame from another pad can forget one: a single pad's own next frame always replaces its contacts. The
+/// window matches the slide watchdog, so a finger held still on one pad (which may send no frames) is not lifted by
+/// another pad's frame before the recognizer would release the slide anyway.
 public struct TrackpadFrameMerger: Sendable {
-    public static let staleAfter: TimeInterval = TrackpadGestureRecognizer.watchdog
+    public static let staleAfter: TimeInterval = TrackpadGestureRecognizer.slideWatchdog
     /// How far the reported MT timestamp may sit from the uptime clock before the receive time is used instead.
     public static let clockTolerance: TimeInterval = 1
 

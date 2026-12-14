@@ -31,6 +31,26 @@ import Testing
         #expect(z(0.5, 0.95) == nil)
     }
 
+    @Test func cornerBoundaries() {
+        #expect(z(0.12, 0.95) == .corner(.topLeft))
+        #expect(z(0.1201, 0.95) == nil)
+        #expect(z(0.88, 0.95) == .corner(.topRight))
+        #expect(z(0.8799, 0.95) == nil)
+        // Just above the shared line y = 0.88 is the corner; the line itself is the edge.
+        #expect(z(0.0, 0.8801) == .corner(.topLeft))
+        #expect(z(1.0, 0.8801) == .corner(.topRight))
+        #expect(z(0.0, 0.88) == .edge(.left))
+        #expect(z(0.5, 0.8801) == nil)
+    }
+
+    @Test func aWideEdgeNeverReachesPastTheCorner() {
+        // An edge wider than the corner: above the strip, only the corner square counts.
+        #expect(z(0.13, 0.95, width: 0.15) == nil)
+        #expect(z(0.87, 0.95, width: 0.15) == nil)
+        #expect(z(0.13, 0.5, width: 0.15) == .edge(.left))
+        #expect(z(0.12, 0.95, width: 0.15) == .corner(.topLeft))
+    }
+
     @Test func bottomEndIsDead() {
         #expect(z(0.0, 0.05) == nil)
         #expect(z(1.0, 0.05) == nil)

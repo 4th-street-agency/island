@@ -46,7 +46,7 @@
 
 ## Review Focus
 
-1. **A stuck pointer.** If touch frames stop arriving mid-slide (the Magic Trackpad is unplugged, the MT thread stalls or a lift frame is lost), the slide releases within 0.3 s and the pointer moves again. Pinned by `TrackpadRecognizerTests.aSilentSlideReleasesAfterTheWatchdog` (Task 3), plus the feature's 0.1 s tick timer and the reattach in `stop()` (Task 5).
+1. **A stuck pointer.** If touch frames stop arriving mid-slide (the Magic Trackpad is unplugged, the MT thread stalls or a lift frame is lost), the slide releases within 1.5 s (`slideWatchdog`) and the pointer moves again. Pinned by `TrackpadRecognizerTests.aSilentSlideReleasesAfterTheSlideWatchdog` (Task 3), plus the feature's 0.1 s tick timer and the reattach in `stop()` (Task 5).
 2. **A palm while typing.** A large contact landing in the edge, or a palm plus a finger, never engages and never taps. Pinned by `palmContactIsIgnored` and `palmAndFingerCancel` (Task 3).
 3. **A finger already in the edge zone when a second finger joins to scroll.** The gesture cancels, and the remaining finger cannot start a slide until every finger has lifted. Pinned by `secondContactCancelsAndBlocksUntilAllLift` (Task 3).
 4. **Settings changed mid-slide.** Turning the edge off, or turning the feature off, while a slide is engaged releases it at once and reattaches the pointer. Pinned by `disablingTheActiveEdgeReleases` (Task 3) and Task 5's `syncWithPrefs` rule.
@@ -357,5 +357,5 @@
 10. **Overshoot:** the level is always relative to the engage point, as the spec says. After passing 100% and coming back down, the level drops only once the finger is back below the point where it reached 100%. No rebasing.
 11. **Button press while sliding:** releases the slide, so click and drag near the edge behaves as before. The spec only names candidates.
 12. **Touch states:** only MT states 3 and 4 count as touching. State 5 (break touch) counts as lifted.
-13. **Watchdog:** 0.3 s without frames releases a slide, as a guard against a lost lift frame or an unplugged device.
+13. **Watchdog:** 1.5 s without frames releases an engaged slide (`slideWatchdog`), as a guard against a lost lift frame or an unplugged device; a candidate is dropped after 0.3 s (`candidateWatchdog`). The slide value was raised from 0.3 s after the audit, because a finger held still mid slide may send no frames. 1.5 s is a default to tune on hardware (built-in and Magic Trackpad stationary report cadence). `TrackpadFrameMerger.staleAfter` follows the slide watchdog.
 14. **Apply throttle:** a level change under 0.002 is not applied, which keeps CoreAudio and HUD updates sane at about 100 frames a second while staying continuous to the eye.
