@@ -511,6 +511,30 @@ struct HUDSettings: View {
     }
 }
 
+// MARK: Trackpad
+
+struct TrackpadSettings: View {
+    @AppStorage(PrefKey.trackpadVolume.rawValue) private var volume = true
+    @AppStorage(PrefKey.trackpadBrightness.rawValue) private var brightness = true
+    @AppStorage(PrefKey.trackpadTapPlayPause.rawValue) private var playPause = false
+    @AppStorage(PrefKey.trackpadTapMute.rawValue) private var mute = false
+    @AppStorage(PrefKey.trackpadSensitivity.rawValue) private var sensitivity = 1.0
+    @AppStorage(PrefKey.trackpadEdgeWidth.rawValue) private var edgeWidth = 0.08
+
+    var body: some View {
+        SettingsPageView(page: .trackpad) {
+            SettingsGroup {
+                ToggleRow(title: "Volume (right edge)", isOn: $volume)
+                ToggleRow(title: "Brightness (left edge)", isOn: $brightness)
+                ToggleRow(title: "Play/Pause (top-left tap)", isOn: $playPause)
+                ToggleRow(title: "Mute (top-right tap)", isOn: $mute)
+                SliderRow(title: "Sensitivity", value: $sensitivity, range: TrackpadOptions.sensitivityRange)
+                SliderRow(title: "Edge width", value: $edgeWidth, range: TrackpadOptions.edgeWidthRange)
+            }
+        }
+    }
+}
+
 // MARK: Power and AirPods
 
 struct PowerSettings: View {

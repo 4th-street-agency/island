@@ -3,7 +3,7 @@ import Foundation
 /// The Settings window's sidebar pages, in order (redesign 2026-10-01, spec 4.6). Each control sits on the page of
 /// the feature it changes, and every preference belongs to exactly one page (`placement(of:)`).
 public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
-    case general, island, nowPlaying, calendar, agents, breaks, timer, tray, capture, hud, power, about
+    case general, island, nowPlaying, calendar, agents, breaks, timer, tray, capture, hud, trackpad, power, about
 
     public var id: String { rawValue }
 
@@ -19,6 +19,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         case .tray: return "Tray and clipboard"
         case .capture: return "Capture"
         case .hud: return "Volume and brightness"
+        case .trackpad: return "Trackpad"
         case .power: return "Power and AirPods"
         case .about: return "About"
         }
@@ -37,6 +38,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         case .tray: return "tray.full.fill"
         case .capture: return "camera.viewfinder"
         case .hud: return "speaker.wave.2.fill"
+        case .trackpad: return "hand.point.up.left.fill"
         case .power: return "battery.100percent.bolt"
         case .about: return "info.circle.fill"
         }
@@ -54,12 +56,14 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         case .tray: return "#007AFF"
         case .capture: return "#32ADE6"
         case .hud: return "#5856D6"
+        case .trackpad: return "#A2845E"
         case .power: return "#34C759"
         case .about: return "#636366"
         }
     }
 
-    /// The one sentence under the page title saying what the feature does.
+    /// The one sentence under the page title saying what the feature does. Trackpad is the one page with none: its
+    /// rows are labels only.
     public var summary: String {
         switch self {
         case .general: return "Where the island shows, when it starts, and how you reach Settings."
@@ -72,6 +76,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         case .tray: return "Files dropped on the island, new screenshots, downloads and what you copy."
         case .capture: return "Screenshots of an area, a window or the screen, kept in the tray and on the clipboard."
         case .hud: return "Volume and brightness levels in the island, in place of the macOS overlay."
+        case .trackpad: return ""
         case .power: return "Charging, low battery and headphones as they connect, with battery levels."
         case .about: return "A Dynamic Island for the Mac menu bar, made by 4th Street."
         }
@@ -108,7 +113,7 @@ extension SettingsPage {
         switch key {
         case .display, .placements, .hideInFullScreen, .hideFromScreenCapture, .welcome, .menuBarIcon, .railRings,
              .featureNowPlaying, .featureCalendar, .featureAgents, .featureBreaks, .featureTimer, .featureTray,
-             .featureClipboard, .featureCapture, .featureHUD, .featurePower:
+             .featureClipboard, .featureCapture, .featureHUD, .featureTrackpad, .featurePower:
             return .control(.general)
         case .onboardingCompleted, .heldPermissions, .displayName, .edgeAnchors:
             return .stored(.general)
@@ -147,6 +152,9 @@ extension SettingsPage {
             return .stored(.capture)
         case .hudEnabled, .hudHideSystem, .hudShowFocus:
             return .control(.hud)
+        case .trackpadVolume, .trackpadBrightness, .trackpadTapPlayPause, .trackpadTapMute, .trackpadSensitivity,
+             .trackpadEdgeWidth:
+            return .control(.trackpad)
         case .powerAlerts, .lowBatteryThreshold, .accessoriesEnabled, .airPodsMaxColor:
             return .control(.power)
         }

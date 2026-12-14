@@ -67,8 +67,10 @@ struct SettingsPageView<Preview: View, Content: View>: View {
             SettingsIcon(page: page, size: 40)
             VStack(alignment: .leading, spacing: 3) {
                 Text(page.title).font(.system(size: 20, weight: .semibold))
-                Text(page.summary).font(.system(size: 13)).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                if !page.summary.isEmpty {
+                    Text(page.summary).font(.system(size: 13)).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
         .accessibilityElement(children: .combine)
@@ -170,6 +172,20 @@ struct ToggleRow: View {
     var body: some View {
         SettingsRow(title: title, caption: caption) {
             Toggle(title, isOn: $isOn).labelsHidden().toggleStyle(.switch).controlSize(.small)
+        }
+    }
+}
+
+/// A slider with no value text, for settings that are felt rather than read.
+struct SliderRow: View {
+    let title: String
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+
+    var body: some View {
+        SettingsRow(title: title) {
+            Slider(value: $value, in: range) { Text(title) }
+                .labelsHidden().controlSize(.small).frame(width: 180)
         }
     }
 }

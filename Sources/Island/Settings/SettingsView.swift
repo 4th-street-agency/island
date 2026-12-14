@@ -73,6 +73,7 @@ struct SettingsDetail: View {
         case .tray: TraySettings(model: model)
         case .capture: CaptureSettings(model: model)
         case .hud: HUDSettings(model: model)
+        case .trackpad: TrackpadSettings()
         case .power: PowerSettings(model: model)
         case .about: AboutSettings()
         }

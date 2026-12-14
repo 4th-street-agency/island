@@ -33,8 +33,10 @@ final class MediaFeature: ObservableObject, IslandFeature {
         }
     }
 
-    func send(_ command: MediaCommand) {
-        bridge?.send(command)
+    /// False when Now Playing is off (no bridge) or its bridge could not take the command.
+    @discardableResult
+    func send(_ command: MediaCommand) -> Bool {
+        bridge?.send(command) ?? false
     }
 
     func bringSourceAppForward() {

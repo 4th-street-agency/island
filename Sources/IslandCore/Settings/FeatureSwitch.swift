@@ -4,7 +4,7 @@ import Foundation
 /// hides its panel tab, its header icon and its Settings page. Separate from each page's own "on" control, which
 /// pauses the feature but keeps it in view.
 public enum FeatureSwitch: String, CaseIterable, Identifiable, Sendable {
-    case nowPlaying, calendar, agents, breaks, timer, tray, clipboard, capture, hud, power
+    case nowPlaying, calendar, agents, breaks, timer, tray, clipboard, capture, hud, trackpad, power
 
     public var id: String { rawValue }
 
@@ -27,6 +27,7 @@ public enum FeatureSwitch: String, CaseIterable, Identifiable, Sendable {
         case .clipboard: return .featureClipboard
         case .capture: return .featureCapture
         case .hud: return .featureHUD
+        case .trackpad: return .featureTrackpad
         case .power: return .featurePower
         }
     }
@@ -41,7 +42,7 @@ public enum FeatureSwitch: String, CaseIterable, Identifiable, Sendable {
         case .timer: return [.timer]
         case .tray: return [.tray]
         case .clipboard: return [.clipboard]
-        case .capture, .hud, .power: return []
+        case .capture, .hud, .trackpad, .power: return []
         }
     }
 
@@ -56,6 +57,7 @@ public enum FeatureSwitch: String, CaseIterable, Identifiable, Sendable {
         case .tray, .clipboard: return .tray
         case .capture: return .capture
         case .hud: return .hud
+        case .trackpad: return .trackpad
         case .power: return .power
         }
     }

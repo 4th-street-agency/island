@@ -5,6 +5,12 @@ Each tagged version, newest first. Tester disk images are attached to the matchi
 `scripts/release.sh`. Island needs macOS 15 or later. Test builds are not notarized: testers use Open Anyway in
 System Settings, Privacy and Security.
 
+## Unreleased
+
+- Trackpad controls: slide one finger along the right edge of the trackpad for volume and the left edge for
+  brightness, with optional corner taps for Play/Pause and Mute. Turn it on in Settings, General, Features, then set
+  it up on the new Trackpad page.
+
 ## 0.10.12 (2026-12-10)
 
 - Breaks can show your own photos. In Settings, Breaks, Break background, choose Your photos, then Favorites, an

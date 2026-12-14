@@ -32,6 +32,22 @@ import Testing
         #expect(MediaKeyEvent(subtype: 8, data1: (0 << 16) | (0x0C << 8)) == nil)
     }
 
+    @Test func encodesAuxControlKeysTheWayTheyDecode() {
+        #expect(MediaKeyEvent.auxControlData1(keyType: 0, isDown: true) == data1(0, down: true))
+        #expect(MediaKeyEvent.auxControlData1(keyType: 16, isDown: false) == data1(16, down: false))
+        #expect(MediaKeyEvent(subtype: MediaKeyEvent.auxControlSubtype,
+                              data1: MediaKeyEvent.auxControlData1(keyType: 7, isDown: true))?.key == .mute)
+    }
+
+    @Test func aPostedPlayKeyIsNotIslandsToTake() {
+        // The trackpad's Play/Pause fallback posts NX_KEYTYPE_PLAY; Island's own tap must pass it through.
+        #expect(MediaKeyEvent.playKeyType == 16)
+        for down in [true, false] {
+            #expect(MediaKeyEvent(subtype: MediaKeyEvent.auxControlSubtype,
+                                  data1: MediaKeyEvent.auxControlData1(keyType: MediaKeyEvent.playKeyType, isDown: down)) == nil)
+        }
+    }
+
     // MARK: Decision
 
     @Test func passesEverythingThroughWhenTheTapIsNotActive() {

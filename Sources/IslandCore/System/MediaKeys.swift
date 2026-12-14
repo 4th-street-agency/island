@@ -14,6 +14,14 @@ public enum MediaKey: Int, Equatable, Sendable {
 /// One media key press or release, decoded from a systemDefined event's subtype and data1.
 public struct MediaKeyEvent: Equatable, Sendable {
     public static let auxControlSubtype = 8
+    /// NX_KEYTYPE_PLAY. Not one of Island's keys, so the decoder returns nil and Island's tap passes it through.
+    public static let playKeyType = 16
+
+    /// data1 for an aux control key event, as the HID system builds it: the key type in the high 16 bits, and
+    /// 0x0A (down) or 0x0B (up) in bits 8 to 15.
+    public static func auxControlData1(keyType: Int, isDown: Bool) -> Int {
+        (keyType << 16) | ((isDown ? 0x0A : 0x0B) << 8)
+    }
 
     public var key: MediaKey
     public var isDown: Bool
