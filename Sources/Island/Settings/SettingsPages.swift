@@ -525,6 +525,10 @@ struct TrackpadSettings: View {
 
     var body: some View {
         SettingsPageView(page: .trackpad) {
+            TrackpadDemoView(options: TrackpadOptions(
+                volume: volume, brightness: brightness, tapPlayPause: playPause, tapMute: mute,
+                sensitivity: sensitivity, edgeWidth: edgeWidth, firmness: TrackpadFirmness(pref: firmness)))
+        } content: {
             SettingsGroup {
                 ToggleRow(title: "Volume (right edge)", isOn: $volume)
                 ToggleRow(title: "Brightness (left edge)", isOn: $brightness)

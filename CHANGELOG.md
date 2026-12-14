@@ -10,6 +10,10 @@ System Settings, Privacy and Security.
 - Trackpad controls: slide one finger along the right edge of the trackpad for volume and the left edge for
   brightness, with optional corner taps for Play/Pause and Mute. Turn it on in Settings, General, Features, then set
   it up on the new Trackpad page.
+- Trackpad controls now wait for a deep press. Press firmly in an edge or corner until you feel a click, then slide.
+  Light touches and normal clicks near the edges work as before, and the pointer stays put while a gesture runs.
+  Choose how firm in Settings, Trackpad, Press firmness. Holding back the click needs Accessibility. The Trackpad
+  page also shows a demo that follows your settings.
 
 ## 0.10.12 (2026-12-10)
 
