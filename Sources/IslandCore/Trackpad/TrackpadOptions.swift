@@ -6,6 +6,7 @@ public struct TrackpadOptions: Equatable, Sendable {
     public var brightness: Bool
     public var tapPlayPause: Bool
     public var tapMute: Bool
+    /// Transitional: unused, removed in D2.
     public var sensitivity: Double
     public var edgeWidth: Double
     /// How firm a press arms a gesture.
@@ -19,7 +20,7 @@ public struct TrackpadOptions: Equatable, Sendable {
     public static let defaults = TrackpadOptions(volume: true, brightness: true, tapPlayPause: false, tapMute: false,
                                                  sensitivity: 1.0, edgeWidth: 0.08, firmness: .deep, forceGate: true)
 
-    public init(volume: Bool, brightness: Bool, tapPlayPause: Bool, tapMute: Bool, sensitivity: Double, edgeWidth: Double,
+    public init(volume: Bool, brightness: Bool, tapPlayPause: Bool, tapMute: Bool, sensitivity: Double = 1.0, edgeWidth: Double,
                 firmness: TrackpadFirmness = .deep, forceGate: Bool = true) {
         self.volume = volume
         self.brightness = brightness
