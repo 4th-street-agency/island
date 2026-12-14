@@ -2,14 +2,14 @@ import Foundation
 import Testing
 @testable import IslandCore
 
-/// The Settings window's sidebar (2026-10-01): twelve pages in a fixed order, and every preference owned by one.
+/// The Settings window's sidebar (2026-10-01): thirteen pages in a fixed order, and every preference owned by one.
 @Suite struct SettingsPageTests {
     @Test func pagesRunInTheSidebarOrder() {
         #expect(SettingsPage.allCases == [.general, .island, .nowPlaying, .calendar, .agents, .breaks, .timer, .tray,
-                                          .capture, .hud, .power, .about])
+                                          .capture, .hud, .trackpad, .power, .about])
         #expect(SettingsPage.allCases.map(\.title) == [
             "General", "Island", "Now Playing", "Calendar", "Agents", "Breaks", "Timer and keep awake",
-            "Tray and clipboard", "Capture", "Volume and brightness", "Power and AirPods", "About",
+            "Tray and clipboard", "Capture", "Volume and brightness", "Trackpad", "Power and AirPods", "About",
         ])
     }
 
@@ -17,10 +17,22 @@ import Testing
         for page in SettingsPage.allCases {
             #expect(!page.symbol.isEmpty)
             #expect(page.tintHex.hasPrefix("#") && page.tintHex.count == 7)
-            #expect(page.summary.hasSuffix("."))
-            #expect(page.summary.filter { $0 == "." }.count == 1, "\(page) summary is one sentence")
+            if page == .trackpad {
+                // Labels only: the Trackpad page has no summary.
+                #expect(page.summary.isEmpty)
+            } else {
+                #expect(page.summary.hasSuffix("."))
+                #expect(page.summary.filter { $0 == "." }.count == 1, "\(page) summary is one sentence")
+            }
         }
         #expect(SettingsPage.breaks.symbol == IslandSymbols.screenBreak)
+    }
+
+    @Test func trackpadKeysUseTheirPrefix() {
+        for key in SettingsPage.trackpad.controlKeys {
+            #expect(key.rawValue.hasPrefix("trackpad."), "\(key)")
+        }
+        #expect(SettingsPage.trackpad.controlKeys.count == 6)
     }
 
     @Test func eachCaptureActionHasItsShortcutKey() {
@@ -53,7 +65,7 @@ import Testing
         let expected: [SettingsPage: Set<PrefKey>] = [
             .general: [.display, .placements, .hideInFullScreen, .hideFromScreenCapture, .welcome, .menuBarIcon,
                        .railRings, .featureNowPlaying, .featureCalendar, .featureAgents, .featureBreaks, .featureTimer,
-                       .featureTray, .featureClipboard, .featureCapture, .featureHUD, .featurePower],
+                       .featureTray, .featureClipboard, .featureCapture, .featureHUD, .featureTrackpad, .featurePower],
             .island: [.expandOnHover, .hoverDelay, .contrastOutline, .glassPanel, .longTitles],
             .nowPlaying: [.mediaEnabled, .mediaPeekOnChange],
             .calendar: [.calendarEnabled, .calendarLeadMinutes, .calendarHidden],
@@ -74,6 +86,8 @@ import Testing
                        .captureSaveFolder, .captureShortcutRecord, .captureRecordMicrophone,
                        .captureRecordSystemAudio, .captureRecordCamera],
             .hud: [.hudEnabled, .hudHideSystem, .hudShowFocus],
+            .trackpad: [.trackpadVolume, .trackpadBrightness, .trackpadTapPlayPause, .trackpadTapMute,
+                        .trackpadSensitivity, .trackpadEdgeWidth],
             .power: [.powerAlerts, .lowBatteryThreshold, .accessoriesEnabled, .airPodsMaxColor],
             .about: [],
         ]

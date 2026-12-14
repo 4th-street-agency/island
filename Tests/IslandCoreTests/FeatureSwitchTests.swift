@@ -7,10 +7,10 @@ import Testing
 @Suite struct FeatureSwitchTests {
     @Test func theSwitchesRunInTheSettingsOrder() {
         #expect(FeatureSwitch.allCases == [.nowPlaying, .calendar, .agents, .breaks, .timer, .tray, .clipboard,
-                                           .capture, .hud, .power])
+                                           .capture, .hud, .trackpad, .power])
         #expect(FeatureSwitch.allCases.map(\.title) == [
             "Now Playing", "Calendar", "Agents", "Breaks", "Timer and keep awake", "Tray", "Clipboard", "Capture",
-            "Volume and brightness", "Power and AirPods",
+            "Volume and brightness", "Trackpad", "Power and AirPods",
         ])
         for feature in FeatureSwitch.allCases {
             #expect(!feature.title.contains("\u{2014}") && !feature.title.contains("\u{2013}"))
@@ -36,6 +36,9 @@ import Testing
         #expect(FeatureSwitch.tray.page == .tray)
         #expect(FeatureSwitch.clipboard.page == .tray)
         #expect(FeatureSwitch.power.page == .power)
+        #expect(FeatureSwitch.trackpad.tabs.isEmpty)
+        #expect(FeatureSwitch.trackpad.page == .trackpad)
+        #expect(FeatureSwitch.trackpad.prefKey == .featureTrackpad)
         // Every tab belongs to exactly one switch.
         for tab in PanelTab.allCases {
             #expect(FeatureSwitch.allCases.filter { $0.tabs.contains(tab) }.count == 1, "\(tab)")
