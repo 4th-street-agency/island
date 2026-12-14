@@ -172,6 +172,9 @@ final class TrackpadFeature: IslandFeature {
                 togglePlayPause()
             case .tap(.topRight):
                 toggleMute()
+            case .arm, .disarm:
+                // The haptic and the pointer hold arrive with the input core (force gate plan, Task 5).
+                break
             }
         }
     }
