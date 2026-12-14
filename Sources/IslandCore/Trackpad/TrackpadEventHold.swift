@@ -1,8 +1,9 @@
 import Foundation
 
-/// The pointer events the click tap asks about.
+/// The pointer events the click tap asks about. `dragged` is the left button's drag.
 public enum TrackpadPointerEvent: Sendable, Equatable {
     case leftDown, leftUp, moved, dragged, pressure
+    case rightDown, rightUp, rightDragged
 }
 
 /// What the tap does with one event. `hold` carries the sequence number the tap files its copy under.
@@ -20,8 +21,9 @@ public enum TrackpadHoldRelease: Sendable, Equatable {
 /// back, and when held events are replayed in order or dropped. Pure: times come in from the caller,
 /// and only kinds and numbers are kept (the tap keeps the event copies).
 ///
-/// Invariants: a delivered down always has its up delivered, a swallowed down always has its up
-/// swallowed, nothing is held past `maxHold`, and replays keep their order.
+/// Invariants, for the left and right buttons alike: a delivered down always has its up delivered,
+/// a swallowed down always has its up swallowed, nothing is held past `maxHold`, and replays keep
+/// their order. Each button pairs its own down and up.
 public struct TrackpadEventHold: Sendable {
     /// The gesture state this machine follows. The input core maps the recognizer's phase onto it.
     public enum Phase: Sendable, Equatable {
@@ -31,13 +33,18 @@ public struct TrackpadEventHold: Sendable {
     /// The longest any event is held, measured from the first held event.
     public static let maxHold: TimeInterval = 0.25
 
-    /// What became of the last left mouse down.
+    /// What became of a button's last down.
     private enum Fate: Sendable, Equatable {
         case none, held, delivered, swallowed
     }
 
+    private enum Button: Sendable {
+        case left, right
+    }
+
     private var phase: Phase = .idle
-    private var fate: Fate = .none
+    private var leftFate: Fate = .none
+    private var rightFate: Fate = .none
     /// Numbers start at 1 and only grow; only held events take one.
     private var lastNumber: UInt64 = 0
     /// When the first event still waiting on a decision was held; nil when none waits. The waiting
@@ -71,7 +78,9 @@ public struct TrackpadEventHold: Sendable {
         expired = false
         guard heldSince != nil else { return late }
         if next == .armed {
-            fate = fate == .held ? .swallowed : fate
+            // Arming drops every held event, so a held down's up is swallowed too.
+            if leftFate == .held { leftFate = .swallowed }
+            if rightFate == .held { rightFate = .swallowed }
             heldSince = nil
             return .drop(through: lastNumber)
         }
@@ -101,43 +110,77 @@ public struct TrackpadEventHold: Sendable {
     private mutating func decide(_ kind: TrackpadPointerEvent, at time: TimeInterval) -> (TrackpadEventVerdict, TrackpadHoldRelease?) {
         switch kind {
         case .leftDown:
-            switch phase {
-            case .idle:
-                fate = .delivered
-                return passBehindReplay()
-            case .candidate where expired:
-                fate = .delivered
-                return passBehindReplay()
-            case .candidate:
-                fate = .held
-                return (hold(at: time), nil)
-            case .armed:
-                fate = .swallowed
-                return (.swallow, nil)
-            }
+            return down(.left, at: time)
+        case .rightDown:
+            return down(.right, at: time)
         case .leftUp:
-            let was = fate
-            fate = .none
-            switch was {
-            case .held:
-                // Only a candidate holds a down, so the click ended before it armed: replay now.
-                let verdict = hold(at: time)
-                return (verdict, replayHeld())
-            case .swallowed:
-                return (.swallow, nil)
-            case .delivered, .none:
-                return passBehindReplay()
-            }
+            return up(.left, at: time)
+        case .rightUp:
+            return up(.right, at: time)
         case .dragged:
-            if fate == .held { return (hold(at: time), nil) }
-            if fate == .swallowed || phase == .armed { return (.swallow, nil) }
-            return passBehindReplay()
+            return dragged(.left, at: time)
+        case .rightDragged:
+            return dragged(.right, at: time)
         case .moved:
             return (phase == .armed ? .swallow : .pass, nil)
         case .pressure:
             if phase == .armed { return (.swallow, nil) }
-            if fate == .held { return (hold(at: time), nil) }
+            if leftFate == .held || rightFate == .held { return (hold(at: time), nil) }
             return (.pass, nil)
+        }
+    }
+
+    private mutating func down(_ button: Button, at time: TimeInterval) -> (TrackpadEventVerdict, TrackpadHoldRelease?) {
+        switch phase {
+        case .idle:
+            self[fate: button] = .delivered
+            return passBehindReplay()
+        case .candidate where expired:
+            self[fate: button] = .delivered
+            return passBehindReplay()
+        case .candidate:
+            self[fate: button] = .held
+            return (hold(at: time), nil)
+        case .armed:
+            self[fate: button] = .swallowed
+            return (.swallow, nil)
+        }
+    }
+
+    private mutating func up(_ button: Button, at time: TimeInterval) -> (TrackpadEventVerdict, TrackpadHoldRelease?) {
+        let was = self[fate: button]
+        self[fate: button] = .none
+        switch was {
+        case .held:
+            // Only a candidate holds a down, so the click ended before it armed: replay now.
+            let verdict = hold(at: time)
+            return (verdict, replayHeld())
+        case .swallowed:
+            return (.swallow, nil)
+        case .delivered, .none:
+            return passBehindReplay()
+        }
+    }
+
+    private mutating func dragged(_ button: Button, at time: TimeInterval) -> (TrackpadEventVerdict, TrackpadHoldRelease?) {
+        let fate = self[fate: button]
+        if fate == .held { return (hold(at: time), nil) }
+        if fate == .swallowed || phase == .armed { return (.swallow, nil) }
+        return passBehindReplay()
+    }
+
+    private subscript(fate button: Button) -> Fate {
+        get {
+            switch button {
+            case .left: leftFate
+            case .right: rightFate
+            }
+        }
+        set {
+            switch button {
+            case .left: leftFate = newValue
+            case .right: rightFate = newValue
+            }
         }
     }
 
@@ -156,7 +199,9 @@ public struct TrackpadEventHold: Sendable {
     }
 
     private mutating func replayHeld() -> TrackpadHoldRelease {
-        if fate == .held { fate = .delivered }
+        // A replay delivers every held event, so a held down's up is delivered too.
+        if leftFate == .held { leftFate = .delivered }
+        if rightFate == .held { rightFate = .delivered }
         heldSince = nil
         pendingReplay = lastNumber
         return .replay(through: lastNumber)
