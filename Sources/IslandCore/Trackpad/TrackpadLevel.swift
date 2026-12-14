@@ -1,6 +1,6 @@
 import Foundation
 
-/// Finger travel to a 0 to 1 level, continuous with no snapping.
+/// A finger's position on the edge to a 0 to 1 level, continuous with no snapping.
 public enum TrackpadLevel {
     /// The smallest change worth writing to the system.
     public static let applyStep = 0.002
@@ -19,10 +19,6 @@ public enum TrackpadLevel {
     /// True when a level that rose to above 0 should lift the mute.
     public static func shouldUnmute(from previous: Double, to next: Double) -> Bool {
         next > 0 && next > previous
-    }
-
-    public static func level(start: Double, travel: Double, sensitivity: Double) -> Double {
-        min(max(start + travel * sensitivity, 0), 1)
     }
 
     /// True for the first value, any change of a step or more, and a move onto exactly 0 or 1.

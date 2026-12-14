@@ -14,6 +14,9 @@ System Settings, Privacy and Security.
   Light touches and normal clicks near the edges work as before, and the pointer stays put while a gesture runs.
   Choose how firm in Settings, Trackpad, Press firmness. Holding back the click needs Accessibility. The Trackpad
   page also shows a demo that follows your settings.
+- Trackpad slides now cover the whole range. The level follows where your finger is on the edge, from the bottom of
+  the trackpad for 0 to the top for 100, and eases in when a slide starts so it never jumps. While you slide, macOS
+  shows its own volume or brightness overlay. The Sensitivity setting is gone.
 
 ## 0.10.12 (2026-12-10)
 
