@@ -253,6 +253,13 @@ final class HUDFeature: IslandFeature {
     /// The tap already set the level; show exactly that value and remember it so the listeners do not show it again.
     private func keyTapChanged(_ change: MediaKeyTap.Change) {
         guard running else { return }
+        showIslandChange(change)
+    }
+
+    /// Island set this level itself (the key tap or a trackpad slide): show exactly that value and remember it so the
+    /// CoreAudio listener and the brightness poll do not show it again. Shows even while this feature is off, since
+    /// it is a trackpad slide's only feedback.
+    func showIslandChange(_ change: MediaKeyTap.Change) {
         switch change {
         case let .volume(level, muted):
             lastVolume = level

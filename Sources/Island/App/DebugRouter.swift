@@ -141,6 +141,11 @@ extension AppModel {
         if let name = query["focus"] {
             hud.showFocus(FocusChange(name: name, isOn: query["state"] != "off", symbol: query["symbol"]))
         }
+        // `trackpad=slide&edge=right&from=0.3&to=0.8` feeds a synthetic one finger slide through the recognizer.
+        if query["trackpad"] == "slide", let side = query["edge"], side == "left" || side == "right",
+           let from = query["from"].flatMap(Double.init), let to = query["to"].flatMap(Double.init) {
+            trackpad.debugSlide(edge: side == "left" ? .left : .right, from: from, to: to)
+        }
         if let command = query["breaks"] { runBreaksDebug(command, seconds: query["seconds"].flatMap(Double.init), query: query) }
         // `displays=list` logs each island window's display, frame, style and whether it is active (Logger subsystem
         // com.4thstreet.island, category display).

@@ -48,6 +48,7 @@ final class AppModel: ObservableObject {
     let downloads: DownloadsFeature
     let clipboard: ClipboardFeature
     let hud: HUDFeature
+    let trackpad: TrackpadFeature
     let power: PowerFeature
     let accessories: AccessoryFeature
     let welcome: WelcomeFeature
@@ -88,6 +89,7 @@ final class AppModel: ObservableObject {
         self.downloads = DownloadsFeature(hub: hub)
         self.clipboard = ClipboardFeature(hub: hub)
         self.hud = HUDFeature(hub: hub)
+        self.trackpad = TrackpadFeature(hud: hud)
         self.power = PowerFeature(hub: hub)
         self.accessories = AccessoryFeature(hub: hub)
         self.welcome = WelcomeFeature(hub: hub)
@@ -109,6 +111,7 @@ final class AppModel: ObservableObject {
         register(downloads)
         register(clipboard)
         register(hud)
+        register(trackpad)
         register(power)
         register(accessories)
         register(welcome)
@@ -128,6 +131,7 @@ final class AppModel: ObservableObject {
         }
         breaks.mediaIsPlaying = { [weak self] in self?.media.nowPlaying?.isPlaying ?? false }
         breaks.sendMedia = { [weak self] command in self?.media.send(command) }
+        trackpad.sendMedia = { [weak self] command in self?.media.send(command) }
         // An open rail card folds away too, so the AirDrop picker never shows under it (stress test 2026-11-11).
         tray.collapseIsland = { [weak self] in
             guard let self else { return }
