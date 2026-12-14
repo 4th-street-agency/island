@@ -48,10 +48,20 @@ public struct TrackpadGestureRecognizer: Sendable {
     /// still mid slide may send no frames; still bounds a lost lift frame. 1.5 s is a default: tune on hardware.
     public static let slideWatchdog: TimeInterval = 1.5
 
+    /// The corner tap a slide candidate may still turn out to be, when it landed in an enabled corner square too.
+    private struct CornerTap: Sendable {
+        var corner: TrackpadCorner
+        var landTime: TimeInterval
+        /// The farthest the finger has been from the landing point so far.
+        var maxMove: Double
+    }
+
     private enum State: Sendable {
         case idle
-        /// `maxDx` is the widest horizontal excursion from the landing point so far.
-        case slideCandidate(id: Int32, edge: TrackpadEdge, landX: Double, landY: Double, maxDx: Double)
+        /// `maxDx` is the widest horizontal excursion from the landing point so far. `tap` is set when the landing
+        /// was in an enabled corner square as well as the edge band: lifting as a tap taps, moving along the edge
+        /// slides.
+        case slideCandidate(id: Int32, edge: TrackpadEdge, landX: Double, landY: Double, maxDx: Double, tap: CornerTap?)
         case sliding(id: Int32, edge: TrackpadEdge, engageY: Double)
         case tapCandidate(id: Int32, corner: TrackpadCorner, landX: Double, landY: Double, landTime: TimeInterval, maxMove: Double)
         /// Waits for a frame with no contacts before anything can start again.
@@ -81,13 +91,14 @@ public struct TrackpadGestureRecognizer: Sendable {
         if case .idle = state {
             guard let only = contacts.first else { return [] }
             if cancelling { state = .blocked; return [] }
-            switch TrackpadEdgeZones.zone(x: only.x, y: only.y, options: options) {
-            case .edge(let edge):
-                state = .slideCandidate(id: only.id, edge: edge, landX: only.x, landY: only.y, maxDx: 0)
-            case .corner(let corner):
+            let landing = TrackpadEdgeZones.landing(x: only.x, y: only.y, options: options)
+            if let edge = landing.edge {
+                let tap = landing.corner.map { CornerTap(corner: $0, landTime: frame.time, maxMove: 0) }
+                state = .slideCandidate(id: only.id, edge: edge, landX: only.x, landY: only.y, maxDx: 0, tap: tap)
+            } else if let corner = landing.corner {
                 state = .tapCandidate(id: only.id, corner: corner, landX: only.x, landY: only.y,
                                       landTime: frame.time, maxMove: 0)
-            case nil:
+            } else {
                 state = .blocked
             }
             return []
@@ -105,11 +116,17 @@ public struct TrackpadGestureRecognizer: Sendable {
         case .blocked:
             if contacts.isEmpty { state = .idle }
             return []
-        case .slideCandidate(let id, let edge, let landX, let landY, let previousMaxDx):
+        case .slideCandidate(let id, let edge, let landX, let landY, let previousMaxDx, let previousTap):
             guard let c = contacts.first(where: { $0.id == id }) else {
-                state = contacts.isEmpty ? .idle : .blocked
+                let lifted = contacts.isEmpty
+                state = lifted ? .idle : .blocked
+                if lifted, let tap = previousTap, Self.isTap(landTime: tap.landTime, maxMove: tap.maxMove, liftTime: frame.time) {
+                    return [.tap(tap.corner)]
+                }
                 return []
             }
+            var tap = previousTap
+            tap?.maxMove = max(previousTap?.maxMove ?? 0, hypot(c.x - landX, c.y - landY))
             // The widest sideways excursion, not the current one: going out and curving back is still sideways.
             let maxDx = max(previousMaxDx, abs(c.x - landX)), dy = abs(c.y - landY)
             if dy >= Self.slideTravel - Self.slack {
@@ -126,7 +143,7 @@ public struct TrackpadGestureRecognizer: Sendable {
                 state = .blocked
                 return []
             }
-            state = .slideCandidate(id: id, edge: edge, landX: landX, landY: landY, maxDx: maxDx)
+            state = .slideCandidate(id: id, edge: edge, landX: landX, landY: landY, maxDx: maxDx, tap: tap)
             return []
         case .sliding(let id, let edge, let engageY):
             guard let c = contacts.first(where: { $0.id == id }) else {
@@ -138,7 +155,7 @@ public struct TrackpadGestureRecognizer: Sendable {
             guard let c = contacts.first(where: { $0.id == id }) else {
                 let lifted = contacts.isEmpty
                 state = lifted ? .idle : .blocked
-                if lifted, frame.time - landTime <= Self.tapMaxDuration, maxMove < Self.tapMaxMovement {
+                if lifted, Self.isTap(landTime: landTime, maxMove: maxMove, liftTime: frame.time) {
                     return [.tap(corner)]
                 }
                 return []
@@ -186,8 +203,17 @@ public struct TrackpadGestureRecognizer: Sendable {
     public mutating func update(options new: TrackpadOptions) -> [TrackpadAction] {
         options = new
         switch state {
-        case .slideCandidate(_, let edge, _, _, _):
-            if !enabled(edge) { state = .blocked }
+        case .slideCandidate(let id, let edge, let landX, let landY, let maxDx, let tap):
+            // A landing in both an edge band and a corner square keeps whichever part is still on.
+            let keptTap = tap.flatMap { enabled($0.corner) ? $0 : nil }
+            if enabled(edge) {
+                state = .slideCandidate(id: id, edge: edge, landX: landX, landY: landY, maxDx: maxDx, tap: keptTap)
+            } else if let keptTap {
+                state = .tapCandidate(id: id, corner: keptTap.corner, landX: landX, landY: landY,
+                                      landTime: keptTap.landTime, maxMove: keptTap.maxMove)
+            } else {
+                state = .blocked
+            }
             return []
         case .tapCandidate(_, let corner, _, _, _, _):
             if !enabled(corner) { state = .blocked }
@@ -208,6 +234,11 @@ public struct TrackpadGestureRecognizer: Sendable {
         let released = isSliding
         state = .idle
         return released ? [.release] : []
+    }
+
+    /// A lift `liftTime` after landing, never having moved `tapMaxMovement` from the landing point, is a tap.
+    private static func isTap(landTime: TimeInterval, maxMove: Double, liftTime: TimeInterval) -> Bool {
+        liftTime - landTime <= tapMaxDuration && maxMove < tapMaxMovement
     }
 
     private func enabled(_ edge: TrackpadEdge) -> Bool {
