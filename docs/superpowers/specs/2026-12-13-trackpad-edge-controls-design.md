@@ -2,6 +2,8 @@
 
 Date: 2026-12-13. Branch `feat/trackpad-edge-controls`. Builds on the Volume and brightness HUD (`Sources/Island/Features/HUD`); everything there holds unless this changes it.
 
+2026-12-13 (later): Sensitivity is superseded by `2026-12-13-trackpad-full-range-osd-design.md`. The level now follows the finger's absolute position and the Sensitivity setting is removed.
+
 ## Intent
 
 Isaac (2026-12-13): "controls for the trackpad, such as being able to slide up and down on the right-hand side for volume and other tap controls." References: @aniketmohite_14 (slide along the edges for volume and brightness, corner taps for Play/Pause and Mute) and @osama_latrache's EdgeSlide (left brightness, right volume, bottom media strip, firm press to start). Reference frames are kept outside the repo (`~/Projects/_artifacts/island-trackpad-ref/`).
