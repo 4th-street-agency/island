@@ -6,7 +6,7 @@ struct TrackpadDemoTests {
     private func options(volume: Bool = true, brightness: Bool = true, play: Bool = false, mute: Bool = false,
                          edgeWidth: Double = 0.08) -> TrackpadOptions {
         TrackpadOptions(volume: volume, brightness: brightness, tapPlayPause: play, tapMute: mute,
-                        sensitivity: 1, edgeWidth: edgeWidth)
+                        edgeWidth: edgeWidth)
     }
 
     @Test func movesFollowTheEnabledZonesInOrder() {

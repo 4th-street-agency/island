@@ -22,6 +22,10 @@ public enum EdgeChips {
     /// The longest subtitle that fits a chip as its value.
     static let valueLimit = 5
 
+    /// The id of the HUD Island shows for a level a trackpad slide or the Mute corner set. The native Dynamic Island
+    /// shows only key presses, never a level set in code, so this HUD is never left to it.
+    public static let trackpadHUDID = "hud.trackpad"
+
     /// The chips in two groups, which `menuBar` reads (Isaac 2026-11-11): `above`, the waiting one (a notice, or a
     /// primary that is not ongoing: a peek, an agent waiting, the pre-break countdown, a capture card), and `below`
     /// (every ongoing activity, highest first, one per kind, never the one in `above`; `menuBar` cuts them). With a
@@ -73,10 +77,12 @@ public enum EdgeChips {
     }
 
     /// What a Dynamic Island already shows: volume and brightness, Bluetooth and AirPods, charging and low battery,
-    /// Now Playing and the Focus change (the posted notice `id == "focus"`).
+    /// Now Playing and the Focus change (the posted notice `id == "focus"`). Not a level a trackpad slide set
+    /// (`trackpadHUDID`): the native island shows only key presses (osd REPORT.md, 2026-12-13).
     static func isCoveredByNativeIsland(_ activity: LiveActivity) -> Bool {
         switch activity.kind {
-        case .hud, .accessory, .charging, .nowPlaying: return true
+        case .hud: return activity.id != trackpadHUDID
+        case .accessory, .charging, .nowPlaying: return true
         default: return activity.id == "focus"
         }
     }

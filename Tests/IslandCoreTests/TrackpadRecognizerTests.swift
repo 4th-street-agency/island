@@ -5,7 +5,7 @@ import Testing
 @Suite("Trackpad recognizer") struct TrackpadRecognizerTests {
     /// Ungated: these tests pin the recognizer without the force gate (`TrackpadForceGateTests` covers the gate).
     private let allOn = TrackpadOptions(volume: true, brightness: true, tapPlayPause: true, tapMute: true,
-                                        sensitivity: 1, edgeWidth: 0.08, forceGate: false)
+                                        edgeWidth: 0.08, forceGate: false)
     /// The shipped defaults without the force gate.
     private let ungatedDefaults: TrackpadOptions = {
         var o = TrackpadOptions.defaults
@@ -31,11 +31,11 @@ import Testing
         #expect(r.handle(f(0.02, (1, 0.96, 0.44))) == [.engage(.right)])
         #expect(r.isSliding)
         let out = r.handle(f(0.03, (1, 0.96, 0.50)))
-        guard case .slide(.right, let travel)? = out.first, out.count == 1 else {
+        guard case .slide(.right, let y)? = out.first, out.count == 1 else {
             Issue.record("unexpected \(out)")
             return
         }
-        #expect(abs(travel - 0.06) < 1e-9)
+        #expect(abs(y - 0.50) < 1e-9)
     }
 
     @Test func horizontalDriftBeforeEngageCancels() {
@@ -49,11 +49,11 @@ import Testing
     @Test func slideKeepsTheFingerOutsideTheZone() {
         var r = engaged()
         let out = r.handle(f(0.05, (1, 0.5, 0.7)))
-        guard case .slide(.right, let travel)? = out.first else {
+        guard case .slide(.right, let y)? = out.first else {
             Issue.record("unexpected \(out)")
             return
         }
-        #expect(abs(travel - 0.26) < 1e-9)
+        #expect(abs(y - 0.7) < 1e-9)
     }
 
     @Test func liftReleases() {
@@ -124,11 +124,11 @@ import Testing
         #expect(r.handle(f(0, (1, 0.04, 0.95))) == [])
         #expect(r.handle(f(0.01, (1, 0.04, 0.91))) == [.engage(.left)])
         let out = r.handle(f(0.02, (1, 0.04, 0.80)))
-        guard case .slide(.left, let travel)? = out.first, out.count == 1 else {
+        guard case .slide(.left, let y)? = out.first, out.count == 1 else {
             Issue.record("unexpected \(out)")
             return
         }
-        #expect(abs(travel - -0.11) < 1e-9)
+        #expect(abs(y - 0.80) < 1e-9)
         // A quick lift after the slide is a release, never a tap.
         #expect(r.handle(f(0.05)) == [.release])
     }
@@ -302,11 +302,11 @@ import Testing
         var r = engaged()
         #expect(r.tick(now: 1.0) == [])
         let out = r.handle(f(1.1, (1, 0.96, 0.54)))
-        guard case .slide(.right, let travel)? = out.first, out.count == 1 else {
+        guard case .slide(.right, let y)? = out.first, out.count == 1 else {
             Issue.record("unexpected \(out)")
             return
         }
-        #expect(abs(travel - 0.10) < 1e-9)
+        #expect(abs(y - 0.54) < 1e-9)
     }
 
     // MARK: Diagonal motion near an edge
@@ -367,24 +367,24 @@ import Testing
         #expect(r.handle(f(0, (1, 0.04, 0.40))) == [])
         #expect(r.handle(f(0.01, (1, 0.04, 0.44))) == [.engage(.left)])
         let out = r.handle(f(0.02, (1, 0.05, 0.50)))
-        guard case .slide(.left, let travel)? = out.first, out.count == 1 else {
+        guard case .slide(.left, let y)? = out.first, out.count == 1 else {
             Issue.record("unexpected \(out)")
             return
         }
-        #expect(abs(travel - 0.06) < 1e-9)
+        #expect(abs(y - 0.50) < 1e-9)
         #expect(r.handle(f(0.03)) == [.release])
     }
 
-    @Test func downwardSlideHasNegativeTravel() {
+    @Test func downwardSlideReportsTheLowerPosition() {
         var r = TrackpadGestureRecognizer(options: allOn)
         #expect(r.handle(f(0, (1, 0.96, 0.60))) == [])
         #expect(r.handle(f(0.01, (1, 0.96, 0.56))) == [.engage(.right)])
         let out = r.handle(f(0.02, (1, 0.96, 0.40)))
-        guard case .slide(.right, let travel)? = out.first, out.count == 1 else {
+        guard case .slide(.right, let y)? = out.first, out.count == 1 else {
             Issue.record("unexpected \(out)")
             return
         }
-        #expect(abs(travel - -0.16) < 1e-9)
+        #expect(abs(y - 0.40) < 1e-9)
     }
 
     @Test func buttonDownCancelsATapCandidate() {

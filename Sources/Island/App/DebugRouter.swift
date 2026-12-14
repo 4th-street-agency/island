@@ -142,6 +142,7 @@ extension AppModel {
             hud.showFocus(FocusChange(name: name, isOn: query["state"] != "off", symbol: query["symbol"]))
         }
         // `trackpad=slide&edge=right&from=0.3&to=0.8` feeds a synthetic one finger slide through the recognizer.
+        // `from` and `to` are pad positions (0 bottom, 1 top), not levels: `from=0.3&to=0.04` drives the level to 0.
         if query["trackpad"] == "slide", let side = query["edge"], side == "left" || side == "right",
            let from = query["from"].flatMap(Double.init), let to = query["to"].flatMap(Double.init) {
             trackpad.debugSlide(edge: side == "left" ? .left : .right, from: from, to: to)

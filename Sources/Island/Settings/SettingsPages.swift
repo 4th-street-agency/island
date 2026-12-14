@@ -518,7 +518,6 @@ struct TrackpadSettings: View {
     @AppStorage(PrefKey.trackpadBrightness.rawValue) private var brightness = true
     @AppStorage(PrefKey.trackpadTapPlayPause.rawValue) private var playPause = false
     @AppStorage(PrefKey.trackpadTapMute.rawValue) private var mute = false
-    @AppStorage(PrefKey.trackpadSensitivity.rawValue) private var sensitivity = 1.0
     @AppStorage(PrefKey.trackpadEdgeWidth.rawValue) private var edgeWidth = 0.08
     @AppStorage(PrefKey.trackpadPressFirmness.rawValue) private var firmness = TrackpadFirmness.prefDefault.rawValue
     @State private var trusted = AXIsProcessTrusted()
@@ -527,14 +526,13 @@ struct TrackpadSettings: View {
         SettingsPageView(page: .trackpad) {
             TrackpadDemoView(options: TrackpadOptions(
                 volume: volume, brightness: brightness, tapPlayPause: playPause, tapMute: mute,
-                sensitivity: sensitivity, edgeWidth: edgeWidth, firmness: TrackpadFirmness(pref: firmness)))
+                edgeWidth: edgeWidth, firmness: TrackpadFirmness(pref: firmness)))
         } content: {
             SettingsGroup {
                 ToggleRow(title: "Volume (right edge)", isOn: $volume)
                 ToggleRow(title: "Brightness (left edge)", isOn: $brightness)
                 ToggleRow(title: "Play/Pause (top-left tap)", isOn: $playPause)
                 ToggleRow(title: "Mute (top-right tap)", isOn: $mute)
-                SliderRow(title: "Sensitivity", value: $sensitivity, range: TrackpadOptions.sensitivityRange)
                 SliderRow(title: "Edge width", value: $edgeWidth, range: TrackpadOptions.edgeWidthRange)
                 SegmentedRow(title: "Press firmness", caption: "Turn off Force Click in Trackpad settings.",
                              selection: $firmness) {

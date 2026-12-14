@@ -87,7 +87,6 @@ public enum PrefKey: String, CaseIterable, Sendable {
     case trackpadBrightness = "trackpad.brightness"
     case trackpadTapPlayPause = "trackpad.tapPlayPause"
     case trackpadTapMute = "trackpad.tapMute"
-    case trackpadSensitivity = "trackpad.sensitivity"
     case trackpadEdgeWidth = "trackpad.edgeWidth"
     /// light, firm or deep: how hard a press arms a gesture.
     case trackpadPressFirmness = "trackpad.pressFirmness"
