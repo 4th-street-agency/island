@@ -37,4 +37,41 @@ import Testing
         #expect(options(volume: false, brightness: false, playPause: true).anyEnabled)
         #expect(options(volume: false, brightness: false, mute: true).anyEnabled)
     }
+
+    @Test func firmnessThresholds() {
+        #expect(TrackpadFirmness.light.armThreshold == 150)
+        #expect(TrackpadFirmness.firm.armThreshold == 300)
+        #expect(TrackpadFirmness.deep.armThreshold == 500)
+        #expect(TrackpadPressure.light == 150 && TrackpadPressure.firm == 300 && TrackpadPressure.deep == 500)
+        #expect(TrackpadFirmness.allCases.map(\.title) == ["Light", "Firm", "Deep"])
+    }
+
+    @Test func firmnessReadsItsPref() {
+        #expect(TrackpadFirmness(pref: "firm") == .firm)
+        #expect(TrackpadFirmness(pref: "light") == .light)
+        #expect(TrackpadFirmness(pref: "deep") == .deep)
+        #expect(TrackpadFirmness(pref: "") == .deep)
+        #expect(TrackpadFirmness(pref: "max") == .deep)
+        #expect(TrackpadFirmness.prefDefault == .deep)
+        #expect(TrackpadFirmness.allCases.map(\.rawValue) == ["light", "firm", "deep"])
+    }
+
+    @Test func defaultsAreDeepAndGated() {
+        #expect(TrackpadOptions.defaults.firmness == .deep)
+        #expect(TrackpadOptions.defaults.forceGate)
+        let o = options()
+        #expect(o.firmness == .deep && o.forceGate)
+        let custom = TrackpadOptions(volume: true, brightness: true, tapPlayPause: false, tapMute: false,
+                                     sensitivity: 1, edgeWidth: 0.08, firmness: .light, forceGate: false)
+        #expect(custom.firmness == .light && !custom.forceGate)
+    }
+
+    @Test func releaseFloorSitsBelowRestingAndEveryArm() {
+        #expect(TrackpadPressure.releaseFloor == 30)
+        #expect(TrackpadPressure.releaseFloor < 42)
+        for firmness in TrackpadFirmness.allCases {
+            #expect(TrackpadPressure.releaseFloor < firmness.armThreshold)
+        }
+        #expect(TrackpadPressure.releaseFloor < 150)
+    }
 }

@@ -9,6 +9,7 @@ import Testing
         var x: Float
         var y: Float
         var majorAxis: Float
+        var pressure: Float = 0
     }
 
     /// Records laid out the way MultitouchSupport sends them, every other byte filled with noise, after `lead` bytes
@@ -24,6 +25,7 @@ import Testing
                 raw.storeBytes(of: record.x, toByteOffset: base + 32, as: Float.self)
                 raw.storeBytes(of: record.y, toByteOffset: base + 36, as: Float.self)
                 raw.storeBytes(of: record.majorAxis, toByteOffset: base + 60, as: Float.self)
+                raw.storeBytes(of: record.pressure, toByteOffset: base + 52, as: Float.self)
             }
         }
         return buffer
@@ -42,6 +44,20 @@ import Testing
         #expect(TrackpadTouchRecord.xOffset == 32)
         #expect(TrackpadTouchRecord.yOffset == 36)
         #expect(TrackpadTouchRecord.majorAxisOffset == 60)
+        #expect(TrackpadTouchRecord.pressureOffset == 52)
+    }
+
+    @Test func pressureIsReadAtOffset52() {
+        let records = [Record(identifier: 3, state: 4, x: 0.5, y: 0.5, majorAxis: 8, pressure: 487)]
+        let contacts = decode(bytes(records, lead: 1), lead: 1, count: 1)
+        #expect(contacts.map(\.pressure) == [487])
+    }
+
+    @Test func badPressureReadsAsZero() {
+        let records = [Record(identifier: 1, state: 4, x: 0.5, y: 0.5, majorAxis: 8, pressure: .nan),
+                       Record(identifier: 2, state: 4, x: 0.5, y: 0.5, majorAxis: 8, pressure: .infinity),
+                       Record(identifier: 3, state: 4, x: 0.5, y: 0.5, majorAxis: 8, pressure: -5)]
+        #expect(decode(bytes(records), count: 3).map(\.pressure) == [0, 0, 0])
     }
 
     @Test func readsEveryRecordAtItsOffsets() {

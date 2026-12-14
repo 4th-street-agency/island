@@ -6,12 +6,15 @@ public struct TrackpadContact: Equatable, Sendable {
     public var x: Double
     public var y: Double
     public var size: Double
+    /// Raw MultitouchSupport pressure, 0 or more (see `TrackpadPressure`).
+    public var pressure: Double
 
-    public init(id: Int32, x: Double, y: Double, size: Double) {
+    public init(id: Int32, x: Double, y: Double, size: Double, pressure: Double = 0) {
         self.id = id
         self.x = x
         self.y = y
         self.size = size
+        self.pressure = pressure
     }
 }
 

@@ -5,13 +5,17 @@ public enum TrackpadTouch {
     /// MT states 3 (make touch) and 4 (touching). State 5 (break touch) counts as lifted.
     public static let touchingStates: Set<Int32> = [3, 4]
 
-    public static func contact(identifier: Int32, state: Int32, x: Float, y: Float, majorAxis: Float) -> TrackpadContact? {
+    /// Pressure that is not finite or is negative reads as 0.
+    public static func contact(identifier: Int32, state: Int32, x: Float, y: Float, majorAxis: Float,
+                               pressure: Float = 0) -> TrackpadContact? {
         guard touchingStates.contains(state) else { return nil }
         let x = Double(x), y = Double(y)
         guard x.isFinite, y.isFinite, (0...1).contains(x), (0...1).contains(y) else { return nil }
         let size = Double(majorAxis)
         // A size that is not a number cannot be trusted to be a finger, so it counts as a palm and cancels.
-        return TrackpadContact(id: identifier, x: x, y: y, size: size.isFinite ? size : .infinity)
+        let pressure = Double(pressure)
+        return TrackpadContact(id: identifier, x: x, y: y, size: size.isFinite ? size : .infinity,
+                               pressure: pressure.isFinite && pressure > 0 ? pressure : 0)
     }
 }
 
