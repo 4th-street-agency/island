@@ -9,8 +9,9 @@ import os
 /// nothing. The touch record layout is community documented, not Apple's: only the identifier, state, normalized
 /// position and major axis are read, at explicit byte offsets (`TrackpadTouchRecord`), and positions outside the pad
 /// are dropped (`TrackpadTouch`).
-/// The frame callback runs on a private MultitouchSupport thread. It copies plain values and hops to the main actor;
-/// everything else (merging pads, the recognizer, the pointer) happens on main.
+/// The frame callback runs on a private MultitouchSupport thread. It copies plain values and hands each device's
+/// contacts to `onContacts` right there, with no hop to main, so a finger landing is known before the click it leads
+/// to reaches the click tap. Merging pads and recognizing happen in `TrackpadInput`, under its lock.
 final class MultitouchBridge: @unchecked Sendable {
     typealias MTDeviceRef = UnsafeMutableRawPointer
     typealias MTContactCallback = @convention(c) (MTDeviceRef?, UnsafeMutableRawPointer?, Int32, Double, Int32) -> Int32
@@ -67,11 +68,9 @@ final class MultitouchBridge: @unchecked Sendable {
     /// How long a stopped device list is kept alive, in case a frame callback was still finishing on the MT thread.
     private static let releaseDelay: TimeInterval = 1
 
-    /// The running bridge the C callback routes to, the run it belongs to, and the devices that run registered
-    /// (`deviceKey`). Guarded by `lock`. A callback from any other device (one a rescan just stopped) is dropped.
+    /// The running bridge the C callback routes to and the devices its run registered (`deviceKey`). Guarded by `lock`. A callback from any other device (one a rescan just stopped) is dropped.
     private static let lock = NSLock()
     nonisolated(unsafe) private static weak var current: MultitouchBridge?
-    nonisolated(unsafe) private static var generation = 0
     nonisolated(unsafe) private static var activeDevices: Set<Int> = []
 
     private static let log = Logger(subsystem: "com.4thstreet.island", category: "trackpad")
@@ -89,7 +88,8 @@ final class MultitouchBridge: @unchecked Sendable {
         MainActor.assumeIsolated { bridge.devicesChanged() }
     }
 
-    private let onFrame: @MainActor (TrackpadFrame) -> Void
+    /// Called on the MultitouchSupport thread with the device key, its contacts and the frame time.
+    private let onContacts: @Sendable (Int, [TrackpadContact], TimeInterval) -> Void
     /// Called on main before every rescan (a device plugged or unplugged, or wake): a lift frame may be lost, so the
     /// owner releases any slide.
     var onRescan: (@MainActor () -> Void)?
@@ -98,13 +98,12 @@ final class MultitouchBridge: @unchecked Sendable {
     private var running = false
     private var deviceList: CFArray?
     private var devices: [MTDeviceRef] = []
-    private var merger = TrackpadFrameMerger()
     private var notifyPort: IONotificationPortRef?
     private var iterators: [io_iterator_t] = []
     private var pendingRescan: DispatchWorkItem?
 
-    init(onFrame: @escaping @MainActor (TrackpadFrame) -> Void) {
-        self.onFrame = onFrame
+    init(onContacts: @escaping @Sendable (Int, [TrackpadContact], TimeInterval) -> Void) {
+        self.onContacts = onContacts
     }
 
     /// Normally `stop()` has already run. If not, nothing must outlive the bridge: the IOKit callback holds an
@@ -113,15 +112,8 @@ final class MultitouchBridge: @unchecked Sendable {
     deinit {
         pendingRescan?.cancel()
         let keys = Set(devices.map(Self.deviceKey))
-        Self.lock.withLock {
-            // A weak reference reads nil once deinit has begun, so if `current` reads nil it was this bridge (or
-            // none): clear it and end the run. A different current bridge keeps its run.
-            if Self.current == nil {
-                Self.current = nil
-                Self.generation += 1
-            }
-            Self.activeDevices.subtract(keys)
-        }
+        // `current` is weak, so it already reads nil if it was this bridge; a different current bridge keeps its run.
+        Self.lock.withLock { Self.activeDevices.subtract(keys) }
         if let unregisterCallback = Self.unregisterCallback, let deviceStop = Self.deviceStop {
             for device in devices {
                 unregisterCallback(device, Self.contactCallback)
@@ -160,7 +152,6 @@ final class MultitouchBridge: @unchecked Sendable {
         // Before any callback is registered, so the first frames are not dropped.
         Self.lock.withLock {
             Self.current = self
-            Self.generation += 1
             Self.activeDevices = Set(picked.map(Self.deviceKey))
         }
         deviceList = list
@@ -192,7 +183,6 @@ final class MultitouchBridge: @unchecked Sendable {
                 Self.current = nil
                 Self.activeDevices = []
             }
-            Self.generation += 1
         }
         if let unregisterCallback = Self.unregisterCallback, let deviceStop = Self.deviceStop {
             for device in devices {
@@ -205,7 +195,6 @@ final class MultitouchBridge: @unchecked Sendable {
             DispatchQueue.main.asyncAfter(deadline: .now() + Self.releaseDelay) { withExtendedLifetime(list) {} }
         }
         deviceList = nil
-        merger.reset()
         if running { Self.log.info("trackpad stopped") }
         running = false
     }
@@ -218,30 +207,21 @@ final class MultitouchBridge: @unchecked Sendable {
         start()
     }
 
-    // MARK: Frames (MultitouchSupport thread, then main)
+    // MARK: Frames (MultitouchSupport thread)
 
     private static func receive(device: MTDeviceRef?, touches: UnsafeMutableRawPointer?, count: Int32, timestamp: Double) {
         let received = ProcessInfo.processInfo.systemUptime
         guard (0...maxTouches).contains(count) else { return }
         let key = deviceKey(device)
-        // One read for all three, so a stop and start between them cannot pair an old device with a new run.
-        let (bridge, run, active) = lock.withLock { (current, generation, activeDevices.contains(key)) }
+        // One read for both, so a stop and start between them cannot pair an old device with a new run.
+        let (bridge, active) = lock.withLock { (current, activeDevices.contains(key)) }
         guard let bridge, active else { return }
         var contacts: [TrackpadContact] = []
         if count > 0, let touches {
             contacts = TrackpadTouchRecord.contacts(at: UnsafeRawPointer(touches), count: Int(count))
         }
         let time = TrackpadFrameMerger.frameTime(reported: timestamp, receivedAt: received)
-        DispatchQueue.main.async {
-            MainActor.assumeIsolated { bridge.deliver(device: key, contacts: contacts, time: time, run: run) }
-        }
-    }
-
-    @MainActor
-    private func deliver(device: Int, contacts: [TrackpadContact], time: TimeInterval, run: Int) {
-        // A frame still in flight from a run that has since stopped is dropped.
-        guard running, run == Self.lock.withLock({ Self.generation }) else { return }
-        onFrame(merger.merge(device: device, contacts: contacts, time: time))
+        bridge.onContacts(key, contacts, time)
     }
 
     // MARK: Plugging

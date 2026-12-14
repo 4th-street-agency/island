@@ -520,9 +520,15 @@ struct TrackpadSettings: View {
     @AppStorage(PrefKey.trackpadTapMute.rawValue) private var mute = false
     @AppStorage(PrefKey.trackpadSensitivity.rawValue) private var sensitivity = 1.0
     @AppStorage(PrefKey.trackpadEdgeWidth.rawValue) private var edgeWidth = 0.08
+    @AppStorage(PrefKey.trackpadPressFirmness.rawValue) private var firmness = TrackpadFirmness.prefDefault.rawValue
+    @State private var trusted = AXIsProcessTrusted()
 
     var body: some View {
         SettingsPageView(page: .trackpad) {
+            TrackpadDemoView(options: TrackpadOptions(
+                volume: volume, brightness: brightness, tapPlayPause: playPause, tapMute: mute,
+                sensitivity: sensitivity, edgeWidth: edgeWidth, firmness: TrackpadFirmness(pref: firmness)))
+        } content: {
             SettingsGroup {
                 ToggleRow(title: "Volume (right edge)", isOn: $volume)
                 ToggleRow(title: "Brightness (left edge)", isOn: $brightness)
@@ -530,6 +536,33 @@ struct TrackpadSettings: View {
                 ToggleRow(title: "Mute (top-right tap)", isOn: $mute)
                 SliderRow(title: "Sensitivity", value: $sensitivity, range: TrackpadOptions.sensitivityRange)
                 SliderRow(title: "Edge width", value: $edgeWidth, range: TrackpadOptions.edgeWidthRange)
+                SegmentedRow(title: "Press firmness", caption: "Turn off Force Click in Trackpad settings.",
+                             selection: $firmness) {
+                    ForEach(TrackpadFirmness.allCases, id: \.rawValue) { level in
+                        Text(level.title).tag(level.rawValue)
+                    }
+                }
+            }
+            if !trusted {
+                SettingsGroup {
+                    SettingsRow(title: "Accessibility") {
+                        Text("Needed").font(.system(size: 13)).foregroundStyle(.secondary)
+                        Button("Grant") {
+                            AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary)
+                            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                                NSWorkspace.shared.open(url)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .task {
+            // Follows the grant while the page is open, so the row goes away once Accessibility is on; stops once trusted.
+            while !Task.isCancelled {
+                trusted = AXIsProcessTrusted()
+                if trusted { break }
+                try? await Task.sleep(for: .seconds(2))
             }
         }
     }

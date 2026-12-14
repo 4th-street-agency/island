@@ -7,11 +7,17 @@ import os
 
 /// Trackpad edge controls: one finger along the right edge sets the output volume, along the left edge the
 /// brightness, and optional corner taps toggle Play/Pause and Mute, with the island's HUD showing the result.
-/// Frames from `MultitouchBridge` go through `TrackpadGestureRecognizer`, and every action is applied in `apply(_:)`.
-/// While a slide that has something to change owns the finger, the pointer is detached; a slide with no settable
-/// output or display leaves the pointer alone. Every way a slide can end (lift, cancel, second contact, button down,
-/// watchdog, settings change, feature off, sleep, device rescan, `stop()`, app quit) runs `endSlide()`, which always
-/// reattaches it.
+///
+/// Force gate: every gesture waits for a deep press. Frames go from `MultitouchBridge` straight into `TrackpadInput`
+/// on the MultitouchSupport thread; `TrackpadClickTap` asks the same input, on its own thread, whether each click
+/// passes, is swallowed or is held; main drains the input's actions in order and applies them in `apply(_:)`.
+/// `.arm` plays a haptic, records where the pointer is and detaches it; `.disarm` warps it back if it moved and
+/// reattaches it. Ungated, a slide that has something to change detaches the pointer while it runs.
+///
+/// Every exit path (lift, cancel, second contact, watchdog, settings change, feature off, sleep, device rescan,
+/// `stop()`, app quit) disarms or runs `endSlide()`, which always reattaches; the tick reattaches too whenever the
+/// input no longer holds the pointer. Without Accessibility the click tap does not run: gestures and the pointer
+/// detach still work behind the gate, clicks are simply not held.
 @MainActor
 final class TrackpadFeature: IslandFeature {
     private enum SlideTarget {
@@ -24,7 +30,10 @@ final class TrackpadFeature: IslandFeature {
     var sendMedia: ((MediaCommand) -> Bool)?
 
     private var options = TrackpadOptions.defaults
-    private var recognizer = TrackpadGestureRecognizer(options: .defaults)
+    /// The one lock guarded input core. Fed by the bridge (MT thread), the click tap (its thread) and main.
+    private let input = TrackpadInput(options: .defaults)
+    /// Holds back, swallows and replays clicks while a press is a candidate or armed. Runs only with Accessibility.
+    private lazy var clickTap = TrackpadClickTap(input: input, onTrustLost: { [weak self] in self?.trustLost() })
     /// Made on the first start, so nothing loads MultitouchSupport while the feature stays off.
     private var bridge: MultitouchBridge?
     private var running = false
@@ -35,16 +44,36 @@ final class TrackpadFeature: IslandFeature {
     private var target: SlideTarget?
     private var lastApplied: Double?
     private var pointerDetached = false
+    /// A press is armed (between `.arm` and `.disarm` as applied here), and where the pointer was when it armed.
+    private var armed = false
+    private var armLocation: CGPoint?
+    /// Polls Accessibility while running, to start the click tap on a grant and stop it on a revocation.
+    private var trustTimer: Timer?
+    private var loggedNoTrust = false
+    private var loggedTapFailure = false
     private var debugWork: [DispatchWorkItem] = []
     private var loggedUnavailable = false
 
     /// The watchdog tick; the recognizer drops a candidate whose frames stopped 0.3 s ago and releases a slide whose
     /// frames stopped 1.5 s ago (`TrackpadGestureRecognizer.slideWatchdog`, a default to tune on hardware).
     private static let tickInterval: TimeInterval = 0.1
+    private static let trustInterval: TimeInterval = 2
+    /// The debug slide's device key and pressure (above every arm threshold).
+    private static let debugDevice = -1
+    private static let debugPressure = 600.0
+    /// A pointer that moved less than this while armed is not warped back.
+    private static let warpTolerance: CGFloat = 0.5
     private static let log = Logger(subsystem: "com.4thstreet.island", category: "trackpad")
 
     init(hud: HUDFeature) {
         self.hud = hud
+        // Actions queued on any thread are applied on main, in order, one hop per batch.
+        input.onActions = { [weak self] in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.drain() } }
+        }
+        // Releases decided by the MT thread or main are performed on the tap thread, in decision order.
+        let tap = clickTap
+        input.onRelease = { tap.performReleases() }
     }
 
     func syncWithPrefs() {
@@ -63,16 +92,30 @@ final class TrackpadFeature: IslandFeature {
             return
         }
         if !running { start() }
-        apply(recognizer.update(options: options))
+        input.update(options: options)
+        drain()
     }
 
     private func start() {
-        // A debug slide queued while off must not feed the new recognizer.
+        // A debug slide queued while off must not feed the new gesture.
         cancelDebugSlide()
         running = true
-        recognizer = TrackpadGestureRecognizer(options: options)
+        // A fresh gesture with the current options; anything left from a frame that raced the last stop is let go.
+        input.update(options: options)
+        input.reset()
+        drain()
+        // The tap before the bridge, so the first click of the first press is already seen.
+        syncClickTap()
+        let trust = Timer(timeInterval: Self.trustInterval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.syncClickTap() }
+        }
+        RunLoop.main.add(trust, forMode: .common)
+        trustTimer = trust
         if bridge == nil {
-            let made = MultitouchBridge { [weak self] frame in self?.handle(frame) }
+            let input = input
+            let made = MultitouchBridge { device, contacts, time in
+                input.frame(device: device, contacts: contacts, time: time)
+            }
             made.onRescan = { [weak self] in self?.releaseEverything() }
             bridge = made
         }
@@ -104,12 +147,18 @@ final class TrackpadFeature: IslandFeature {
         })
     }
 
-    /// Releases any slide, stops the bridge, the monitors, the timer and the observers, and reattaches the pointer
-    /// even if nothing was engaged. Safe to call any number of times (the app calls it again on quit).
+    /// Replays anything the click tap held and removes it, stops the bridge, releases any slide, disarms, stops the
+    /// monitors, the timers and the observers, and reattaches the pointer even if nothing was engaged. Safe to call
+    /// any number of times (the app calls it again on quit).
     func stop() {
         cancelDebugSlide()
-        apply(recognizer.reset())
+        trustTimer?.invalidate()
+        trustTimer = nil
+        // Before the bridge: the tap replays what it holds and is removed while frames still describe the press.
+        clickTap.stop()
         bridge?.stop()
+        input.reset()
+        drain()
         for monitor in monitors { NSEvent.removeMonitor(monitor) }
         monitors = []
         tickTimer?.invalidate()
@@ -122,19 +171,17 @@ final class TrackpadFeature: IslandFeature {
 
     // MARK: Inputs
 
-    private func handle(_ frame: TrackpadFrame) {
-        guard running else { return }
-        apply(recognizer.handle(frame))
-    }
-
     private func buttonDown() {
-        apply(recognizer.buttonDown())
+        input.buttonDown()
+        drain()
     }
 
     private func tick() {
-        apply(recognizer.tick(now: ProcessInfo.processInfo.systemUptime))
-        // The pointer is only ever detached while a slide is engaged; anything else is a missed release.
-        if pointerDetached, !recognizer.isSliding { endSlide() }
+        input.tick(now: ProcessInfo.processInfo.systemUptime)
+        drain()
+        // The pointer is only ever detached while a press is armed or a slide engaged; anything else is a missed
+        // disarm or release.
+        if pointerDetached, !input.holdsPointer { endSlide() }
     }
 
     private func willSleep() {
@@ -147,27 +194,80 @@ final class TrackpadFeature: IslandFeature {
         bridge?.rescan()
     }
 
-    /// A lift may never arrive (sleep, a device rescan): forget the gesture and release.
+    /// A lift may never arrive (sleep, a device rescan): forget the gesture, replay held clicks, release and disarm.
     private func releaseEverything() {
-        apply(recognizer.reset())
+        input.reset()
+        drain()
         endSlide()
+    }
+
+    // MARK: Click tap and Accessibility
+
+    /// Runs the click tap exactly while the feature runs and Accessibility is granted. Called on start, every
+    /// `trustInterval` while running, and when the tap reports the grant gone.
+    private func syncClickTap() {
+        guard running else {
+            clickTap.stop()
+            return
+        }
+        guard AXIsProcessTrusted() else {
+            if clickTap.isRunning { clickTap.stop() }
+            if !loggedNoTrust {
+                loggedNoTrust = true
+                Self.log.info("trackpad clicks are not held: Accessibility not granted")
+            }
+            return
+        }
+        guard !clickTap.isRunning else { return }
+        if !clickTap.start(), !loggedTapFailure {
+            loggedTapFailure = true
+            Self.log.error("trackpad click tap could not be created although Accessibility reports trusted")
+        }
+    }
+
+    /// macOS disabled the tap and Accessibility is no longer granted: remove it; the trust timer starts it again on
+    /// a new grant.
+    private func trustLost() {
+        clickTap.stop()
+        syncClickTap()
     }
 
     // MARK: Actions
 
+    /// Applies every action the input queued, in order. While stopped (a frame that raced `stop()`), nothing is
+    /// applied except during a debug slide, and the pointer is reattached.
+    private func drain() {
+        let actions = input.takeActions()
+        guard running || !debugWork.isEmpty else {
+            if pointerDetached || armed { endSlide() }
+            return
+        }
+        apply(actions)
+    }
+
     private func apply(_ actions: [TrackpadAction]) {
         for action in actions {
             switch action {
+            case .arm:
+                armed = true
+                armLocation = CGEvent(source: nil)?.location
+                detachPointer()
+                NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
             case .engage(let edge):
                 target = begin(edge)
                 lastApplied = nil
-                // Only with something to change: with no settable output or display the pointer stays free, and the
-                // release (which always reattaches) is harmless.
-                if target != nil { detachPointer() }
+                // Ungated, only with something to change: with no settable output or display the pointer stays free.
+                // Gated, the arm already detached it.
+                if target != nil, !armed { detachPointer() }
             case .slide(_, let travel):
                 slide(travel: travel)
             case .release:
-                endSlide()
+                target = nil
+                lastApplied = nil
+                // An armed press keeps the pointer until it disarms.
+                if !armed { reattachPointer() }
+            case .disarm:
+                disarm()
             case .tap(.topLeft):
                 togglePlayPause()
             case .tap(.topRight):
@@ -176,10 +276,22 @@ final class TrackpadFeature: IslandFeature {
         }
     }
 
-    /// The one place a slide ends. Idempotent, and always reattaches the pointer.
+    /// The one place a slide ends outside the action stream. Idempotent; disarms and always reattaches the pointer.
     private func endSlide() {
         target = nil
         lastApplied = nil
+        disarm()
+    }
+
+    /// Puts the pointer back where it was when the press armed (if it moved), then reattaches it. Always reattaches.
+    private func disarm() {
+        if armed, let start = armLocation, let now = CGEvent(source: nil)?.location,
+           hypot(now.x - start.x, now.y - start.y) > Self.warpTolerance {
+            CGWarpMouseCursorPosition(start)
+        }
+        armed = false
+        armLocation = nil
+        // Right after a warp, reattaching also ends the short pause macOS puts on local mouse events.
         reattachPointer()
     }
 
@@ -261,14 +373,16 @@ final class TrackpadFeature: IslandFeature {
 
     // MARK: Debug
 
-    /// `island://debug?trackpad=slide&edge=left|right&from=<0..1>&to=<0..1>`: synthetic frames through the recognizer,
-    /// landing in the edge at y `from`, stepping to `to` over 20 frames 10 ms apart, then lifting, so the HUD and the
-    /// pointer pairing can be checked without touching a trackpad.
+    /// `island://debug?trackpad=slide&edge=left|right&from=<0..1>&to=<0..1>`: synthetic frames through the input,
+    /// landing in the edge at y `from` pressed deep (pressure 600 on every frame, so it arms first), stepping to `to`
+    /// over 20 frames 10 ms apart, then lifting, so the HUD, the haptic and the pointer pairing can be checked without
+    /// touching a trackpad.
     func debugSlide(edge: TrackpadEdge, from: Double, to: Double) {
         cancelDebugSlide()
         if !running {
             options = Prefs.trackpadOptions()
-            apply(recognizer.update(options: options))
+            input.update(options: options)
+            drain()
         }
         let x = edge == .right ? 0.98 : 0.02
         let start = min(max(from.isFinite ? from : 0.5, 0), 1)
@@ -277,7 +391,7 @@ final class TrackpadFeature: IslandFeature {
         var frames: [[TrackpadContact]] = []
         for step in 0...steps {
             let y = start + (end - start) * Double(step) / Double(steps)
-            frames.append([TrackpadContact(id: 1, x: x, y: y, size: 8)])
+            frames.append([TrackpadContact(id: 1, x: x, y: y, size: 8, pressure: Self.debugPressure)])
         }
         frames.append([])
         for (index, contacts) in frames.enumerated() {
@@ -285,7 +399,9 @@ final class TrackpadFeature: IslandFeature {
             let work = DispatchWorkItem { [weak self] in
                 MainActor.assumeIsolated {
                     guard let self else { return }
-                    self.apply(self.recognizer.handle(TrackpadFrame(contacts: contacts, time: ProcessInfo.processInfo.systemUptime)))
+                    self.input.frame(device: Self.debugDevice, contacts: contacts,
+                                     time: ProcessInfo.processInfo.systemUptime)
+                    self.drain()
                     if last { self.debugWork = [] }
                 }
             }

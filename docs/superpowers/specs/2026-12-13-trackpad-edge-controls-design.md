@@ -92,3 +92,97 @@ Coordinates are normalized trackpad space, x 0 (left) to 1 (right), y 0 (bottom,
 2. Pointer left detached if a code path misses reattach: guarded by reattach on every exit path and on quit.
 3. Accidental changes from palms: mitigated by single contact, size threshold, land-in-zone, and travel threshold; tunable via edge width.
 4. Corner tap also clicks with tap to click: corner taps off by default.
+
+## Force gate (2026-12-13)
+
+Added after the first hardware run. This section supersedes the v1 non-goal "no firm press mode", the "light tap" corner rule, and the tap to click note under Conflicts. Everything else above still holds unless this changes it.
+
+### Intent
+
+Isaac (2026-12-13):
+
+- "lets hide the gestures and shortcuts under a layer of force so accidental touches don't trigger it"
+- "set to max pressure--when I press the trackpad there is the first level click, then a deeper press with feedback--lets target that deepest layer"
+- "the force click shouldn't move the mouse but should just activate gestures"
+- "add a visual demo to the trackpad settings panel"
+
+Success: resting, brushing or clicking near an edge or corner does nothing new. Pressing deep in an edge until the haptic, then sliding, changes the level while the pointer stays exactly where it was and no click reaches the app underneath. A deep press in an enabled corner fires its action with no click and no pointer movement.
+
+### Behaviour
+
+- The gate is on by default and covers every trackpad gesture: edge slides, corner taps, and any later gesture (window layout taps included).
+- A candidate (one finger that landed in an enabled edge or corner zone, under the existing landing rules) arms only when its pressure reaches the arm threshold. Before it arms it is an ordinary touch: if it travels 0.04 or more from where it landed, it is pointer motion and can never arm until every finger lifts.
+- Hysteresis: once armed, the contact stays armed at any lighter pressure until it lifts. The release level is a fixed floor far below every arm threshold, so only a lift (or a reading under the floor, which is a lift in progress) disarms.
+- Armed edge: the slide engages after 0.04 of vertical travel measured from where the contact armed, with the existing sideways rule (widest sideways excursion under half the vertical travel). The level then follows the finger as before.
+- Armed corner: the tap fires when the contact lifts, if it moved less than 0.02 since arming and lifted within 1.0 s of arming. A light tap in a corner never fires, and the 250 ms light tap rule no longer applies while the gate is on.
+- Armed but neither (it moved sideways in an edge, or moved in a corner): it stays armed and does nothing until every finger lifts. The pointer stays still and clicks stay swallowed for that press.
+- A second finger or a palm while armed ends any slide (as before) but the press stays armed until every finger lifts.
+- A physical click (button down) no longer cancels a gated candidate: the first level click is part of a deep press.
+- When the gate arms, Island plays a haptic: `NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)`.
+
+### Pressure
+
+- Source: the MultitouchSupport touch record, a Float at byte offset 52 (`pressureOffset = 52`). Probe data on Isaac's built in trackpad (family 111): resting or light touch 42 to 91, ordinary presses 207 to 487, a hard press 714. Offset 48 always read 0, and the Float at 92 was a constant of about 0.004, so neither is used.
+- Not finite or negative reads as 0. The contact carries `pressure` alongside its position and size.
+- `NSEvent` pressure stage 2 is not the signal: Isaac turned System Settings > Trackpad > Force Click off, and the raw MT pressure works either way.
+
+| Press firmness | Arm threshold (raw MT units) |
+| --- | --- |
+| Light | 150 |
+| Firm | 300 |
+| Deep (default) | 500 |
+
+- Release floor: 30 (below the resting floor of 42).
+- These are estimates from one probe session and need calibration on hardware. Deep is meant to sit at the force click layer, above an ordinary first level click (207 to 487) and below a hard press (714).
+
+### No pointer movement and no click while armed
+
+- An active `CGEventTap` at session level (`.cgSessionEventTap`, `.headInsertEventTap`, `.defaultTap`) on its own thread and run loop, the way `MediaKeyTap` runs. It sees left mouse down, left mouse up, mouse moved, left mouse dragged and pressure (NSEvent type 34) events.
+- From the moment a finger lands in a zone as a candidate until it arms or becomes pointer motion, the tap holds back left mouse down and up (and any drag or pressure event after a held down, to keep order).
+- If the candidate arms, held events are dropped and the tap swallows mouse moved, dragged, down, up and pressure events until every finger lifts.
+- If the candidate does not arm (pointer motion, a lift, or the button coming back up), held events are replayed at once, in order, so normal clicks near the edges still work. A click that comes up before any arm is replayed as soon as the up arrives.
+- Maximum hold: 250 ms from the first held event. After that the held events are replayed and the rest of that press passes through, even if it arms later.
+- Pairing: a down that was delivered always has its up delivered; a down that was swallowed always has its up swallowed, even if the up arrives after the lift frame. No down is ever left without its up.
+- Replays are posted at the session tap with a marker in `eventSourceUserData`, and the tap passes marked events straight through. Button events that arrive while a replay is still being posted join the end of that replay, so order is kept.
+- Disabled by timeout or by user input: if Accessibility is still trusted, the tap re-enables at once and replays anything it held. The tap is removed on feature stop and on quit, after replaying anything it held.
+- Backstop: on arm the pointer is also detached with `CGAssociateMouseAndMouseCursorPosition(0)`. On disarm it is warped back to where it was at arm time if it moved, then reattached. Every existing exit path (lift, watchdog, sleep, rescan, settings change, stop, quit) disarms.
+
+### Ordering and threads
+
+- One lock guards one pure state value in IslandCore (`TrackpadInputCore`): the frame merger, the gesture recognizer, the event hold machine and an ordered outbox of actions. The lock is held only while that value changes (no I/O, no thread hops, no waiting), so neither the MultitouchSupport thread nor the tap thread ever blocks on main.
+- The MultitouchSupport callback feeds each device's contacts straight into the core on its own thread, so a finger landing is known before the click it leads to reaches the tap. There is no main thread hop between a touch and the hold decision.
+- The tap callback asks the core for a verdict on each event (pass, swallow, or hold) and keeps copies of held events itself, each with the sequence number the core gave it. A replay or drop decided on another thread carries "through sequence N" and is performed on the tap thread with `CFRunLoopPerformBlock`.
+- The 250 ms deadline is a run loop timer on the tap thread.
+- Main drains the outbox in order and applies actions (levels, HUD, haptic, pointer), so actions always apply in the order the state changed, whichever thread caused them. Main's own inputs (the watchdog tick, settings changes, reset) go through the same lock.
+
+### Settings
+
+- "Press firmness" on the Trackpad page: a segmented control, Light / Firm / Deep, default Deep. New PrefKey `trackpad.pressFirmness` (values `light`, `firm`, `deep`), placed on the Trackpad page, applies live.
+- Exactly one line of text on the page besides labels, shown with Press firmness: "Turn off Force Click in Trackpad settings."
+- No force gate on/off toggle in the UI (open decision 1).
+- Accessibility: when not granted, a row "Accessibility" with a one word status "Needed" and a "Grant" button (the HUD page's pattern: open Privacy and Security, Accessibility; follow the grant while the page is open). The row is hidden once granted.
+
+### Permission
+
+- The tap needs Accessibility, checked with `AXIsProcessTrusted()` exactly as `MediaKeyTap` and `HUDFeature` do; the feature watches for the grant and for its revocation the same way.
+- Without the grant, gestures still work behind the force gate and the pointer backstop still applies, but clicks are not held or swallowed. Island logs that once.
+
+### Demo
+
+- A small animated trackpad outline at the top of the Trackpad page, in the existing dark preview card and flat settings style. For each enabled edge a finger presses (a ring fills, then marks armed) and slides up; for each enabled corner it presses deep in place. It follows the settings live, edge width included.
+- Labels only (Volume, Brightness, Play/Pause, Mute beside their zones), no captions. With Reduce Motion it is a still illustration.
+- The timeline and the zone geometry are pure IslandCore code with tests.
+
+### Non-goals
+
+- No change to the gestures themselves (zones, sensitivity, level mapping), the HUD, or the media keys.
+- No reading of NSEvent force stages, no Force Click detection, no per gesture firmness.
+- Not in the welcome tour.
+
+### Needs hardware calibration (unverified until Isaac tries it)
+
+- The three arm thresholds and the release floor, on the built in trackpad and on a Magic Trackpad.
+- Whether pressure at offset 52 holds on a Magic Trackpad and other families.
+- Whether swallowing mouse moved at session level keeps the cursor still, or only the detach does.
+- That the first level click arrives after the landing frame (it should, by tens of milliseconds) so the hold catches it, and that 250 ms covers a deliberate deep press.
+- The 1.0 s corner hold limit and the haptic's feel.

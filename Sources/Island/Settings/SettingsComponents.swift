@@ -226,6 +226,24 @@ struct PickerRow<Selection: Hashable, Options: View>: View {
     }
 }
 
+/// A segmented control row: a few short choices side by side.
+struct SegmentedRow<Selection: Hashable, Options: View>: View {
+    let title: String
+    var caption: String? = nil
+    @Binding var selection: Selection
+    @ViewBuilder var options: Options
+
+    var body: some View {
+        SettingsRow(title: title, caption: caption) {
+            Picker(selection: $selection) { options } label: { EmptyView() }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                .accessibilityLabel(title)
+        }
+    }
+}
+
 /// The dark stage every live preview sits on: rounded 12, the island's own black world in both appearances.
 /// Previews never take input and never touch the real island.
 struct PreviewCard<Content: View>: View {

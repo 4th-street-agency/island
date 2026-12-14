@@ -3,8 +3,15 @@ import Testing
 @testable import IslandCore
 
 @Suite("Trackpad recognizer") struct TrackpadRecognizerTests {
+    /// Ungated: these tests pin the recognizer without the force gate (`TrackpadForceGateTests` covers the gate).
     private let allOn = TrackpadOptions(volume: true, brightness: true, tapPlayPause: true, tapMute: true,
-                                        sensitivity: 1, edgeWidth: 0.08)
+                                        sensitivity: 1, edgeWidth: 0.08, forceGate: false)
+    /// The shipped defaults without the force gate.
+    private let ungatedDefaults: TrackpadOptions = {
+        var o = TrackpadOptions.defaults
+        o.forceGate = false
+        return o
+    }()
 
     private func f(_ t: Double, _ contacts: (Int32, Double, Double)...) -> TrackpadFrame {
         TrackpadFrame(contacts: contacts.map { TrackpadContact(id: $0.0, x: $0.1, y: $0.2, size: 8) }, time: t)
@@ -77,7 +84,7 @@ import Testing
     }
 
     @Test func landingAtTheEndsOfEitherEdgeSlides() {
-        for options in [TrackpadOptions.defaults, allOn] {
+        for options in [ungatedDefaults, allOn] {
             for y in [0.05, 0.95, 0.0, 1.0] {
                 let right = engagesFromTheEnd(options, x: 0.96, y: y)
                 #expect(right.first == .engage(.right), "right edge, y \(y), corners \(options.tapMute)")
@@ -93,7 +100,7 @@ import Testing
 
     @Test func bottomLandingSlidesUpTheWholeEdge() {
         // The probe's real slide: x near 0, landing at y 0, all the way up.
-        var r = TrackpadGestureRecognizer(options: .defaults)
+        var r = TrackpadGestureRecognizer(options: ungatedDefaults)
         #expect(r.handle(f(0, (1, 0.0, 0.0))) == [])
         #expect(r.handle(f(0.01, (1, 0.001, 0.008))) == [])
         #expect(r.handle(f(0.02, (1, 0.001, 0.080))) == [.engage(.left)])
