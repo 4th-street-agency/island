@@ -55,6 +55,13 @@ final class MultitouchBridge: @unchecked Sendable {
         return unsafeBitCast(symbol, to: GetFamilyID.self)
     }()
 
+    /// TEMPORARY diagnostics: the sensor's dimensions, only for the diagnostics log.
+    private typealias GetSensorDimensions = @convention(c) (MTDeviceRef, UnsafeMutablePointer<Int32>, UnsafeMutablePointer<Int32>) -> Int32
+    private static let getSensorDimensions: GetSensorDimensions? = {
+        guard let handle, let symbol = dlsym(handle, "MTDeviceGetSensorDimensions") else { return nil }
+        return unsafeBitCast(symbol, to: GetSensorDimensions.self)
+    }()
+
     /// The framework opened and every required symbol resolved.
     static let isAvailable: Bool = handle != nil && createList != nil && registerCallback != nil
         && unregisterCallback != nil && deviceStart != nil && deviceStop != nil
@@ -157,6 +164,19 @@ final class MultitouchBridge: @unchecked Sendable {
                 picked.append(device)
             }
         }
+        // TEMPORARY diagnostics: every listed device, its family and sensor size, and whether it was picked.
+        if let list {
+            for index in 0..<CFArrayGetCount(list) {
+                guard let raw = CFArrayGetValueAtIndex(list, index) else { continue }
+                let device = UnsafeMutableRawPointer(mutating: raw)
+                var family: Int32 = 0
+                let hasFamily = Self.getFamilyID.map { $0(device, &family) } != nil
+                var rows: Int32 = 0, cols: Int32 = 0
+                let dims = Self.getSensorDimensions.map { _ = $0(device, &rows, &cols); return "\(rows)x\(cols)" } ?? "?x?"
+                TrackpadDiagnostics.shared.listed(device: Self.deviceKey(device), index: index, family: hasFamily ? family : nil,
+                                                  dims: dims, picked: picked.contains(device))
+            }
+        }
         // Before any callback is registered, so the first frames are not dropped.
         Self.lock.withLock {
             Self.current = self
@@ -168,6 +188,7 @@ final class MultitouchBridge: @unchecked Sendable {
         for device in picked {
             registerCallback(device, Self.contactCallback)
             let status = deviceStart(device, 0)
+            TrackpadDiagnostics.shared.started(device: Self.deviceKey(device), status: status)
             if status == 0 {
                 started.append(device)
             } else {
@@ -180,6 +201,7 @@ final class MultitouchBridge: @unchecked Sendable {
         devices = started
         startWatching()
         Self.log.info("trackpad started \(started.count, privacy: .public) of \(picked.count, privacy: .public) device(s)")
+        TrackpadDiagnostics.shared.event("bridge started \(started.count) of \(picked.count) device(s)")
         return started.count
     }
 
@@ -206,13 +228,16 @@ final class MultitouchBridge: @unchecked Sendable {
         }
         deviceList = nil
         merger.reset()
+        TrackpadDiagnostics.shared.mergerReset()
         if running { Self.log.info("trackpad stopped") }
+        TrackpadDiagnostics.shared.event("bridge stop (was running: \(running))")
         running = false
     }
 
     /// Stop, then start, after telling the owner.
     @MainActor
     func rescan() {
+        TrackpadDiagnostics.shared.event("bridge rescan")
         onRescan?()
         stop()
         start()
@@ -222,17 +247,22 @@ final class MultitouchBridge: @unchecked Sendable {
 
     private static func receive(device: MTDeviceRef?, touches: UnsafeMutableRawPointer?, count: Int32, timestamp: Double) {
         let received = ProcessInfo.processInfo.systemUptime
-        guard (0...maxTouches).contains(count) else { return }
+        let diagnostics = TrackpadDiagnostics.shared
+        diagnostics.frame(device: deviceKey(device), records: count)
+        guard (0...maxTouches).contains(count) else { diagnostics.dropped(.badCount); return }
         let key = deviceKey(device)
         // One read for all three, so a stop and start between them cannot pair an old device with a new run.
         let (bridge, run, active) = lock.withLock { (current, generation, activeDevices.contains(key)) }
-        guard let bridge, active else { return }
+        guard let bridge else { diagnostics.dropped(.noBridge); return }
+        guard active else { diagnostics.dropped(.inactiveDevice); return }
         var contacts: [TrackpadContact] = []
         if count > 0, let touches {
             contacts = TrackpadTouchRecord.contacts(at: UnsafeRawPointer(touches), count: Int(count))
         }
+        diagnostics.decoded(device: key, contacts: contacts.count)
         let time = TrackpadFrameMerger.frameTime(reported: timestamp, receivedAt: received)
         DispatchQueue.main.async {
+            diagnostics.hop(ProcessInfo.processInfo.systemUptime - received)
             MainActor.assumeIsolated { bridge.deliver(device: key, contacts: contacts, time: time, run: run) }
         }
     }
@@ -240,7 +270,9 @@ final class MultitouchBridge: @unchecked Sendable {
     @MainActor
     private func deliver(device: Int, contacts: [TrackpadContact], time: TimeInterval, run: Int) {
         // A frame still in flight from a run that has since stopped is dropped.
-        guard running, run == Self.lock.withLock({ Self.generation }) else { return }
+        guard running else { TrackpadDiagnostics.shared.dropped(.bridgeNotRunning); return }
+        guard run == Self.lock.withLock({ Self.generation }) else { TrackpadDiagnostics.shared.dropped(.staleRun); return }
+        TrackpadDiagnostics.shared.merging(device: device)
         onFrame(merger.merge(device: device, contacts: contacts, time: time))
     }
 
@@ -284,6 +316,7 @@ final class MultitouchBridge: @unchecked Sendable {
             MainActor.assumeIsolated {
                 guard let self, self.running else { return }
                 Self.log.info("trackpad devices changed, rescanning")
+                TrackpadDiagnostics.shared.event("devices changed notification, rescanning")
                 self.rescan()
             }
         }
