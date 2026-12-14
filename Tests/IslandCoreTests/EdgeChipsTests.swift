@@ -57,6 +57,17 @@ import Testing
         #expect(chips([hud, accessory], native: true).above.isEmpty)
     }
 
+    /// A level Island set from a trackpad slide is not shown by the native Dynamic Island (it shows only key presses),
+    /// so on a rail only setup the menu bar item is the HUD's only place and it must stay (osd REPORT.md, section C).
+    @Test func trackpadSlideHUDIsShown() {
+        let slide = activity(EdgeChips.trackpadHUDID, .hud, .compactWide, expires: 30)
+        #expect(chips([slide], native: true).above.map(\.id) == [EdgeChips.trackpadHUDID])
+        #expect(menuBar([slide, timer], native: true).map(\.id) == ["timer", EdgeChips.trackpadHUDID])
+        // The system's own changes (id "hud") are still left to the native island.
+        let system = activity("hud", .hud, .compactWide, expires: 30)
+        #expect(chips([system], native: true).above.isEmpty)
+    }
+
     @Test func anAgentWaitingGoesAboveWithTheAgentsTool() {
         let agent = activity("agent", .agentWaiting, title: "Claude", subtitle: "Needs you")
         let result = chips([agent, timer])
