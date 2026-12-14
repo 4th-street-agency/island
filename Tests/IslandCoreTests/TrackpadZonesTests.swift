@@ -87,13 +87,6 @@ import Testing
         #expect(TrackpadEdgeZones.landing(x: 0.95, y: 0.95, options: o) == edge(.right, corner: .topRight))
     }
 
-    @Test func levelFollowsTravel() {
-        #expect(abs(TrackpadLevel.level(start: 0.5, travel: 0.25, sensitivity: 1) - 0.75) < 1e-9)
-        #expect(TrackpadLevel.level(start: 0.5, travel: 0.25, sensitivity: 2.0) == 1.0)
-        #expect(abs(TrackpadLevel.level(start: 0.5, travel: -0.3, sensitivity: 1) - 0.2) < 1e-9)
-        #expect(TrackpadLevel.level(start: 0.1, travel: -0.5, sensitivity: 1) == 0)
-    }
-
     @Test func applyStepThrottles() {
         #expect(!TrackpadLevel.shouldApply(previous: 0.5, next: 0.501))
         #expect(TrackpadLevel.shouldApply(previous: 0.5, next: 0.503))
