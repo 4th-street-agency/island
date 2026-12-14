@@ -131,6 +131,8 @@ final class HUDFeature: IslandFeature {
     private var muteListener: AudioObjectPropertyListenerBlock?
     private var deviceListener: AudioObjectPropertyListenerBlock?
     private var keyTap: MediaKeyTap?
+    /// The last level Island set itself and showed (`showIslandChange`), with when, so the listeners skip its echo.
+    private var lastIslandChange: (change: MediaKeyTap.Change, at: Date)?
     private lazy var focusWatcher = FocusBannerWatcher { [weak self] change in self?.showFocus(change) }
     private var trustTimer: Timer?
     private var revokeTimer: Timer?
@@ -141,7 +143,7 @@ final class HUDFeature: IslandFeature {
     private static let keyRivals: Set<String> = ["pro.betterdisplay.BetterDisplay"]
     private static let focusTintHex = "#7D7AFF"
     private static let focusOffTintHex = "#8E8E93"
-    /// How long the CoreAudio listener and the brightness poll ignore the value the tap just set.
+    /// How long the CoreAudio listener and the brightness poll ignore the value the tap or a trackpad slide just set.
     private static let echoWindow: TimeInterval = 0.2
 
     init(hub: ActivityHub) {
@@ -260,6 +262,7 @@ final class HUDFeature: IslandFeature {
     /// CoreAudio listener and the brightness poll do not show it again. Shows even while this feature is off, since
     /// it is a trackpad slide's only feedback.
     func showIslandChange(_ change: MediaKeyTap.Change) {
+        lastIslandChange = (change, Date())
         switch change {
         case let .volume(level, muted):
             lastVolume = level
@@ -330,8 +333,10 @@ final class HUDFeature: IslandFeature {
         let muted = AudioOutput.isMuted(id)
         defer { lastVolume = volume; lastMuted = muted }
         guard volume != lastVolume || muted != lastMuted else { return }
-        if case let .volume(level, echoMuted)? = keyTap?.recentChange(within: Self.echoWindow),
-           abs(level - volume) < 0.002, echoMuted == muted { return }
+        for change in recentIslandChanges() {
+            if case let .volume(level, echoMuted) = change,
+               HUDEcho.isVolumeEcho(read: volume, muted: muted, set: level, setMuted: echoMuted) { return }
+        }
         // A key passed to macOS for a rail display: macOS's overlay shows it there, so Island's does not show it again
         // on another display's island (review of feat/rail-polish, 2026-11-11).
         if keyTap?.passedVolumeKeyRecently() == true { return }
@@ -343,15 +348,30 @@ final class HUDFeature: IslandFeature {
         let levels = DisplayBrightness.adjustableLevels()
         defer { lastBrightness = levels }
         let sinceKey = keyTap?.secondsSinceBrightnessKey()
+        let recent = recentIslandChanges()
         for (display, level) in levels {
             guard let last = lastBrightness[display],
                   BrightnessPoll.shouldShow(from: last, to: level, secondsSinceKeyPress: sinceKey) else { continue }
-            if case let .brightness(set, keyDisplay)? = keyTap?.recentChange(within: Self.echoWindow),
-               keyDisplay == display, abs(set - level) < 0.004 { continue }
+            let isEcho = recent.contains { change in
+                guard case let .brightness(set, setDisplay) = change else { return false }
+                return HUDEcho.isBrightnessEcho(read: level, display: display, set: set, setDisplay: setDisplay)
+            }
+            if isEcho { continue }
             if keyTap?.passedBrightnessKeyRecently(on: display) == true { continue }
             show(title: "Brightness", level: Double(level), symbol: HUDSymbols.brightness(level: Double(level)), muted: false)
             return
         }
+    }
+
+    /// The levels Island set within `echoWindow`: the key tap's own record (set on its thread, so it is there even
+    /// before its hop to main) and the last change shown through `showIslandChange` (a trackpad slide, or the tap).
+    private func recentIslandChanges() -> [MediaKeyTap.Change] {
+        var changes: [MediaKeyTap.Change] = []
+        if let change = keyTap?.recentChange(within: Self.echoWindow) { changes.append(change) }
+        if let last = lastIslandChange, HUDEcho.isRecent(last.at, now: Date(), window: Self.echoWindow) {
+            changes.append(last.change)
+        }
+        return changes
     }
 
     /// A Focus turning on or off, a moment in the island (`FocusBannerWatcher`).

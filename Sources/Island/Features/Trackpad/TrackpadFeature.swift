@@ -3,13 +3,15 @@ import CoreAudio
 import CoreGraphics
 import Foundation
 import IslandCore
+import os
 
 /// Trackpad edge controls: one finger along the right edge sets the output volume, along the left edge the
 /// brightness, and optional corner taps toggle Play/Pause and Mute, with the island's HUD showing the result.
 /// Frames from `MultitouchBridge` go through `TrackpadGestureRecognizer`, and every action is applied in `apply(_:)`.
-/// While a slide owns the finger the pointer is detached. Every way a slide can end (lift, cancel, second contact,
-/// button down, watchdog, settings change, feature off, sleep, device rescan, `stop()`, app quit) runs `endSlide()`,
-/// which always reattaches it.
+/// While a slide that has something to change owns the finger, the pointer is detached; a slide with no settable
+/// output or display leaves the pointer alone. Every way a slide can end (lift, cancel, second contact, button down,
+/// watchdog, settings change, feature off, sleep, device rescan, `stop()`, app quit) runs `endSlide()`, which always
+/// reattaches it.
 @MainActor
 final class TrackpadFeature: IslandFeature {
     private enum SlideTarget {
@@ -18,8 +20,8 @@ final class TrackpadFeature: IslandFeature {
     }
 
     private let hud: HUDFeature
-    /// Set by `AppModel` to `MediaFeature.send`.
-    var sendMedia: ((MediaCommand) -> Void)?
+    /// Set by `AppModel` to `MediaFeature.send`; false when Now Playing's bridge could not take the command.
+    var sendMedia: ((MediaCommand) -> Bool)?
 
     private var options = TrackpadOptions.defaults
     private var recognizer = TrackpadGestureRecognizer(options: .defaults)
@@ -34,9 +36,12 @@ final class TrackpadFeature: IslandFeature {
     private var lastApplied: Double?
     private var pointerDetached = false
     private var debugWork: [DispatchWorkItem] = []
+    private var loggedUnavailable = false
 
-    /// The watchdog tick; the recognizer releases a slide whose frames stopped 0.3 s ago.
+    /// The watchdog tick; the recognizer drops a candidate whose frames stopped 0.3 s ago and releases a slide whose
+    /// frames stopped 1.5 s ago (`TrackpadGestureRecognizer.slideWatchdog`, a default to tune on hardware).
     private static let tickInterval: TimeInterval = 0.1
+    private static let log = Logger(subsystem: "com.4thstreet.island", category: "trackpad")
 
     init(hud: HUDFeature) {
         self.hud = hud
@@ -44,8 +49,16 @@ final class TrackpadFeature: IslandFeature {
 
     func syncWithPrefs() {
         options = Prefs.trackpadOptions()
-        let want = FeatureSwitch.trackpad.isOn && options.anyEnabled && MultitouchBridge.isAvailable
+        let wanted = FeatureSwitch.trackpad.isOn && options.anyEnabled
+        // Only asked when wanted, so MultitouchSupport is never loaded while the feature is off.
+        let want = wanted && MultitouchBridge.isAvailable
+        if wanted, !want, !loggedUnavailable {
+            loggedUnavailable = true
+            Self.log.error("trackpad controls are on but MultitouchSupport is unavailable; doing nothing")
+        }
         guard want else {
+            // A debug slide started while off is cancelled too, so it never leaves the pointer detached.
+            cancelDebugSlide()
             if running { stop() }
             return
         }
@@ -54,6 +67,8 @@ final class TrackpadFeature: IslandFeature {
     }
 
     private func start() {
+        // A debug slide queued while off must not feed the new recognizer.
+        cancelDebugSlide()
         running = true
         recognizer = TrackpadGestureRecognizer(options: options)
         if bridge == nil {
@@ -146,14 +161,15 @@ final class TrackpadFeature: IslandFeature {
             case .engage(let edge):
                 target = begin(edge)
                 lastApplied = nil
-                // Even with nothing to change: the finger is the slide's until it lifts, and release pairs with this.
-                detachPointer()
+                // Only with something to change: with no settable output or display the pointer stays free, and the
+                // release (which always reattaches) is harmless.
+                if target != nil { detachPointer() }
             case .slide(_, let travel):
                 slide(travel: travel)
             case .release:
                 endSlide()
             case .tap(.topLeft):
-                sendMedia?(.togglePlayPause)
+                togglePlayPause()
             case .tap(.topRight):
                 toggleMute()
             }
@@ -200,8 +216,8 @@ final class TrackpadFeature: IslandFeature {
             guard TrackpadLevel.shouldApply(previous: lastApplied, next: level) else { return }
             lastApplied = level
             guard AudioOutput.setVolume(Float(level), on: device) else { return }
-            // Like the volume up key: sliding above 0 unmutes; sliding to 0 does not mute.
-            if level > 0, AudioOutput.isMuted(device), AudioOutput.canMute(device) {
+            // Like the volume up key: sliding up above 0 unmutes; sliding down, or to 0, does not.
+            if travel > 0, level > 0, AudioOutput.isMuted(device), AudioOutput.canMute(device) {
                 AudioOutput.setMuted(false, on: device)
             }
             let shown = AudioOutput.volume(of: device) ?? Float(level)
@@ -211,8 +227,16 @@ final class TrackpadFeature: IslandFeature {
             guard TrackpadLevel.shouldApply(previous: lastApplied, next: level) else { return }
             lastApplied = level
             guard DisplayBrightness.set(Float(level), on: display) else { return }
-            hud.showIslandChange(.brightness(Float(level), display: display))
+            // The level the display reports, so the brightness poll's echo check matches what it will read.
+            let shown = DisplayBrightness.level(of: display) ?? Float(level)
+            hud.showIslandChange(.brightness(shown, display: display))
         }
+    }
+
+    /// Through Now Playing's bridge when it runs; otherwise the system Play/Pause key, as the keyboard sends it.
+    private func togglePlayPause() {
+        if sendMedia?(.togglePlayPause) == true { return }
+        SystemMediaKey.postPlayPause()
     }
 
     private func toggleMute() {

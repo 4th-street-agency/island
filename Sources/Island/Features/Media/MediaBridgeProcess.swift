@@ -57,9 +57,11 @@ final class MediaBridgeProcess {
         input = nil
     }
 
-    func send(_ command: MediaCommand) {
-        guard let handle = input?.fileHandleForWriting else { return }
-        try? handle.write(contentsOf: Data((command.wireLine + "\n").utf8))
+    /// False when no bridge process is running to take the command, or the write failed.
+    @discardableResult
+    func send(_ command: MediaCommand) -> Bool {
+        guard let handle = input?.fileHandleForWriting else { return false }
+        return (try? handle.write(contentsOf: Data((command.wireLine + "\n").utf8))) != nil
     }
 
     private func consume(_ data: Data) {

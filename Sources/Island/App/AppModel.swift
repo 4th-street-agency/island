@@ -131,7 +131,7 @@ final class AppModel: ObservableObject {
         }
         breaks.mediaIsPlaying = { [weak self] in self?.media.nowPlaying?.isPlaying ?? false }
         breaks.sendMedia = { [weak self] command in self?.media.send(command) }
-        trackpad.sendMedia = { [weak self] command in self?.media.send(command) }
+        trackpad.sendMedia = { [weak self] command in self?.media.send(command) ?? false }
         // An open rail card folds away too, so the AirDrop picker never shows under it (stress test 2026-11-11).
         tray.collapseIsland = { [weak self] in
             guard let self else { return }

@@ -50,7 +50,7 @@
 2. **A palm while typing.** A large contact landing in the edge, or a palm plus a finger, never engages and never taps. Pinned by `palmContactIsIgnored` and `palmAndFingerCancel` (Task 3).
 3. **A finger already in the edge zone when a second finger joins to scroll.** The gesture cancels, and the remaining finger cannot start a slide until every finger has lifted. Pinned by `secondContactCancelsAndBlocksUntilAllLift` (Task 3).
 4. **Settings changed mid-slide.** Turning the edge off, or turning the feature off, while a slide is engaged releases it at once and reattaches the pointer. Pinned by `disablingTheActiveEdgeReleases` (Task 3) and Task 5's `syncWithPrefs` rule.
-5. **No software volume or brightness.** An output without software volume (HDMI) or no adjustable display means the slide engages, then changes nothing, shows no HUD and still reattaches the pointer. Task 5 Step 3 states the rule; the reviewer checks that `begin` returns nil and that release still runs.
+5. **No software volume or brightness.** An output without software volume (HDMI) or no adjustable display means the slide engages but changes nothing, shows no HUD and never detaches the pointer, so the cursor keeps moving. Task 5 Step 3 states the rule; the reviewer checks that `begin` returns nil, that `detachPointer()` runs only with a target, and that release (which always reattaches) still runs harmlessly.
 
 ---
 
@@ -312,13 +312,13 @@
     - Calls `begin(edge) -> (target, start: Double)?`. It returns nil, and the slide changes nothing, when there is no settable target.
     - Volume target: the default device if `canSetVolume`, starting at `volume(of:)`.
     - Brightness target: the active built-in display (`CGDisplayIsBuiltin`) if `DisplayBrightness.canChange`, else `CGMainDisplayID()` if it can change, starting at its `level(of:)`.
-    - Then `detachPointer()`, even when `begin` returned nil. Release always pairs with it.
+    - Then `detachPointer()`, only when `begin` returned a target. With nothing to change the pointer stays attached, and the release that follows is harmless.
   - **`.slide(edge, travel)`:**
     - Computes `TrackpadLevel.level(start:travel:sensitivity:)` and applies it only if `shouldApply(previous: lastApplied, next:)`.
-    - Volume: `setVolume`; if it was muted and the level is above 0 and `canMute`, `setMuted(false)`. Then `hud.showIslandChange(.volume(level, muted: isMuted))`.
-    - Brightness: `DisplayBrightness.set`, then `hud.showIslandChange(.brightness(level, display:))`.
+    - Volume: `setVolume`; if it was muted, the finger is moving up (`travel > 0`), the level is above 0 and `canMute`, `setMuted(false)`. Then `hud.showIslandChange(.volume(level, muted: isMuted))`.
+    - Brightness: `DisplayBrightness.set`, then `hud.showIslandChange(.brightness(read back level, display:))`, the level `DisplayBrightness.level(of:)` reports, else the one set.
   - **`.release`:** `reattachPointer()` and clears the slide target and `lastApplied`.
-  - **`.tap(.topLeft)`:** `sendMedia?(.togglePlayPause)`.
+  - **`.tap(.topLeft)`:** `sendMedia?(.togglePlayPause)`, which is false when Now Playing's bridge is not running; then the system Play/Pause media key is posted instead (`SystemMediaKey`), only if `CGPreflightPostEventAccess()` already allows it, never prompting.
   - **`.tap(.topRight)`:** on the default device with `canMute`, toggle mute and show `.volume(volume, muted: newMuted)`.
   - `detachPointer()` and `reattachPointer()` call `CGAssociateMouseAndMouseCursorPosition(0 / 1)` and track a `pointerDetached` flag; `reattachPointer()` always calls `(1)`.
   - Bridge frames go to `apply(recognizer.handle(frame))`.
