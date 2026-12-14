@@ -14,7 +14,8 @@ import os
 /// on the MultitouchSupport thread; `TrackpadClickTap` asks the same input, on its own thread, whether each click
 /// passes, is swallowed or is held; main drains the input's actions in order and applies them in `apply(_:)`.
 /// `.arm` plays a haptic, records where the pointer is and detaches it; `.disarm` warps it back if it moved and
-/// reattaches it. Ungated, a slide that has something to change detaches the pointer while it runs.
+/// reattaches it. Ungated, a slide that has something to change detaches the pointer while it runs. A layout tap
+/// (two, three or four fingers pressed deep twice) hands `.layout` to `WindowLayoutMover`.
 ///
 /// Every exit path (lift, cancel, second contact, watchdog, settings change, feature off, sleep, device rescan,
 /// `stop()`, app quit) disarms or runs `endSlide()`, which always reattaches; the tick reattaches too whenever the
@@ -34,6 +35,8 @@ final class TrackpadFeature: IslandFeature {
     private var options = TrackpadOptions.defaults
     /// The one lock guarded input core. Fed by the bridge (MT thread), the click tap (its thread) and main.
     private let input = TrackpadInput(options: .defaults)
+    /// Moves windows for a layout tap.
+    private let layouts = WindowLayoutMover()
     /// Holds back, swallows and replays clicks while a press is a candidate or armed. Runs only with Accessibility.
     private lazy var clickTap = TrackpadClickTap(input: input, onTrustLost: { [weak self] in self?.trustLost() })
     /// Made on the first start, so nothing loads MultitouchSupport while the feature stays off.
@@ -289,6 +292,8 @@ final class TrackpadFeature: IslandFeature {
                 togglePlayPause()
             case .tap(.topRight):
                 toggleMute()
+            case .layout(let layout):
+                layouts.apply(layout)
             }
         }
     }

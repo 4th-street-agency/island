@@ -183,4 +183,162 @@ import Testing
         #expect(core.frame(device: 0, contacts: [c(1, 0.96, 0.40, 600)], time: t0 + 0.05) == .drop(through: 1))
         #expect(core.takeActions() == [.arm])
     }
+
+    // MARK: - Window layouts
+
+    /// `gated` with the two finger layout on.
+    private var withLayouts: TrackpadOptions {
+        var o = gated
+        o.layoutTwo = true
+        return o
+    }
+
+    /// Two contacts mid pad (x 0.4 and 0.5, away from every edge and corner) at y 0.5 plus `dy`.
+    private func two(_ pressure: Double, dy: Double = 0) -> [TrackpadContact] {
+        [c(1, 0.40, 0.50 + dy, pressure), c(2, 0.50, 0.50 + dy, pressure)]
+    }
+
+    /// One clean two finger press: land light at `t`, deep at `t + 0.12`, lift at `t + 0.3`. Nothing is held.
+    private func layoutPress(_ core: inout TrackpadInputCore, at t: TimeInterval) {
+        #expect(core.frame(device: 0, contacts: two(80), time: t) == nil)
+        #expect(core.frame(device: 0, contacts: two(600), time: t + 0.12) == nil)
+        #expect(core.frame(device: 0, contacts: [], time: t + 0.3) == nil)
+    }
+
+    /// Two fingers resting light, then a two finger click (a right click) held as 1.
+    private func heldRightClick(_ options: TrackpadOptions? = nil) -> TrackpadInputCore {
+        var core = TrackpadInputCore(options: options ?? withLayouts)
+        #expect(core.frame(device: 0, contacts: two(80), time: t0) == nil)
+        #expect(core.holdPhase == .candidate)
+        #expect(core.pointer(.rightDown, at: t0 + 0.01) == (.hold(1), nil))
+        return core
+    }
+
+    @Test func twoFingerDoubleDeepPressQueuesTheLayout() {
+        var core = TrackpadInputCore(options: withLayouts)
+        layoutPress(&core, at: t0)
+        layoutPress(&core, at: t0 + 0.5)
+        #expect(core.takeActions() == [.arm, .disarm, .arm, .layout(.two), .disarm])
+        #expect(core.holdPhase == .idle)
+        #expect(!core.holdsPointer)
+    }
+
+    @Test func twoFingerClickIsHeldThenDroppedOnArm() {
+        var core = heldRightClick()
+        #expect(core.frame(device: 0, contacts: two(600), time: t0 + 0.12) == .drop(through: 1))
+        #expect(core.takeActions() == [.arm])
+        #expect(core.holdPhase == .armed)
+        #expect(core.holdDeadline == nil)
+        #expect(core.pointer(.rightUp, at: t0 + 0.15) == (.swallow, nil))
+        #expect(core.pointer(.moved, at: t0 + 0.16) == (.swallow, nil))
+    }
+
+    @Test func twoFingerClickWithoutArmingReplaysAtItsUp() {
+        var core = heldRightClick()
+        #expect(core.pointer(.rightUp, at: t0 + 0.08) == (.hold(2), .replay(through: 2)))
+        core.replayed(through: 2)
+        #expect(core.frame(device: 0, contacts: [], time: t0 + 0.1) == nil)
+        #expect(core.takeActions() == [])
+        #expect(core.pointer(.rightDown, at: t0 + 0.2) == (.pass, nil))
+    }
+
+    @Test func twoFingerScrollReplaysAHeldRightClick() {
+        var core = heldRightClick()
+        #expect(core.frame(device: 0, contacts: two(80, dy: 0.05), time: t0 + 0.05) == .replay(through: 1))
+        #expect(core.holdPhase == .idle)
+        #expect(core.takeActions() == [])
+        // The click's up follows its replayed down, and deep pressing the scroll never arms.
+        core.replayed(through: 1)
+        #expect(core.pointer(.rightUp, at: t0 + 0.06) == (.pass, nil))
+        #expect(core.frame(device: 0, contacts: two(600, dy: 0.05), time: t0 + 0.2) == nil)
+        #expect(core.takeActions() == [])
+    }
+
+    @Test func edgeArmedPressNeverArmsALayout() {
+        var core = TrackpadInputCore(options: withLayouts)
+        for t in [t0, t0 + 0.5] {
+            #expect(core.frame(device: 0, contacts: [c(1, 0.96, 0.40, 600)], time: t) == nil)
+            #expect(core.takeActions() == [.arm])
+            // A second finger inside the layout land window, then both deep once it has closed.
+            #expect(core.frame(device: 0, contacts: [c(1, 0.96, 0.40, 600), c(2, 0.50, 0.50, 600)],
+                               time: t + 0.02) == nil)
+            #expect(core.frame(device: 0, contacts: [c(1, 0.96, 0.40, 600), c(2, 0.50, 0.50, 600)],
+                               time: t + 0.12) == nil)
+            #expect(core.takeActions() == [])
+            #expect(core.holdPhase == .armed)
+            #expect(core.frame(device: 0, contacts: [c(2, 0.50, 0.50, 600)], time: t + 0.2) == nil)
+            #expect(core.frame(device: 0, contacts: [], time: t + 0.3) == nil)
+            #expect(core.takeActions() == [.disarm])
+        }
+    }
+
+    @Test func oneFingerClickOnThePadBodyPasses() {
+        var core = TrackpadInputCore(options: withLayouts)
+        #expect(core.frame(device: 0, contacts: [c(1, 0.50, 0.50, 80)], time: t0) == nil)
+        #expect(core.holdPhase == .idle)
+        #expect(core.pointer(.leftDown, at: t0 + 0.01) == (.pass, nil))
+        #expect(core.pointer(.leftUp, at: t0 + 0.05) == (.pass, nil))
+    }
+
+    @Test func holdsPointerWhileALayoutPressIsArmed() {
+        var core = TrackpadInputCore(options: withLayouts)
+        #expect(core.frame(device: 0, contacts: two(80), time: t0) == nil)
+        #expect(!core.holdsPointer)
+        #expect(core.frame(device: 0, contacts: two(600), time: t0 + 0.12) == nil)
+        #expect(core.holdsPointer)
+        #expect(core.holdPhase == .armed)
+        #expect(core.frame(device: 0, contacts: [], time: t0 + 0.3) == nil)
+        #expect(!core.holdsPointer)
+        #expect(core.takeActions() == [.arm, .disarm])
+    }
+
+    @Test func resetDisarmsALayoutPress() {
+        var core = TrackpadInputCore(options: withLayouts)
+        #expect(core.frame(device: 0, contacts: two(80), time: t0) == nil)
+        #expect(core.frame(device: 0, contacts: two(600), time: t0 + 0.12) == nil)
+        #expect(core.takeActions() == [.arm])
+        #expect(core.reset() == nil)
+        #expect(core.takeActions() == [.disarm])
+        #expect(!core.holdsPointer)
+        #expect(core.holdPhase == .idle)
+
+        var candidate = heldRightClick()
+        #expect(candidate.reset() == .replay(through: 1))
+        #expect(candidate.holdPhase == .idle)
+    }
+
+    @Test func resetForgetsAWaitingFirstPress() {
+        var core = TrackpadInputCore(options: withLayouts)
+        layoutPress(&core, at: t0)
+        _ = core.reset()
+        layoutPress(&core, at: t0 + 0.5)
+        #expect(core.takeActions() == [.arm, .disarm, .arm, .disarm])
+    }
+
+    @Test func tickDisarmsASilentLayoutPress() {
+        var core = TrackpadInputCore(options: withLayouts)
+        #expect(core.frame(device: 0, contacts: two(80), time: t0) == nil)
+        #expect(core.frame(device: 0, contacts: two(600), time: t0 + 0.12) == nil)
+        #expect(core.takeActions() == [.arm])
+        #expect(core.tick(now: t0 + 0.12 + TrackpadGestureRecognizer.slideWatchdog + 0.1) == nil)
+        #expect(core.takeActions() == [.disarm])
+        #expect(!core.holdsPointer)
+    }
+
+    @Test func turningLayoutsOffReplaysAHeldRightClick() {
+        var core = heldRightClick()
+        #expect(core.update(options: gated) == .replay(through: 1))
+        #expect(core.holdPhase == .idle)
+    }
+
+    @Test func layoutsWorkWithEveryEdgeOff() {
+        let options = TrackpadOptions(volume: false, brightness: false, tapPlayPause: false, tapMute: false,
+                                      edgeWidth: 0.08, firmness: .deep, forceGate: true,
+                                      layoutTwo: true)
+        var core = heldRightClick(options)
+        #expect(core.frame(device: 0, contacts: two(600), time: t0 + 0.12) == .drop(through: 1))
+        #expect(core.frame(device: 0, contacts: [], time: t0 + 0.3) == nil)
+        layoutPress(&core, at: t0 + 0.5)
+        #expect(core.takeActions() == [.arm, .disarm, .arm, .layout(.two), .disarm])
+    }
 }

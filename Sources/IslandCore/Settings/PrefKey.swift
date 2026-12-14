@@ -90,6 +90,10 @@ public enum PrefKey: String, CaseIterable, Sendable {
     case trackpadEdgeWidth = "trackpad.edgeWidth"
     /// light, firm or deep: how hard a press arms a gesture.
     case trackpadPressFirmness = "trackpad.pressFirmness"
+    /// Window layouts a multi finger double force press lays out; each is off until chosen.
+    case trackpadLayoutTwo = "trackpad.layoutTwo"
+    case trackpadLayoutThree = "trackpad.layoutThree"
+    case trackpadLayoutFour = "trackpad.layoutFour"
     case menuBarIcon = "general.menuBarIcon"
     case railRings = "rail.rings"
     case calendarHidden = "calendar.hidden"

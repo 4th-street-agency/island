@@ -39,6 +39,8 @@ public enum TrackpadAction: Equatable, Sendable {
     case arm
     /// The armed press ended (lift, watchdog, reset). Always follows an `.arm`, and any `.release` it comes with.
     case disarm
+    /// A double force press with this many fingers finished: lay out the windows. Always followed by `.disarm`.
+    case layout(TrackpadWindowLayout)
 }
 
 /// Where the force gate is for the current press, for holding back clicks: `candidate` while a finger that landed in

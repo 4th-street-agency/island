@@ -17,6 +17,9 @@ System Settings, Privacy and Security.
 - Trackpad slides now cover the whole range. The level follows where your finger is on the edge, from the bottom of
   the trackpad for 0 to the top for 100, and eases in when a slide starts so it never jumps. While you slide, macOS
   shows its own volume or brightness overlay. The Sensitivity setting is gone.
+- Trackpad window layouts. Rest two, three or four fingers and press deep twice to arrange the frontmost windows on
+  the screen under the pointer: two side by side, three with one on the left half and two stacked on the right, or
+  four in quadrants. Turn each on in Settings, Trackpad. Moving windows needs Accessibility.
 
 ## 0.10.12 (2026-12-10)
 

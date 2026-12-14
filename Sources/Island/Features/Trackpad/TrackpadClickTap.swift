@@ -5,8 +5,9 @@ import Foundation
 import IslandCore
 import os
 
-/// Holds back, swallows and replays left clicks for the trackpad force gate, so a deep press never clicks the app
-/// under the pointer and an ordinary click near an edge still lands, in order. Needs Accessibility.
+/// Holds back, swallows and replays left and right clicks for the trackpad force gate, so a deep press never clicks
+/// the app under the pointer and an ordinary click near an edge (or a two finger right click) still lands, in order.
+/// Needs Accessibility.
 ///
 /// A session level event tap on its own thread and run loop, the way `MediaKeyTap` runs. For each event the callback
 /// asks `TrackpadInput` for a verdict (pass, swallow, or hold under a number) and keeps a copy of every held event.
@@ -15,8 +16,9 @@ import os
 /// thread or main decided one. Replays are posted at the session tap with `replayMarker` in `eventSourceUserData`,
 /// and the callback passes marked events straight through.
 ///
-/// Pairing backstop: a run only swallows an up when it swallowed (or dropped) that click's down itself, so a down
-/// delivered before the tap started, or one that slipped through, always gets its up. Nothing here touches UI.
+/// Pairing backstop, per button: a run only swallows an up when it swallowed (or dropped) that button's down itself,
+/// so a down delivered before the tap started, or one that slipped through, always gets its up. Nothing here touches
+/// UI.
 final class TrackpadClickTap: @unchecked Sendable {
     /// "ISLD", set on every replayed event.
     static let replayMarker: Int64 = 0x49534C44
@@ -25,7 +27,8 @@ final class TrackpadClickTap: @unchecked Sendable {
     private static let pressureType: UInt32 = 34
     private static let mask: CGEventMask = [
         CGEventType.leftMouseDown.rawValue, CGEventType.leftMouseUp.rawValue, CGEventType.mouseMoved.rawValue,
-        CGEventType.leftMouseDragged.rawValue, pressureType,
+        CGEventType.leftMouseDragged.rawValue, CGEventType.rightMouseDown.rawValue, CGEventType.rightMouseUp.rawValue,
+        CGEventType.rightMouseDragged.rawValue, pressureType,
     ].reduce(CGEventMask(0)) { $0 | CGEventMask(1) << CGEventMask($1) }
     /// The deadline timer repeats this rarely, so in practice it only fires on the dates it is given.
     private static let idleInterval: CFTimeInterval = 1_000_000
@@ -42,6 +45,8 @@ final class TrackpadClickTap: @unchecked Sendable {
     private var runLoop: CFRunLoop?
     private var current: Run?
 
+    private enum Button { case left, right }
+
     /// One tap run. Made on its own thread and touched only there, so a stop then start never shares held copies
     /// with a callback still finishing on the old thread.
     private final class Run: @unchecked Sendable {
@@ -52,12 +57,21 @@ final class TrackpadClickTap: @unchecked Sendable {
         var aimedAt: TimeInterval?
         /// Held copies in number order (numbers only grow).
         var held: [(number: UInt64, kind: TrackpadPointerEvent, event: CGEvent)] = []
-        /// This run swallowed or dropped the last left down and has not yet seen its up.
-        var swallowedDown = false
+        /// This run swallowed or dropped the last left (right) down and has not yet seen its up.
+        var swallowedLeftDown = false
+        var swallowedRightDown = false
         var loggedUnpaired = false
 
         init(owner: TrackpadClickTap) {
             self.owner = owner
+        }
+
+        func swallowedDown(_ button: Button) -> Bool {
+            button == .left ? swallowedLeftDown : swallowedRightDown
+        }
+
+        func setSwallowedDown(_ button: Button, _ value: Bool) {
+            if button == .left { swallowedLeftDown = value } else { swallowedRightDown = value }
         }
     }
 
@@ -186,14 +200,13 @@ final class TrackpadClickTap: @unchecked Sendable {
             delivered(kind, run: run)
             result = Unmanaged.passUnretained(event)
         case .swallow:
-            if kind == .leftUp, !run.swallowedDown {
+            if let click = Self.click(kind), !click.down, !run.swallowedDown(click.button) {
                 // The down of this up was not swallowed by this run: deliver the up rather than strand the down.
                 unpaired(run)
                 delivered(kind, run: run)
                 result = Unmanaged.passUnretained(event)
             } else {
-                if kind == .leftDown { run.swallowedDown = true }
-                if kind == .leftUp { run.swallowedDown = false }
+                if let click = Self.click(kind) { run.setSwallowedDown(click.button, click.down) }
                 result = nil
             }
         case .hold(let number):
@@ -219,16 +232,14 @@ final class TrackpadClickTap: @unchecked Sendable {
                 input.replayed(through: through)
             case .drop(let through):
                 for copy in take(through: through, from: run) {
-                    switch copy.kind {
-                    case .leftDown:
-                        run.swallowedDown = true
-                    case .leftUp where !run.swallowedDown:
+                    guard let click = Self.click(copy.kind) else { continue }
+                    if click.down {
+                        run.setSwallowedDown(click.button, true)
+                    } else if !run.swallowedDown(click.button) {
                         unpaired(run)
                         post(copy.event, kind: copy.kind, run: run)
-                    case .leftUp:
-                        run.swallowedDown = false
-                    default:
-                        break
+                    } else {
+                        run.setSwallowedDown(click.button, false)
                     }
                 }
             }
@@ -250,7 +261,7 @@ final class TrackpadClickTap: @unchecked Sendable {
     }
 
     private func delivered(_ kind: TrackpadPointerEvent, run: Run) {
-        if kind == .leftDown || kind == .leftUp { run.swallowedDown = false }
+        if let click = Self.click(kind) { run.setSwallowedDown(click.button, false) }
     }
 
     private func unpaired(_ run: Run) {
@@ -275,7 +286,21 @@ final class TrackpadClickTap: @unchecked Sendable {
         case .leftMouseUp: return .leftUp
         case .mouseMoved: return .moved
         case .leftMouseDragged: return .dragged
+        case .rightMouseDown: return .rightDown
+        case .rightMouseUp: return .rightUp
+        case .rightMouseDragged: return .rightDragged
         default: return type.rawValue == pressureType ? .pressure : nil
+        }
+    }
+
+    /// The button of a down or an up, and which of the two it is; nil for every other kind.
+    private static func click(_ kind: TrackpadPointerEvent) -> (button: Button, down: Bool)? {
+        switch kind {
+        case .leftDown: return (.left, true)
+        case .leftUp: return (.left, false)
+        case .rightDown: return (.right, true)
+        case .rightUp: return (.right, false)
+        default: return nil
         }
     }
 

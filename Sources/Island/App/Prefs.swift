@@ -39,6 +39,7 @@ enum Prefs {
             .trackpadVolume: true, .trackpadBrightness: true, .trackpadTapPlayPause: false, .trackpadTapMute: false,
             .trackpadEdgeWidth: 0.08,
             .trackpadPressFirmness: TrackpadFirmness.prefDefault.rawValue,
+            .trackpadLayoutTwo: false, .trackpadLayoutThree: false, .trackpadLayoutFour: false,
             .breaksBackground: BreakBackground.prefDefault.rawValue, .breaksArtQueue: "", .breaksArtZoom: true,
             .breaksPhotosSource: PhotoSource.prefDefault.rawValue, .breaksPhotosAlbum: "", .breaksPhotosRotation: "",
         ]
@@ -50,12 +51,14 @@ enum Prefs {
     static func int(_ key: PrefKey) -> Int { UserDefaults.standard.integer(forKey: key.rawValue) }
     static func string(_ key: PrefKey) -> String { UserDefaults.standard.string(forKey: key.rawValue) ?? "" }
     static func set(_ value: Any?, _ key: PrefKey) { UserDefaults.standard.set(value, forKey: key.rawValue) }
-    /// The Trackpad page's six preferences, clamped into their ranges.
+    /// The Trackpad page's nine preferences, clamped into their ranges.
     static func trackpadOptions() -> TrackpadOptions {
         TrackpadOptions(volume: bool(.trackpadVolume), brightness: bool(.trackpadBrightness),
                         tapPlayPause: bool(.trackpadTapPlayPause), tapMute: bool(.trackpadTapMute),
                         edgeWidth: double(.trackpadEdgeWidth),
-                        firmness: TrackpadFirmness(pref: string(.trackpadPressFirmness)))
+                        firmness: TrackpadFirmness(pref: string(.trackpadPressFirmness)),
+                        layoutTwo: bool(.trackpadLayoutTwo), layoutThree: bool(.trackpadLayoutThree),
+                        layoutFour: bool(.trackpadLayoutFour))
     }
     /// A feature's own control and its switch in Settings > General > Features.
     static func on(_ key: PrefKey, _ feature: FeatureSwitch) -> Bool { bool(key) && feature.isOn }
