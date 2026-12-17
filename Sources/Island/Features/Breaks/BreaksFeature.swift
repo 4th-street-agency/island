@@ -400,12 +400,13 @@ final class BreaksFeature: ObservableObject, IslandFeature {
         return nil
     }
 
-    /// The recorder's app name, else its bundle ID, else its process number.
+    /// The recorder's app name, else its bundle ID, program or process number.
     private func recorderLabel() -> String {
         if let name = recorderName() { return name }
         guard let pid = callHold.recorder else { return "An app" }
-        return microphone.processes.first { $0.pid == pid }?.bundleID
-            ?? NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? "Process \(pid)"
+        let process = microphone.processes.first { $0.pid == pid }
+        return CallApps.recorderLabel(pid: pid, name: process?.bundleID
+            ?? NSRunningApplication(processIdentifier: pid)?.bundleIdentifier, process: process)
     }
 
     private var pauseLog = CallPauseLog()
@@ -795,6 +796,7 @@ final class AudioProcessWatcher: @unchecked Sendable {
     private var listeners: [AudioObjectID: AudioObjectPropertyListenerBlock] = [:]
     private var pids: [AudioObjectID: pid_t] = [:]
     private var bundleIDs: [AudioObjectID: String] = [:]
+    private var paths: [AudioObjectID: String] = [:]
     private var last: [AudioProcessInput]?
 
     private static var listAddress = AudioObjectPropertyAddress(
@@ -829,6 +831,7 @@ final class AudioProcessWatcher: @unchecked Sendable {
             listeners = [:]
             pids = [:]
             bundleIDs = [:]
+            paths = [:]
         }
     }
 
@@ -842,6 +845,7 @@ final class AudioProcessWatcher: @unchecked Sendable {
             listeners[gone] = nil
             pids[gone] = nil
             bundleIDs[gone] = nil
+            paths[gone] = nil
         }
         for process in processes where listeners[process] == nil {
             let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.report() }
@@ -853,6 +857,7 @@ final class AudioProcessWatcher: @unchecked Sendable {
             if added { listeners[process] = listener }
             pids[process] = Self.read(process, kAudioProcessPropertyPID, as: pid_t.self) ?? 0
             bundleIDs[process] = Self.bundleID(of: process)
+            paths[process] = Self.path(of: pids[process] ?? 0)
         }
         report()
     }
@@ -865,7 +870,7 @@ final class AudioProcessWatcher: @unchecked Sendable {
     }
 
     private func report() {
-        let states = pids.keys.sorted().map { Self.state(of: $0, pid: pids[$0] ?? 0, bundleID: bundleIDs[$0]) }
+        let states = pids.keys.sorted().map { Self.state(of: $0, pid: pids[$0] ?? 0, bundleID: bundleIDs[$0], path: paths[$0]) }
         guard states != last else { return }
         last = states
         onChange(states)
@@ -877,11 +882,19 @@ final class AudioProcessWatcher: @unchecked Sendable {
                                      bundleID: bundleID(of: $0)) }
     }
 
-    private static func state(of process: AudioObjectID, pid: pid_t, bundleID: String?) -> AudioProcessInput {
+    private static func state(of process: AudioObjectID, pid: pid_t, bundleID: String?,
+                              path: String? = nil) -> AudioProcessInput {
         AudioProcessInput(pid: pid,
                           isRunningInput: (read(process, kAudioProcessPropertyIsRunningInput, as: UInt32.self) ?? 0) != 0,
                           isRunningOutput: (read(process, kAudioProcessPropertyIsRunningOutput, as: UInt32.self) ?? 0) != 0,
-                          bundleID: bundleID)
+                          bundleID: bundleID, path: path)
+    }
+
+    /// The executable of `pid`, root daemons included.
+    private static func path(of pid: pid_t) -> String? {
+        var buffer = [UInt8](repeating: 0, count: 4 * Int(MAXPATHLEN))
+        let length = proc_pidpath(pid, &buffer, UInt32(buffer.count))
+        return length > 0 ? String(decoding: buffer.prefix(Int(length)), as: UTF8.self) : nil
     }
 
     private static func address(_ selector: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {

@@ -766,12 +766,16 @@ public struct AudioProcessInput: Equatable, Sendable {
     public var isRunningOutput: Bool
     /// `kAudioProcessPropertyBundleID`, when it has one (a helper's own, such as "com.tinyspeck.slackmacgap.helper").
     public var bundleID: String?
+    /// Its executable, for macOS daemons with no bundle ID ("/usr/libexec/historicalaudiod").
+    public var path: String?
 
-    public init(pid: Int32, isRunningInput: Bool, isRunningOutput: Bool = false, bundleID: String? = nil) {
+    public init(pid: Int32, isRunningInput: Bool, isRunningOutput: Bool = false, bundleID: String? = nil,
+                path: String? = nil) {
         self.pid = pid
         self.isRunningInput = isRunningInput
         self.isRunningOutput = isRunningOutput
         self.bundleID = bundleID
+        self.path = path
     }
 }
 
@@ -819,7 +823,7 @@ public struct CallHold: Equatable, Sendable {
     /// `notCalls` (bundle IDs, `NotCallApps`) are left out, as Island itself is.
     public mutating func update(now: Date, processes: [AudioProcessInput], camera: Bool, excluding ownPID: Int32,
                                 notCalls: Set<String> = []) -> Bool {
-        let others = processes.filter { $0.pid != ownPID && !NotCallApps.contains($0.bundleID, in: notCalls) }
+        let others = processes.filter { $0.pid != ownPID && !NotCallApps.contains($0, in: notCalls) }
         for pid in others.filter(\.isRunningInput).map(\.pid) {
             let since = runs[pid].flatMap { now.timeIntervalSince($0.seen) <= Self.gap ? $0.since : nil } ?? now
             runs[pid] = (since, now)
