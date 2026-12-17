@@ -6,20 +6,13 @@ import IslandCore
 /// rest of the panel.
 struct BreaksPage: View {
     @ObservedObject var breaks: BreaksFeature
-    /// The inline "Pause for" choice row replaces the pills while it is open.
-    @State private var choosingPause: Bool
-
-    init(breaks: BreaksFeature, choosingPause: Bool = false) {
-        self.breaks = breaks
-        _choosingPause = State(initialValue: choosingPause)
-    }
 
     var body: some View {
         GeometryReader { proxy in
             // Ticks every second for the time left in a pause or a break; the scheduler's own changes arrive
             // through `breaks`. A fixed anchor, so a re-render does not restart the schedule.
             let countdown = TimelineView(.periodic(from: Date(timeIntervalSinceReferenceDate: 0), by: 1)) { context in
-                BreakCountdownCard(breaks: breaks, now: context.date, choosingPause: $choosingPause)
+                BreakCountdownCard(breaks: breaks, now: context.date)
             }
             if proxy.size.width < MediaPage.singleColumnBelow {
                 // The edge rail's card is 300 wide: the countdown above the facts, as the Media page stacks (final
@@ -51,7 +44,6 @@ struct BreaksPage: View {
 private struct BreakCountdownCard: View {
     @ObservedObject var breaks: BreaksFeature
     let now: Date
-    @Binding var choosingPause: Bool
     @Environment(\.narrowPage) private var narrow
 
     private var amber: Color { TimerPage.amber }
@@ -77,9 +69,6 @@ private struct BreakCountdownCard: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        // A break starting, or breaks being turned off, closes the choices rather than leaving live buttons.
-        .onChange(of: onBreak) { _, isOn in if isOn { choosingPause = false } }
-        .onChange(of: enabled) { _, isOn in if !isOn { choosingPause = false } }
     }
 
     // MARK: Rows
@@ -109,37 +98,33 @@ private struct BreakCountdownCard: View {
         if !enabled {
             Button("Turn on") { Prefs.set(true, .breaksEnabled) }
                 .buttonStyle(TimerPillStyle(fill: amber.opacity(0.28), foreground: amber, height: 24, font: 12))
-        } else if choosingPause {
-            Button("Cancel") { choosingPause = false }
-                .buttonStyle(grey(height: 24))
         } else if manuallyPaused {
             Button("Resume") { breaks.resume() }
                 .buttonStyle(TimerPillStyle(fill: amber.opacity(0.28), foreground: amber, height: 24, font: 12))
         } else {
-            Button("Pause") { choosingPause = true }
+            // One click pauses for the rest of the day (Isaac 2026-12-17: "99% of my use case for the pause button").
+            // The shorter pauses are on a right click.
+            Button("Pause") { breaks.pauseUntilTomorrow() }
                 .buttonStyle(grey(height: 24))
                 .disabled(onBreak).opacity(onBreak ? 0.4 : 1)
+                .help("Pauses breaks for the rest of the day. Right-click for 30 minutes or 1 hour.")
+                .contextMenu {
+                    if !onBreak {
+                        Button("Pause for 30 minutes") { breaks.pause(for: 30 * 60) }
+                        Button("Pause for 1 hour") { breaks.pause(for: 60 * 60) }
+                    }
+                }
         }
     }
 
-    @ViewBuilder private var bottomRow: some View {
-        if choosingPause {
-            HStack(spacing: 6) {
-                pauseChoice("30 min") { breaks.pause(for: 30 * 60) }
-                pauseChoice("1 h") { breaks.pause(for: 60 * 60) }
-                pauseChoice("Until tomorrow") { breaks.pauseUntilTomorrow() }
-            }
-            .frame(height: 28)
-            .disabled(!enabled || onBreak)
-        } else {
-            // The edge rail's 300 wide card has no room for the panel's padding: "Start break" truncated there, so
-            // the pills tighten rather than cut their labels (final review 2026-11-10).
-            ViewThatFits(in: .horizontal) {
-                actionRow(padding: 10)
-                actionRow(padding: 6)
-            }
-            .frame(height: 28)
+    private var bottomRow: some View {
+        // The edge rail's 300 wide card has no room for the panel's padding: "Start break" truncated there, so the
+        // pills tighten rather than cut their labels (final review 2026-11-10).
+        ViewThatFits(in: .horizontal) {
+            actionRow(padding: 10)
+            actionRow(padding: 6)
         }
+        .frame(height: 28)
     }
 
     private func actionRow(padding: CGFloat) -> some View {
@@ -158,14 +143,6 @@ private struct BreakCountdownCard: View {
             }
         }
         .fixedSize(horizontal: true, vertical: false)
-    }
-
-    private func pauseChoice(_ label: String, _ action: @escaping () -> Void) -> some View {
-        Button(label) {
-            action()
-            choosingPause = false
-        }
-        .buttonStyle(grey(height: 28))
     }
 
     private func grey(height: CGFloat, padding: CGFloat? = nil) -> TimerPillStyle {

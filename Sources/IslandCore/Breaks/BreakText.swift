@@ -113,7 +113,7 @@ public enum BreakText {
     }
 
     private static func manualPause(until: Date, now: Date, calendar: Calendar) -> String {
-        // "Pause until tomorrow" (`BreakScheduler.morningAfter`).
+        // Paused for the rest of the day (`BreakScheduler.morningAfter`).
         if until > now, until == BreakScheduler.morningAfter(now, calendar: calendar) {
             return "Paused until \(BreakScheduler.morningHour):00"
         }
