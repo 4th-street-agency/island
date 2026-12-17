@@ -95,6 +95,60 @@ import Testing
     }
 }
 
+/// Siri listening for "Hey Siri" shows as recording, with no mic indicator (call-pause.log, 2026-12-17: breaks paused
+/// as a call by "Process 826", which was historicalaudiod, and by com.apple.CoreSpeech on Dec 12 and 13). The daemon
+/// has no bundle ID, so it goes by its path.
+@Suite struct SiriNotCallTests {
+    let t0 = Date(timeIntervalSince1970: 1_790_000_000)
+    let island: Int32 = 100
+    let daemon = AudioProcessInput(pid: 826, isRunningInput: true, path: "/usr/libexec/historicalaudiod")
+
+    func answers(_ hold: inout CallHold, _ processes: [AudioProcessInput]) -> [Bool] {
+        (0...600).map { s in
+            hold.update(now: t0 + TimeInterval(s), processes: processes, camera: false, excluding: island, notCalls: [])
+        }
+    }
+
+    @Test func theHeySiriDaemonIsNeverACall() {
+        var hold = CallHold()
+        #expect(!answers(&hold, [daemon]).contains(true))
+        #expect(hold.reason == nil)
+    }
+
+    @Test func siriSpeechIsNeverACall() {
+        var hold = CallHold()
+        let speech = AudioProcessInput(pid: 1084, isRunningInput: true, bundleID: "com.apple.CoreSpeech")
+        #expect(!answers(&hold, [speech]).contains(true))
+    }
+
+    @Test func aCallStillCountsWhileSiriListens() {
+        var hold = CallHold()
+        let zoom = AudioProcessInput(pid: 300, isRunningInput: true, bundleID: "us.zoom.xos")
+        #expect(answers(&hold, [daemon, zoom]).last == true)
+        #expect(hold.recorder == 300)
+    }
+
+    /// FaceTime records through avconferenced, and another daemon may carry a call too: only the exact path is left out.
+    @Test func otherDaemonsWithoutABundleIDStillCount() {
+        for path in ["/usr/libexec/avconferenced", "/tmp/historicalaudiod", nil] {
+            var hold = CallHold()
+            #expect(answers(&hold, [AudioProcessInput(pid: 900, isRunningInput: true, path: path)]).last == true)
+        }
+    }
+}
+
+/// What the pause log calls a recorder: its name, else its bundle ID, else its program, else its number.
+@Suite struct RecorderLabelTests {
+    @Test func theFirstKnownOfNameBundleIDAndProgram() {
+        let zoom = AudioProcessInput(pid: 7, isRunningInput: true, bundleID: "us.zoom.xos", path: "/Applications/zoom.us")
+        #expect(CallApps.recorderLabel(pid: 7, name: "Zoom", process: zoom) == "Zoom")
+        #expect(CallApps.recorderLabel(pid: 7, name: nil, process: zoom) == "us.zoom.xos")
+        let daemon = AudioProcessInput(pid: 8, isRunningInput: true, path: "/usr/libexec/somed")
+        #expect(CallApps.recorderLabel(pid: 8, name: nil, process: daemon) == "somed")
+        #expect(CallApps.recorderLabel(pid: 9, name: nil, process: nil) == "Process 9")
+    }
+}
+
 /// A name made only of invisible characters is no name (MediaRemoteUIService's is a left-to-right mark, and the pause
 /// log read "Breaks paused for a call:  has used the microphone").
 @Suite struct CallAppNameTests {

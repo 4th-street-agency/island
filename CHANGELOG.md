@@ -7,6 +7,9 @@ System Settings, Privacy and Security.
 
 ## Unreleased
 
+- Siri listening for "Hey Siri" no longer counts as a call. It records in the background with no microphone
+  indicator, and breaks stayed paused while it did. The call pause log now names a macOS service by its program
+  instead of a process number.
 - Trackpad controls: slide one finger along the right edge of the trackpad for volume and the left edge for
   brightness, with optional corner taps for Play/Pause and Mute. Turn it on in Settings, General, Features, then set
   it up on the new Trackpad page.

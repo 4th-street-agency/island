@@ -35,6 +35,11 @@ public enum CallApps {
         return name.isEmpty ? nil : name
     }
 
+    /// What the pause log calls a recorder: its `displayName`, else its bundle ID, else its program, else its number.
+    public static func recorderLabel(pid: Int32, name: String?, process: AudioProcessInput?) -> String {
+        name ?? process?.bundleID ?? process?.path.map { ($0 as NSString).lastPathComponent } ?? "Process \(pid)"
+    }
+
     /// The call apps playing audio now, by name.
     public static func playing(_ processes: [AudioProcessInput]) -> Set<String> {
         Set(processes.filter(\.isRunningOutput).compactMap { knownName(bundleID: $0.bundleID) })
@@ -59,8 +64,18 @@ public enum NotCallApps {
     }
 
     /// macOS services that record without being a call, left out whatever the Settings list says. The Now Playing
-    /// service reads audio to draw its music waveform, with no mic indicator (call-pause.log, 2026-12-10).
-    public static let system: Set<String> = ["com.apple.MediaRemoteUIService"]
+    /// service reads audio to draw its music waveform, with no mic indicator (call-pause.log, 2026-12-10), and
+    /// CoreSpeech listens for "Hey Siri" (2026-12-12).
+    public static let system: Set<String> = ["com.apple.MediaRemoteUIService", "com.apple.CoreSpeech"]
+
+    /// The same for daemons with no bundle ID, by exact path: historicalaudiod records for "Hey Siri", with no mic
+    /// indicator (2026-12-17). An app on a call records in its own process too, so calls still count.
+    public static let systemPaths: Set<String> = ["/usr/libexec/historicalaudiod"]
+
+    /// Whether this process is left out, by its bundle ID or its path.
+    public static func contains(_ process: AudioProcessInput, in ids: Set<String>) -> Bool {
+        contains(process.bundleID, in: ids) || process.path.map(systemPaths.contains) ?? false
+    }
 
     /// Whether this bundle ID is a `system` service, one of `ids` or a helper of one ("com.anysphere.sand.helper").
     public static func contains(_ bundleID: String?, in ids: Set<String>) -> Bool {
