@@ -72,8 +72,8 @@ and have those marks appear in the video, then get out of the way.
 - `MarkupRing` (IslandCore, pure and tested): button layout around a centre point, kept inside the display's visible
   frame (the ring shifts inward near an edge), key to choice mapping.
 - The marks view redraws on a display link only while any mark is fading; idle otherwise.
-- Spotlight: a dimmed layer (black at 0.5) over the display with the drawn ellipse clear, as the editor's spotlight
-  draws it; it fades like other marks.
+- Spotlight: the editor's spotlight, a dim layer (black at 0.55, `MarkGeometry.spotlightDim`) over the display with
+  the dragged rectangle left clear; it fades like other marks.
 - Settings > Capture: the new shortcut row. No other settings.
 
 ## Edge cases the plan must cover
