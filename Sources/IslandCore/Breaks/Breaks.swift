@@ -864,6 +864,14 @@ public struct CallHold: Equatable, Sendable {
 }
 
 public enum MicrophoneUse {
+    /// The processes as the call check should see them: with no input device running anywhere
+    /// (`kAudioDevicePropertyDeviceIsRunningSomewhere`), none of them records, whatever its own flag says
+    /// (2026-12-21: Ardia's helper read as recording for 16 minutes after its call ended).
+    public static func recording(_ processes: [AudioProcessInput], anyInputRunning: Bool) -> [AudioProcessInput] {
+        guard !anyInputRunning else { return processes }
+        return processes.map { var process = $0; process.isRunningInput = false; return process }
+    }
+
     /// True when any process but `ownPID` records from an input: a call or meeting for the smart pause.
     public static func isRecording(_ processes: [AudioProcessInput], excluding ownPID: Int32) -> Bool {
         processes.contains { $0.isRunningInput && $0.pid != ownPID }

@@ -166,3 +166,26 @@ import Testing
         #expect(CallApps.displayName(bundleID: "com.example.x", localizedName: "\u{200E}Tuple\u{200F} ") == "Tuple")
     }
 }
+
+/// 2026-12-21: Ardia's call ended at 10:48:50 (coreaudiod: recording "no", input IO stopped), but Ardia's helper still
+/// read as recording until 11:05, and breaks stayed paused for a call. With no input device running anywhere, nobody
+/// records, whatever a process says.
+@Suite struct NoMicRunningTests {
+    let t0 = Date(timeIntervalSince1970: 1_790_000_000)
+    let ardia = AudioProcessInput(pid: 6078, isRunningInput: true, isRunningOutput: true, bundleID: "com.ardia.browser.helper")
+
+    @Test func aProcessCannotRecordWhenNoMicrophoneRuns() {
+        let seen = MicrophoneUse.recording([ardia], anyInputRunning: false)
+        #expect(seen == [AudioProcessInput(pid: 6078, isRunningInput: false, isRunningOutput: true,
+                                           bundleID: "com.ardia.browser.helper")])
+        var hold = CallHold()
+        let answers = (0...60).map { s in
+            hold.update(now: t0 + TimeInterval(s), processes: seen, camera: false, excluding: 100)
+        }
+        #expect(!answers.contains(true))
+    }
+
+    @Test func withAMicrophoneRunningNothingChanges() {
+        #expect(MicrophoneUse.recording([ardia], anyInputRunning: true) == [ardia])
+    }
+}
