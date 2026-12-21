@@ -66,8 +66,9 @@ exactly as it does today.
   tool, tool input, the session's app (same `__CFBundleIdentifier` / `TERM_PROGRAM` rule as `AgentHookCompactor`),
   time. Waits for one line back: `allow`, `allowSession`, `deny`, or nothing (Island closed the connection). Prints the
   matching decision; `deny` carries the message "Denied from Island."; `allowSession` returns the request's
-  `permission_suggestions` entries whose destination is `session` (or, if none, an `addRules` for that tool with
-  destination `session`). Never prints anything for a closed connection.
+  `permission_suggestions` entries of type `addRules` (allow) or `addDirectories`, each rewritten to destination
+  `session`. Never `setMode` or rule removals, and never a broad rule made up by Island (ruling 2026-12-21: a bare
+  Bash rule would allow every command). With no usable suggestion the card hides "Allow for this session". Never prints anything for a closed connection.
 - **Terminal answers.** While waiting, the hook watches `transcript_path` for a new `tool_result` line appended after
   it connected. On one, it closes the connection and exits silently. Island also clears a session's pending requests
   on that session's next `PostToolUse`, `UserPromptSubmit`, `Stop` or `SessionEnd` inbox line (add `PostToolUse` to
