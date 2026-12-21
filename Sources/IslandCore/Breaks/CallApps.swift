@@ -55,8 +55,9 @@ public enum CallApps {
 /// Apps that use the microphone without being on a call, such as dictation and voice assistants: they never pause
 /// breaks (Isaac 2026-12-03: Grok Bot held the microphone for 13 minutes twice, and Murmur dictated for 36 s).
 public enum NotCallApps {
-    /// The stored list until it is changed in Settings: Murmur and Grok Bot.
-    public static let defaults = "com.isaacwinters.murmur,com.anysphere.sand"
+    /// The stored list until it is changed in Settings: Murmur, Grok Bot, and Claude's dictation in its desktop app
+    /// and in Claude Code (Isaac 2026-12-17).
+    public static let defaults = "com.isaacwinters.murmur,com.anysphere.sand,com.anthropic.claudefordesktop,com.anthropic.claude-code"
 
     /// The stored list: bundle IDs separated by commas.
     public static func parse(_ raw: String) -> Set<String> {

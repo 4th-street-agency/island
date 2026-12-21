@@ -60,8 +60,17 @@ import Testing
         #expect(NotCallApps.parse("").isEmpty)
     }
 
-    @Test func murmurAndGrokBotAreNotCallsByDefault() {
-        #expect(NotCallApps.parse(NotCallApps.defaults) == [murmur, grokBot])
+    @Test func murmurGrokBotAndClaudeAreNotCallsByDefault() {
+        #expect(NotCallApps.parse(NotCallApps.defaults)
+                == [murmur, grokBot, "com.anthropic.claudefordesktop", "com.anthropic.claude-code"])
+    }
+
+    /// Isaac 2026-12-17: dictating to Claude paused breaks. The desktop app records in its helper.
+    @Test func dictatingToClaudeIsNotACall() {
+        var hold = CallHold()
+        let claude = [app(200, "com.anthropic.claudefordesktop.helper", output: true), app(201, "com.anthropic.claude-code")]
+        let answers = run(&hold, seconds: 60, claude, notCalls: NotCallApps.parse(NotCallApps.defaults))
+        #expect(!answers.contains(true))
     }
 
     @Test func matchingTakesTheAppOrItsHelpers() {
