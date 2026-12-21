@@ -9,6 +9,8 @@ System Settings, Privacy and Security.
 
 - Dictating to Claude, in the desktop app or Claude Code, no longer pauses breaks as a call. If you have changed the
   Never count as a call list in Settings, Breaks, add Claude there.
+- A call pause no longer outlasts the call when an app still claims the microphone after hanging up. If no
+  microphone is running at all, Island counts nobody as recording, and it checks again every 5 seconds.
 
 ## 0.10.14 (2026-12-17)
 

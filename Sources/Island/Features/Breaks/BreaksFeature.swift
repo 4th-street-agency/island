@@ -798,6 +798,10 @@ final class AudioProcessWatcher: @unchecked Sendable {
     private var bundleIDs: [AudioObjectID: String] = [:]
     private var paths: [AudioObjectID: String] = [:]
     private var last: [AudioProcessInput]?
+    /// Re-reads every process now and then, in case a change notice never came (2026-12-21: Ardia stopped recording
+    /// at 10:48:50 by coreaudiod's own report, but Island saw it recording until 11:05 and held breaks paused).
+    private var recheck: DispatchSourceTimer?
+    private static let recheckInterval: TimeInterval = 5
 
     private static var listAddress = AudioObjectPropertyAddress(
         mSelector: kAudioHardwarePropertyProcessObjectList, mScope: kAudioObjectPropertyScopeGlobal,
@@ -815,6 +819,11 @@ final class AudioProcessWatcher: @unchecked Sendable {
             var address = Self.listAddress
             AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, queue, listener)
             refresh()
+            let timer = DispatchSource.makeTimerSource(queue: queue)
+            timer.schedule(deadline: .now() + Self.recheckInterval, repeating: Self.recheckInterval, leeway: .seconds(1))
+            timer.setEventHandler { [weak self] in self?.refresh() }
+            recheck = timer
+            timer.resume()
         }
     }
 
@@ -825,6 +834,8 @@ final class AudioProcessWatcher: @unchecked Sendable {
                 AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, queue, listListener)
             }
             listListener = nil
+            recheck?.cancel()
+            recheck = nil
             // A process that has gone has taken its listeners with it; removing them again only logs an error.
             let alive = Set(Self.processObjects())
             for (process, listener) in listeners where alive.contains(process) { removeListener(listener, from: process) }
@@ -870,7 +881,9 @@ final class AudioProcessWatcher: @unchecked Sendable {
     }
 
     private func report() {
-        let states = pids.keys.sorted().map { Self.state(of: $0, pid: pids[$0] ?? 0, bundleID: bundleIDs[$0], path: paths[$0]) }
+        let states = MicrophoneUse.recording(
+            pids.keys.sorted().map { Self.state(of: $0, pid: pids[$0] ?? 0, bundleID: bundleIDs[$0], path: paths[$0]) },
+            anyInputRunning: Self.anyInputRunning())
         guard states != last else { return }
         last = states
         onChange(states)
@@ -888,6 +901,29 @@ final class AudioProcessWatcher: @unchecked Sendable {
                           isRunningInput: (read(process, kAudioProcessPropertyIsRunningInput, as: UInt32.self) ?? 0) != 0,
                           isRunningOutput: (read(process, kAudioProcessPropertyIsRunningOutput, as: UInt32.self) ?? 0) != 0,
                           bundleID: bundleID, path: path)
+    }
+
+    /// Whether any device with an input stream runs for any client. Devices that also play (a headset) count as
+    /// running while they play, which only means the process flags are trusted as before.
+    static func anyInputRunning() -> Bool {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices,
+                                                 mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        var size = UInt32(0)
+        guard AudioObjectGetPropertyDataSize(system, &address, 0, nil, &size) == noErr, size > 0 else { return true }
+        var devices = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+        guard AudioObjectGetPropertyData(system, &address, 0, nil, &size, &devices) == noErr else { return true }
+        for device in devices {
+            var streams = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams,
+                                                     mScope: kAudioObjectPropertyScopeInput,
+                                                     mElement: kAudioObjectPropertyElementMain)
+            var streamSize = UInt32(0)
+            guard AudioObjectGetPropertyDataSize(device, &streams, 0, nil, &streamSize) == noErr, streamSize > 0 else { continue }
+            // Unreadable counts as running: only a clear "nothing runs" overrides the process flags.
+            if (read(device, kAudioDevicePropertyDeviceIsRunningSomewhere, as: UInt32.self) ?? 1) != 0 { return true }
+        }
+        return false
     }
 
     /// The executable of `pid`, root daemons included.
