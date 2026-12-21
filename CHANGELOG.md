@@ -5,7 +5,7 @@ Each tagged version, newest first. Tester disk images are attached to the matchi
 `scripts/release.sh`. Island needs macOS 15 or later. Test builds are not notarized: testers use Open Anyway in
 System Settings, Privacy and Security.
 
-## Unreleased
+## 0.10.15 (2026-12-21)
 
 - Dictating to Claude, in the desktop app or Claude Code, no longer pauses breaks as a call. If you have changed the
   Never count as a call list in Settings, Breaks, add Claude there.
