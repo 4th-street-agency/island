@@ -10,8 +10,9 @@ System Settings, Privacy and Security.
 - Answer Claude Code permission prompts from the island. When a session asks to run a command or change a file, a card
   shows the project, the tool and what it wants to do, with Allow, Deny and Jump, plus Allow for this session when
   Claude Code offers one, with a line that says what that would allow. The card grows for a long command, the pointer
-  shows all of it, and one too long to send says it was cut. Click the card, then press Y, S or N to answer from the
-  keyboard. The terminal prompt still works, and whichever you answer first wins.
+  shows all of it, and one too long to send says it was cut. When there is more to see, such as the text of an edit,
+  the card says the details are in the terminal. Click the card, then press Y, S or N to answer from the keyboard. The
+  terminal prompt still works, and whichever you answer first wins.
 - The same buttons lead the Agents page. With only the edge rail (a MacBook on its own), a prompt shows as a hand in
   the menu bar, and one click opens the rail's Agents card with the buttons.
 - Answering from the island is on when you connect Claude Code. If you connected before this version, turn on Answer

@@ -136,7 +136,85 @@ import Testing
 
     @Test func aMultiLineCommandBecomesOneLine() {
         #expect(PermissionSummary.line(tool: "Bash", input: ["command": "cat <<EOF > a.txt\nhello\n  world\nEOF"])
-            == "cat <<EOF > a.txt hello world EOF")
+            == "cat <<EOF > a.txt ⏎ hello ⏎ world ⏎ EOF")
+        // A comment line cannot swallow the command after it.
+        #expect(PermissionSummary.line(tool: "Bash", input: ["command": "\n# tidy up\r\n\r\n\t rm -rf x\n"]) == "# tidy up ⏎ rm -rf x")
+        for separator in ["\r", "\u{0B}", "\u{0C}", "\u{85}", "\u{2028}", "\u{2029}"] {
+            #expect(PermissionSummary.visible("a\(separator)b") == "a ⏎ b")
+        }
+        #expect(PermissionSummary.visible("a \t b") == "a b")
+    }
+
+    @Test func hiddenAndReorderingCharactersShowAsAMark() {
+        let hidden = ["\u{0}", "\u{1B}", "\u{7F}", "\u{9B}", "\u{AD}", "\u{34F}", "\u{61C}", "\u{200B}", "\u{200C}", "\u{200D}",
+                      "\u{200E}", "\u{200F}", "\u{202A}", "\u{202B}", "\u{202C}", "\u{202D}", "\u{202E}", "\u{2060}", "\u{2066}",
+                      "\u{2067}", "\u{2068}", "\u{2069}", "\u{3164}", "\u{FE0F}", "\u{FEFF}", "\u{FFF9}", "\u{E0041}"]
+        for character in hidden {
+            #expect(PermissionSummary.visible("a\(character)b") == "a�b", "\(character.unicodeScalars.first!.value)")
+        }
+        #expect(PermissionSummary.visible("\u{202E}\u{202E}x") == "��x")
+        #expect(PermissionSummary.line(tool: "Bash", input: ["command": "echo \u{202E}hsab | x"]) == "echo �hsab | x")
+        #expect(PermissionSummary.line(tool: "mcp__a\u{200B}__b", input: [:]) == "a�: b")
+        #expect(PermissionSummary.toolLabel("Ba\u{200B}sh\n") == "Ba�sh")
+        #expect(grant(rules([["toolName": "Bash", "ruleContent": "ls\u{202E}:*"]])) == "Bash: ls�:*")
+    }
+
+    @Test func ordinaryTextAndEmojiStayAsTheyAre() {
+        for text in ["héllo naïve", "e\u{301}", "日本語 テスト", "שלום עולם", "مرحبا بالعالم", "नमस्ते", "👍🏽", "👩‍💻", "👨‍👩‍👧‍👦", "🏳️‍🌈", "❤️", "1️⃣", "🇺🇸"] {
+            #expect(PermissionSummary.visible(text) == text)
+        }
+        // A joiner or a selector that joins no emoji is a hidden character.
+        #expect(PermissionSummary.visible("👩\u{200D}x") == "👩�x")
+        #expect(PermissionSummary.visible("1\u{FE0F}2") == "1�2")
+    }
+
+    @Test func theMarksCountTowardTheLimit() {
+        let cut = PermissionSummary.line(tool: "Bash", input: ["command": String(repeating: "a\n", count: 400)])
+        #expect(cut.count == PermissionSummary.maxLength + PermissionSummary.cutMark.count)
+        #expect(cut.hasPrefix("a ⏎ a ⏎ "))
+    }
+
+    // MARK: What the summary leaves out
+
+    private func leavesOut(_ tool: String, _ toolInput: [String: Any]) -> Bool? {
+        PermissionWireRequest.make(from: input(tool: tool, toolInput), id: "1", environment: [:], now: now).leavesOut
+    }
+
+    @Test func aPlainBashCommandLeavesNothingOut() {
+        #expect(leavesOut("Bash", ["command": "ls"]) == nil)
+        #expect(leavesOut("Bash", ["command": "ls", "description": "List", "timeout": 5000, "run_in_background": true]) == nil)
+        #expect(leavesOut("Bash", ["command": "ls", "dangerouslyDisableSandbox": false]) == nil)
+        #expect(leavesOut("Bash", ["command": String(repeating: "x", count: 700)]) == nil)
+    }
+
+    @Test func toolsWithMoreThanTheirSummarySaySo() {
+        #expect(leavesOut("Bash", ["command": "ls", "dangerouslyDisableSandbox": true]) == true)
+        #expect(leavesOut("Bash", ["command": " ", "description": "List"]) == true)
+        #expect(leavesOut("Edit", ["file_path": "/a", "old_string": "x", "new_string": ""]) == true)
+        #expect(leavesOut("Write", ["file_path": "/a", "content": "x"]) == true)
+        #expect(leavesOut("NotebookEdit", ["notebook_path": "/a.ipynb", "new_source": "x"]) == true)
+        #expect(leavesOut("WebFetch", ["url": "https://example.com", "prompt": "x"]) == true)
+        #expect(leavesOut("mcp__a__b", ["dry_run": false]) == true)
+        #expect(leavesOut("Other", ["path": "/a", "list": ["x"]]) == true)
+    }
+
+    @Test func toolsShownInFullLeaveNothingOut() {
+        #expect(leavesOut("Write", ["file_path": "/a", "content": ""]) == nil)
+        #expect(leavesOut("WebFetch", ["url": "https://example.com"]) == nil)
+        #expect(leavesOut("mcp__a__b", [:]) == nil)
+        #expect(leavesOut("Read", ["file_path": "/a", "pages": NSNull(), "list": [String](), "map": [String: Any]()]) == nil)
+        #expect(leavesOut("Other", [:]) == nil)
+    }
+
+    @Test func whatIsLeftOutIsAnOptionalWireField() throws {
+        let plain = PermissionWireRequest.make(from: input(), id: "1", environment: [:], now: now)
+        #expect(!(try #require(plain.encodedLine())).contains("leavesOut"))
+        let write = PermissionWireRequest.make(from: input(tool: "Write", ["file_path": "/a", "content": "x"]), id: "1",
+                                               environment: [:], now: now)
+        let line = try #require(write.encodedLine())
+        let decoded = try #require(PermissionWireRequest.decode(Data(line.utf8)))
+        #expect(PendingPermission(request: decoded).leavesOut)
+        #expect(!PendingPermission(request: plain).leavesOut)
     }
 
     @Test func aHugeInputStaysOneShortLine() throws {
@@ -247,8 +325,7 @@ import Testing
             #expect(grant(rules([["toolName": "Bash", "ruleContent": content]])) == "every Bash command")
         }
         #expect(grant(rules([["toolName": "Bash", "ruleContent": NSNull()]])) == "every Bash command")
-        // Claude Code applies an Edit rule to every tool that edits files, and a Read rule to those that read them.
-        #expect(grant(rules([["toolName": "Edit"], ["toolName": "Read"]])) == "every file edit; every file read")
+        #expect(grant(rules([["toolName": "Edit"], ["toolName": "Read"]])) == "every use of Edit; every use of Read")
         #expect(grant(rules([["toolName": "WebFetch"]])) == "every use of WebFetch")
         #expect(grant(rules([["toolName": "mcp__github__create_issue"]])) == "every use of github: create_issue")
         #expect(grant(rules([["toolName": "mcp__github"]])) == "every use of github")
@@ -284,7 +361,7 @@ import Testing
         #expect(text.hasPrefix("Folder: /tmp/folder-number-0; "))
         #expect(text.count == PermissionDecision.maxGrantLength + PermissionDecision.grantCutMark.count)
         #expect(text.hasSuffix(PermissionDecision.grantCutMark))
-        #expect(grant(["type": "addDirectories", "directories": ["/tmp/a\nb"]]) == "Folder: /tmp/a b")
+        #expect(grant(["type": "addDirectories", "directories": ["/tmp/a\nb"]]) == "Folder: /tmp/a ⏎ b")
     }
 
     @Test func theGrantIsAnOptionalWireField() throws {

@@ -12,9 +12,11 @@ public struct PendingPermission: Identifiable, Equatable, Sendable {
     public var canAllowSession: Bool
     /// What "Allow for this session" would add, in words.
     public var sessionGrant: String?
+    /// The tool's input holds more than the summary shows.
+    public var leavesOut: Bool
 
     public init(id: String, session: String, cwd: String, tool: String, summary: String, app: String?, time: Date,
-                canAllowSession: Bool, sessionGrant: String? = nil) {
+                canAllowSession: Bool, sessionGrant: String? = nil, leavesOut: Bool = false) {
         self.id = id
         self.session = session
         self.cwd = cwd
@@ -24,6 +26,7 @@ public struct PendingPermission: Identifiable, Equatable, Sendable {
         self.time = time
         self.canAllowSession = canAllowSession
         self.sessionGrant = sessionGrant
+        self.leavesOut = leavesOut
     }
 
     /// An offer that came without its description (a hook from another version of Island) is not shown: nobody allows
@@ -32,7 +35,7 @@ public struct PendingPermission: Identifiable, Equatable, Sendable {
         self.init(id: request.id, session: request.session, cwd: request.cwd, tool: request.tool,
                   summary: request.summary, app: request.app, time: request.time,
                   canAllowSession: request.canAllowSession && request.sessionGrant != nil,
-                  sessionGrant: request.sessionGrant)
+                  sessionGrant: request.sessionGrant, leavesOut: request.leavesOut ?? false)
     }
 }
 
@@ -125,7 +128,8 @@ public enum PermissionCard {
 
     /// The session's title as the Agents card shows it, else its project folder.
     public static func title(for pending: PendingPermission, sessions: [AgentSession]) -> String {
-        sessions.first { $0.id == pending.session }?.title ?? AgentTitle.project(fromCWD: pending.cwd)
+        PermissionSummary.visible(
+            sessions.first { $0.id == pending.session }?.title ?? AgentTitle.project(fromCWD: pending.cwd))
     }
 }
 

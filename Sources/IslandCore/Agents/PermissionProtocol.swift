@@ -55,9 +55,11 @@ public struct PermissionWireRequest: Codable, Equatable, Sendable {
     public var canAllowSession: Bool
     /// What "Allow for this session" would add, in words (`PermissionDecision.sessionGrant`). Absent when nothing is offered.
     public var sessionGrant: String?
+    /// True when the tool's input holds more than `summary` shows (`PermissionSummary.leavesOut`), else absent.
+    public var leavesOut: Bool?
 
     public init(id: String, session: String, cwd: String, tool: String, summary: String, app: String?, time: Date,
-                canAllowSession: Bool, sessionGrant: String? = nil) {
+                canAllowSession: Bool, sessionGrant: String? = nil, leavesOut: Bool? = nil) {
         self.id = id
         self.session = session
         self.cwd = cwd
@@ -67,6 +69,7 @@ public struct PermissionWireRequest: Codable, Equatable, Sendable {
         self.time = time
         self.canAllowSession = canAllowSession
         self.sessionGrant = sessionGrant
+        self.leavesOut = leavesOut
     }
 
     public static func make(from input: PermissionHookInput, id: String, environment: [String: String],
@@ -75,7 +78,8 @@ public struct PermissionWireRequest: Codable, Equatable, Sendable {
                               summary: PermissionSummary.line(tool: input.tool, input: input.input),
                               app: AgentHookCompactor.app(environment: environment), time: now,
                               canAllowSession: PermissionDecision.canAllowSession(input),
-                              sessionGrant: PermissionDecision.sessionGrant(input))
+                              sessionGrant: PermissionDecision.sessionGrant(input),
+                              leavesOut: PermissionSummary.leavesOut(tool: input.tool, input: input.input) ? true : nil)
     }
 
     public func encodedLine() -> String? {
@@ -108,31 +112,99 @@ public enum PermissionSummary {
     /// Bash is its command, Edit and Write the file path, an MCP tool "server: tool". Without that value those stay
     /// blank, because a description or the file's text could pass for what is being approved. Anything else is the
     /// first number or string that is not blank under `preferredKeys`, then under the other keys in alphabetical order:
-    /// Foundation's JSON objects keep no key order, so "first input value" needs a fixed rule. Whitespace and newlines
-    /// collapse to single spaces, and past `maxLength` the middle is cut, so the start and the end both stay readable,
-    /// and `cutMark` follows.
+    /// Foundation's JSON objects keep no key order, so "first input value" needs a fixed rule. The text is made
+    /// `visible`, and past `maxLength` the middle is cut, so the start and the end both stay readable, and `cutMark`
+    /// follows.
     public static func line(tool: String, input: [String: Any]) -> String {
-        let raw: String
-        if let name = mcpName(tool) {
-            raw = name
-        } else if let key = onlyKey[tool] {
-            raw = text(input[key]) ?? ""
-        } else {
-            raw = (preferredKeys + input.keys.sorted()).lazy.compactMap { text(input[$0]) }.first ?? ""
-        }
-        let line = oneLine(raw)
+        let line = visible(shown(tool: tool, input: input).text)
         guard line.count > maxLength else { return line }
         return line.prefix(maxLength / 2 - 1) + "…" + line.suffix(maxLength / 2) + cutMark
+    }
+
+    /// Whether the input holds more than `line` shows: an edit's text, an MCP tool's arguments, a fetch's prompt. A cut
+    /// is not counted, `cutMark` tells that. Bash's description, timeout and background flag never change which command
+    /// runs, so they are not counted, but a command outside the sandbox is.
+    public static func leavesOut(tool: String, input: [String: Any]) -> Bool {
+        let shown = shown(tool: tool, input: input)
+        if shown.text.isEmpty { return !input.isEmpty }
+        return input.contains { key, value in
+            guard key != shown.key, !isBlank(value) else { return false }
+            return tool != "Bash" || !(bashAsides.contains(key) || value as? Bool == false)
+        }
+    }
+
+    private static let bashAsides: Set<String> = ["description", "timeout", "run_in_background"]
+
+    /// What `line` shows, and the input key it came from. An MCP tool's name comes from no key.
+    private static func shown(tool: String, input: [String: Any]) -> (text: String, key: String?) {
+        if let name = mcpName(tool) { return (name, nil) }
+        let keys = onlyKey[tool].map { [$0] } ?? preferredKeys + input.keys.sorted()
+        return keys.lazy.compactMap { key in text(input[key]).map { ($0, key) } }.first ?? ("", nil)
+    }
+
+    private static func isBlank(_ value: Any) -> Bool {
+        switch value {
+        case is NSNull: return true
+        case let text as String: return text.allSatisfy(\.isWhitespace)
+        case let list as [Any]: return list.isEmpty
+        case let object as [String: Any]: return object.isEmpty
+        default: return false
+        }
+    }
+
+    /// Text from a request as one line that hides nothing (lead's ruling, 2026-12-22). A run of white space with a line
+    /// break in it becomes " ⏎ ", so a command after a comment line never reads as part of the comment; any other run
+    /// is one space. A control character, one with no shape of its own (zero width characters, fillers) and one that
+    /// turns the text's direction becomes "�", so the order on the card is the order that runs. The joiners and
+    /// selectors inside an emoji stay.
+    static func visible(_ text: String) -> String {
+        let scalars = Array(text.unicodeScalars)
+        var result = String.UnicodeScalarView()
+        var index = 0
+        while index < scalars.count {
+            let scalar = scalars[index]
+            if scalar.properties.isWhitespace {
+                let start = index
+                while index < scalars.count, scalars[index].properties.isWhitespace { index += 1 }
+                guard !result.isEmpty, index < scalars.count else { continue }
+                let breaks = scalars[start..<index].contains { lineBreaks.contains($0) }
+                result.append(contentsOf: (breaks ? " ⏎ " : " ").unicodeScalars)
+                continue
+            }
+            result.append(isHidden(scalar) && !isInsideEmoji(scalars, index) ? "�" : scalar)
+            index += 1
+        }
+        return String(result)
+    }
+
+    private static let lineBreaks: Set<Unicode.Scalar> = ["\n", "\u{0B}", "\u{0C}", "\r", "\u{85}", "\u{2028}", "\u{2029}"]
+
+    private static func isHidden(_ scalar: Unicode.Scalar) -> Bool {
+        if (0x21...0x7E).contains(scalar.value) { return false }
+        return scalar.properties.generalCategory == .control || scalar.properties.isDefaultIgnorableCodePoint
+            || (0xFFF9...0xFFFB).contains(scalar.value)
+    }
+
+    /// A joiner between two emoji, or the selector that draws the emoji (or the keycap) before it in color.
+    private static func isInsideEmoji(_ scalars: [Unicode.Scalar], _ index: Int) -> Bool {
+        func isEmoji(_ index: Int) -> Bool {
+            scalars.indices.contains(index) && scalars[index].value > 0x7F && scalars[index].properties.isEmoji
+        }
+        switch scalars[index].value {
+        case 0x200D:
+            let before = index > 0 && scalars[index - 1].value == 0xFE0F ? index - 2 : index - 1
+            return isEmoji(before) && isEmoji(index + 1)
+        case 0xFE0F:
+            return isEmoji(index - 1) || (scalars.indices.contains(index + 1) && scalars[index + 1].value == 0x20E3)
+        default:
+            return false
+        }
     }
 
     /// A summary without its `cutMark`, and whether it had one. The card draws the mark on a line of its own, where
     /// fitting the text to the card cannot hide it.
     public static func parts(of summary: String) -> (text: String, isCut: Bool) {
         summary.hasSuffix(cutMark) ? (String(summary.dropLast(cutMark.count)), true) : (summary, false)
-    }
-
-    static func oneLine(_ text: String) -> String {
-        text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
     /// "server: tool", or the server alone. Nil for a tool that is not an MCP tool.
@@ -145,7 +217,7 @@ public enum PermissionSummary {
 
     /// "MCP" for an MCP tool (its line names the server and the tool), else the tool's own name.
     public static func toolLabel(_ tool: String) -> String {
-        tool.hasPrefix(mcpPrefix) ? "MCP" : tool
+        tool.hasPrefix(mcpPrefix) ? "MCP" : visible(tool)
     }
 
     private static func text(_ value: Any?) -> String? {
@@ -189,9 +261,6 @@ public enum PermissionDecision {
     public static let grantCutMark = " … (cut)"
     /// Rule contents that match everything, as no content does.
     private static let everything: Set<String> = ["", "*", ":*"]
-    /// What a rule for a whole tool covers. Claude Code applies an Edit rule to every tool that edits files, and a Read
-    /// rule to those that read them.
-    private static let everyUse = ["Bash": "every Bash command", "Edit": "every file edit", "Read": "every file read"]
 
     /// What "Allow for this session" adds, in words, for the card (lead's ruling, 2026-12-22): "Bash: npm run build:*",
     /// "Folder: /tmp/x", "every Bash command", joined with semicolons. Written from the permissions that are sent, so the
@@ -202,15 +271,16 @@ public enum PermissionDecision {
                 + (permission["directories"] as? [String] ?? []).map { "Folder: \($0)" }
         }
         guard !parts.isEmpty else { return nil }
-        let line = PermissionSummary.oneLine(parts.joined(separator: "; "))
+        let line = parts.map(PermissionSummary.visible).joined(separator: "; ")
         return line.count > maxGrantLength ? line.prefix(maxGrantLength) + grantCutMark : line
     }
 
     private static func words(for rule: [String: String]) -> String {
         let tool = rule["toolName"] ?? ""
         let name = PermissionSummary.mcpName(tool) ?? tool
-        let content = PermissionSummary.oneLine(rule["ruleContent"] ?? "")
-        return everything.contains(content) ? everyUse[tool] ?? "every use of \(name)" : "\(name): \(content)"
+        let content = (rule["ruleContent"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard everything.contains(content) else { return "\(name): \(content)" }
+        return tool == "Bash" ? "every Bash command" : "every use of \(name)"
     }
 
     /// Only Claude Code's own allow rules and added folders, each kept to this session so nothing is saved to a

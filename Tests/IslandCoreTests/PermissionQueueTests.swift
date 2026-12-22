@@ -59,6 +59,12 @@ import Testing
         #expect(queue == before)
     }
 
+    @Test func theTitleShowsHiddenCharacters() {
+        var pending = prompt("a")
+        pending.cwd = "/tmp/ab\u{202E}cd"
+        #expect(PermissionCard.title(for: pending, sessions: []) == "ab�cd")
+    }
+
     @Test func anOfferTheHookDidNotDescribeIsNotShown() {
         let request = PermissionWireRequest(id: "a", session: "s1", cwd: "/tmp", tool: "Bash", summary: "ls", app: nil,
                                             time: t0, canAllowSession: true)

@@ -81,8 +81,8 @@ struct PermissionCardBody: View {
                         .foregroundStyle(.white.opacity(0.55)).fixedSize()
                 }
             }
-            if !pending.summary.isEmpty {
-                let summary = PermissionSummary.parts(of: pending.summary)
+            let summary = PermissionSummary.parts(of: pending.summary)
+            if !summary.text.isEmpty {
                 // Longer text is cut to fit, so the pointer and VoiceOver give all of it: nobody has to approve
                 // what they cannot read.
                 Text(summary.text)
@@ -91,13 +91,12 @@ struct PermissionCardBody: View {
                     .padding(.top, 6)
                     .help(pending.summary)
                     .accessibilityLabel(pending.summary)
-                if summary.isCut {
-                    // Not even the pointer has the rest, so this stands apart, where the fitting cannot hide it.
-                    Text("Cut, see the terminal for all of it")
-                        .font(.system(size: 10, weight: .semibold)).foregroundStyle(.orange).lineLimit(1)
-                        .padding(.top, 3)
-                        .help(pending.summary)
-                }
+            }
+            // Not even the pointer has the rest, so this stands apart, where the fitting cannot hide it.
+            if summary.isCut {
+                note("Cut, see the terminal for all of it", color: .orange).help(pending.summary)
+            } else if pending.leavesOut {
+                note("Details in the terminal", color: .white.opacity(0.55))
             }
             if pending.canAllowSession, let grant = pending.sessionGrant {
                 Text("This session: \(grant)")
@@ -113,6 +112,10 @@ struct PermissionCardBody: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Permission prompt, \(title), \(PermissionSummary.toolLabel(pending.tool)), \(pending.summary)")
+    }
+
+    private func note(_ text: String, color: Color) -> some View {
+        Text(text).font(.system(size: 10, weight: .semibold)).foregroundStyle(color).lineLimit(1).padding(.top, 3)
     }
 
     /// One row. Jump becomes an icon when the four labels do not fit, so no label is ever cut.
