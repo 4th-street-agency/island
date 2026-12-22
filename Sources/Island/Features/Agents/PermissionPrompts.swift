@@ -13,10 +13,6 @@ final class PermissionPrompts: ObservableObject {
     @Published private(set) var queue = PermissionQueue()
     /// Called when the last waiting prompt has gone, however it went.
     var onEmptied: (() -> Void)?
-    /// Called to give the keyboard back to the app in front after a click on Jump or an answer button. The click made the
-    /// island key, and the next words typed for the terminal, a "y" among them, must not answer the next prompt. A
-    /// click on the rest of the card keeps the keyboard, for Y, S and N.
-    var onHandBack: (() -> Void)?
 
     private let hub: ActivityHub
     private var server: PermissionServer?

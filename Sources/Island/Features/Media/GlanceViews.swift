@@ -99,9 +99,7 @@ struct UpNextRow: View {
             case .denied:
                 HStack(spacing: 8) {
                     Text("Calendar is off").font(.system(size: 12)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
-                    ArrowButton(help: "Open privacy settings") {
-                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars")!)
-                    }
+                    ArrowButton(help: "Open privacy settings") { calendar.openPrivacy() }
                 }
             case .granted:
                 TimelineView(.periodic(from: .now, by: 30)) { context in

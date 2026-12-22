@@ -41,6 +41,7 @@ final class MediaFeature: ObservableObject, IslandFeature {
 
     func bringSourceAppForward() {
         sourceApp?.activate()
+        KeyboardHandBack.now()
     }
 
     /// The artwork for the capsule and the child circle: the real track's, else the demo's.

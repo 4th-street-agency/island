@@ -104,7 +104,7 @@ final class AgentsFeature: ObservableObject, IslandFeature {
         let settings = (try? Data(contentsOf: Self.settingsURL))
             .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
         hookInstalled = ClaudeHookInstaller.isInstalled(settings)
-        permissionHookInstalled = ClaudePermissionHook.isInstalled(settings)
+        permissionHookInstalled = ClaudePermissionHook.isInstalled(settings, executable: Self.executable)
         statusLineState = ClaudeStatusLineInstaller.state(of: settings)
         let cursorSettings = (try? Data(contentsOf: Self.cursorHooksURL))
             .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
@@ -187,9 +187,11 @@ final class AgentsFeature: ObservableObject, IslandFeature {
 
     // MARK: Jump to the session's app
 
+    /// Every click that goes to a session (its row, its waiting pill, Jump) ends here, so each gives the keyboard back.
     @discardableResult
     func focus(_ session: AgentSession) -> Bool {
-        owningApp(session)?.activate() ?? false
+        defer { KeyboardHandBack.now() }
+        return owningApp(session)?.activate() ?? false
     }
 
     func focus(activityID: String) -> Bool {
@@ -200,6 +202,7 @@ final class AgentsFeature: ObservableObject, IslandFeature {
     /// Jump on a permission card: the session's own app, else the app its hook said it runs in.
     @discardableResult
     func focus(sessionID: String, app: String?) -> Bool {
+        defer { KeyboardHandBack.now() }
         if let session = sessions.first(where: { $0.id == sessionID }), focus(session) { return true }
         guard let app else { return false }
         return NSRunningApplication.runningApplications(withBundleIdentifier: app).first?.activate() ?? false
@@ -221,7 +224,7 @@ final class AgentsFeature: ObservableObject, IslandFeature {
         if let bundle = session.ownerBundleID,
            let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first { return app }
         if session.entrypoint == "claude-desktop" {
-            return NSRunningApplication.runningApplications(withBundleIdentifier: "com.anthropic.claudefordesktop").first
+            return NSRunningApplication.runningApplications(withBundleIdentifier: AgentHookCompactor.claudeDesktop).first
         }
         return nil
     }

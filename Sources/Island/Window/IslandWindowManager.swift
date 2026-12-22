@@ -181,7 +181,7 @@ final class IslandWindowManager {
             for controller in self?.controllers ?? [] { controller.releaseKeyboardIfCollapsed() }
             for rail in self?.rails ?? [] { rail.promptsEmptied() }
         }
-        model.agents.prompts.onHandBack = { [weak self] in
+        KeyboardHandBack.release = { [weak self] in
             for controller in self?.controllers ?? [] { controller.releaseKeyboard() }
             for rail in self?.rails ?? [] { rail.releaseKeyboard() }
         }

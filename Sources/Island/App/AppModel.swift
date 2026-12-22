@@ -364,7 +364,8 @@ final class AppModel: ObservableObject {
     /// Debug URLs (open, then select a specific tab) rely on this. With a per-input publish, the render pass
     /// that follows the Apple Event can land between the two publishes and commit that intermediate tab to
     /// screen with nothing after it to correct it.
-    func send(_ inputs: [IslandInput]) {
+    /// `takesKeyboard` false (a debug URL while a permission prompt waits) opens without making the panel or the rail key.
+    func send(_ inputs: [IslandInput], takesKeyboard: Bool = true) {
         guard !inputs.isEmpty else { return }
         // Opening from the menu bar item or a debug URL opens on the display under the pointer (all displays).
         if !machine.isExpanded, inputs.contains(.swipeDown),
@@ -380,7 +381,7 @@ final class AppModel: ObservableObject {
         // A click (on the island or its child) or a swipe down (also what the menu bar item and debug URLs send) is
         // explicit intent; opening on hover is not, so a hover-opened panel takes the keyboard only once it is clicked
         // or the tray has a selection (`IslandWindowController`). A rail card opened in its place follows the same rule.
-        let explicit = inputs.contains { input in
+        let explicit = takesKeyboard && inputs.contains { input in
             if case .clickChild = input { return true }
             return input == .click || input == .swipeDown
         }

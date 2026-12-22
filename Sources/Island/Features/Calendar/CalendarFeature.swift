@@ -125,7 +125,9 @@ final class CalendarFeature: ObservableObject, IslandFeature {
     }
 
     func join(_ item: CalendarItem) {
-        if let url = item.meetingLink?.url { NSWorkspace.shared.open(url) }
+        guard let url = item.meetingLink?.url else { return }
+        NSWorkspace.shared.open(url)
+        KeyboardHandBack.now()
     }
 
     /// Shows or hides one calendar everywhere Island reads events (Up next, Calendar tab, meeting countdown).
@@ -136,6 +138,12 @@ final class CalendarFeature: ObservableObject, IslandFeature {
 
     func openCalendarApp() {
         NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Calendar.app"))
+        KeyboardHandBack.now()
+    }
+
+    func openPrivacy() {
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars")!)
+        KeyboardHandBack.now()
     }
 
     private func granted() {

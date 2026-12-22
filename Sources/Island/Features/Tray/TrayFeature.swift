@@ -217,6 +217,7 @@ final class TrayFeature: ObservableObject, IslandFeature {
         }
         if let url = store.fileURL(for: item) { NSWorkspace.shared.open(url) }
         else if let link = item.link, let url = URL(string: link) { NSWorkspace.shared.open(url) }
+        KeyboardHandBack.now()
     }
 
     /// The name of the app that opens `item` outside Island, for the card menu ("Open in Preview").
@@ -228,6 +229,7 @@ final class TrayFeature: ObservableObject, IslandFeature {
     func reveal(_ item: TrayItem) {
         guard !isMissing(item) else { return reportMissing([item]) }
         if let url = store.fileURL(for: item) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+        KeyboardHandBack.now()
     }
 
     // MARK: Missing files (2026-10-30)
@@ -249,6 +251,7 @@ final class TrayFeature: ObservableObject, IslandFeature {
     func showOriginalLocation(of item: TrayItem) {
         guard let folder = originalLocation(of: item) else { return }
         NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: folder.path)
+        KeyboardHandBack.now()
     }
 
     /// "File is missing" (or "N files are missing") with the first one's name.

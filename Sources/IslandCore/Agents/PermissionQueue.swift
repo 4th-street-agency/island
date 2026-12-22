@@ -14,9 +14,11 @@ public struct PendingPermission: Identifiable, Equatable, Sendable {
     public var sessionGrant: String?
     /// The tool's input holds more than the summary shows.
     public var leavesOut: Bool
+    /// A `Write` with no text to write.
+    public var emptiesFile: Bool
 
     public init(id: String, session: String, cwd: String, tool: String, summary: String, app: String?, time: Date,
-                canAllowSession: Bool, sessionGrant: String? = nil, leavesOut: Bool = false) {
+                canAllowSession: Bool, sessionGrant: String? = nil, leavesOut: Bool = false, emptiesFile: Bool = false) {
         self.id = id
         self.session = session
         self.cwd = cwd
@@ -27,15 +29,17 @@ public struct PendingPermission: Identifiable, Equatable, Sendable {
         self.canAllowSession = canAllowSession
         self.sessionGrant = sessionGrant
         self.leavesOut = leavesOut
+        self.emptiesFile = emptiesFile
     }
 
-    /// An offer that came without its description (a hook from another version of Island) is not shown: nobody allows
-    /// what the card cannot name.
+    /// An offer that came without its description, or with one too long to show (a hook from another version of Island),
+    /// is dropped: nobody allows what the card cannot name.
     public init(request: PermissionWireRequest) {
         self.init(id: request.id, session: request.session, cwd: request.cwd, tool: request.tool,
                   summary: request.summary, app: request.app, time: request.time,
-                  canAllowSession: request.canAllowSession && request.sessionGrant != nil,
-                  sessionGrant: request.sessionGrant, leavesOut: request.leavesOut ?? false)
+                  canAllowSession: request.canAllowSession && request.sessionGrant.map(PermissionDecision.fits) == true,
+                  sessionGrant: request.sessionGrant, leavesOut: request.leavesOut ?? false,
+                  emptiesFile: request.emptiesFile ?? false)
     }
 }
 

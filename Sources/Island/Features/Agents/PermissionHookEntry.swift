@@ -19,6 +19,8 @@ enum PermissionHookEntry {
         guard origin.claude != nil else { return }
         guard let data = try? FileHandle.standardInput.readToEnd(),
               let input = PermissionHookInput.parse(data) else { return }
+        let environment = ProcessInfo.processInfo.environment
+        guard input.wantsCard(environment: environment) else { return }
         var path = IslandPaths.agentSocket().path
         if let index = arguments.firstIndex(of: "--socket") {
             // A smoke test that lost its path must not reach the real Island.
@@ -30,13 +32,13 @@ enum PermissionHookEntry {
         let tail = TranscriptTail(path: input.transcriptPath)
         let wait = PermissionHookWait(start: now, input: input)
         let request = PermissionWireRequest.make(from: input, id: UUID().uuidString,
-                                                 environment: ProcessInfo.processInfo.environment, now: now)
+                                                 environment: environment, now: now)
         guard Origin.now == origin, let line = request.encodedLine(), let fd = connect(to: path) else { return }
-        guard send(line + "\n", to: fd) else {
+        _ = fcntl(fd, F_SETFL, O_NONBLOCK)
+        guard SocketSend.all(line + "\n", to: fd, within: 2) else {
             close(fd)
             return
         }
-        _ = fcntl(fd, F_SETFL, O_NONBLOCK)
 
         let outcome = waitForOutcome(fd: fd, wait: wait, tail: tail, origin: origin)
         close(fd)
@@ -82,9 +84,7 @@ enum PermissionHookEntry {
             if tail.sawToolResult() { events.append(.transcriptAnswered) }
             if Origin.now != origin { events.append(.parentGone) }
             events.append(.tick(Date()))
-            for event in events {
-                if let outcome = wait.handle(event) { return outcome }
-            }
+            if let outcome = wait.handle(events) { return outcome }
         }
     }
 
@@ -125,16 +125,5 @@ enum PermissionHookEntry {
             return nil
         }
         return fd
-    }
-
-    private static func send(_ text: String, to fd: Int32) -> Bool {
-        var bytes = Array(text.utf8)[...]
-        while !bytes.isEmpty {
-            let count = bytes.withUnsafeBytes { write(fd, $0.baseAddress, $0.count) }
-            if count < 0 && errno == EINTR { continue }
-            guard count > 0 else { return false }
-            bytes = bytes.dropFirst(count)
-        }
-        return true
     }
 }

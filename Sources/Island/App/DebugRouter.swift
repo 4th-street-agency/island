@@ -183,7 +183,8 @@ extension AppModel {
         if query["shape"] == "expanded", !machine.isExpanded { inputs.append(.swipeDown) }
         if query["shape"] == "collapsed", machine.isExpanded { inputs.append(.escape) }
         if let tab = query["tab"].flatMap(PanelTab.init(rawValue:)) { inputs.append(.selectTab(tab)) }
-        send(inputs)
+        // While a permission prompt waits, a check never takes the keyboard from someone typing: a "y" would answer it.
+        send(inputs, takesKeyboard: agents.prompts.queue.front == nil)
     }
 
     /// `x`, `y`, `w`, `h` in CoreGraphics global points, when all four are there.

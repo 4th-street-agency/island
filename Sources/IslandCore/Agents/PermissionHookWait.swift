@@ -73,6 +73,16 @@ public struct PermissionHookWait {
         case transcriptAnswered
         case parentGone
         case tick(Date)
+
+        fileprivate var order: Int {
+            switch self {
+            case .transcriptAnswered: 0
+            case .parentGone: 1
+            case .reply: 2
+            case .closed: 3
+            case .tick: 4
+            }
+        }
     }
 
     public enum End: String, Sendable {
@@ -93,6 +103,12 @@ public struct PermissionHookWait {
     public init(start: Date, input: PermissionHookInput) {
         self.start = start
         self.input = input
+    }
+
+    /// The outcome of everything one poll saw. An answer already given in the terminal, or Claude Code gone, wins over a
+    /// reply that arrived in the same poll, and a reply over the hangup or the time limit (audit of 2026-12-22).
+    public func handle(_ events: [Event]) -> Outcome? {
+        events.sorted { $0.order < $1.order }.lazy.compactMap { handle($0) }.first
     }
 
     /// Nil keeps waiting.

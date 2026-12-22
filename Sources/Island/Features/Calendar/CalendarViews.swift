@@ -13,9 +13,7 @@ struct CalendarPage: View {
         case .denied:
             EmptyPanelState(symbol: "calendar.badge.exclamationmark", title: "Calendar access is off",
                             detail: "Turn it on in System Settings, Privacy and Security, Calendars.",
-                            action: ("Open System Settings", {
-                                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars")!)
-                            }))
+                            action: ("Open System Settings", { calendar.openPrivacy() }))
         case .granted:
             TimelineView(.periodic(from: .now, by: 30)) { context in
                 // Meetings in progress stay first, with Join; Up next on the glance card still skips them.

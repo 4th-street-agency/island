@@ -219,8 +219,9 @@ struct MediaLauncher: Identifiable {
         return MediaLauncher(name: name, url: url, icon: NSWorkspace.shared.icon(forFile: url.path))
     }
 
-    func open() {
+    @MainActor func open() {
         NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+        KeyboardHandBack.now()
     }
 }
 

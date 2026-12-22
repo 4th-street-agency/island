@@ -47,9 +47,12 @@ public enum AgentHookCompactor {
         "vscode": "com.microsoft.VSCode", "WarpTerminal": "dev.warp.Warp-Stable", "ghostty": "com.mitchellh.ghostty",
     ]
 
+    public static let claudeDesktop = "com.anthropic.claudefordesktop"
+
     /// Bundle id of the app a hook's session runs in, when its environment says.
     public static func app(environment: [String: String]) -> String? {
         environment["__CFBundleIdentifier"] ?? environment["TERM_PROGRAM"].flatMap { terminalApps[$0] }
+            ?? (environment["CLAUDE_CODE_ENTRYPOINT"] == "claude-desktop" ? claudeDesktop : nil)
     }
 
     /// Turns Claude Code's hook stdin JSON into one inbox line. Nil when it is not a usable hook event.

@@ -104,6 +104,16 @@ import Testing
         #expect(result.output == PermissionDecision.output(for: .allow, input: input()))
     }
 
+    @Test func anAnswerInTheTerminalWinsOverAReplySeenInTheSamePoll() {
+        let wait = PermissionHookWait(start: start, input: input())
+        #expect(wait.handle([.reply("allow"), .transcriptAnswered, .tick(start)]) == .init(output: nil, end: .terminal, reply: nil))
+        #expect(wait.handle([.reply("allow"), .parentGone]) == .init(output: nil, end: .gone, reply: nil))
+        #expect(wait.handle([.closed, .transcriptAnswered])?.end == .terminal)
+        #expect(wait.handle([.tick(start.addingTimeInterval(600)), .reply("deny")])?.reply == .deny)
+        #expect(wait.handle([.tick(start)]) == nil)
+        #expect(wait.handle([]) == nil)
+    }
+
     @Test func denyAndAllowSessionPrint() throws {
         let denied = try #require(outcome(.reply("deny")))
         #expect(denied.output != nil)

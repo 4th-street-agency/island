@@ -129,6 +129,7 @@ final class CaptureFeature: ObservableObject, IslandFeature {
     func openPrivacy() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
             NSWorkspace.shared.open(url)
+            KeyboardHandBack.now()
         }
     }
 
@@ -701,6 +702,7 @@ final class CaptureFeature: ObservableObject, IslandFeature {
             if let url = tray.fileURL(for: card.item) {
                 NSWorkspace.shared.open([url], withApplicationAt: URL(fileURLWithPath: "/System/Applications/QuickTime Player.app"),
                                         configuration: NSWorkspace.OpenConfiguration())
+                KeyboardHandBack.now()
             }
             dismissCard()
             return
@@ -729,6 +731,7 @@ final class CaptureFeature: ObservableObject, IslandFeature {
         } else {
             NSWorkspace.shared.open(url)
         }
+        KeyboardHandBack.now()
     }
 
     /// Pins the full size capture (the card's thumbnail is small now) on the display it was taken on (stress test item

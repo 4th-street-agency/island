@@ -6,7 +6,8 @@ import IslandCore
 struct PermissionCardView: View {
     @ObservedObject var prompts: PermissionPrompts
     @ObservedObject var agents: AgentsFeature
-    /// On the open panel, whose height is fixed: the text gives up a line when the whole prompt does not fit.
+    /// On the open panel, whose height is fixed: the text gives up a line or two when the whole prompt does not fit. What
+    /// "Allow for this session" would add never gives up any.
     var tightens = false
 
     var body: some View {
@@ -14,11 +15,12 @@ struct PermissionCardView: View {
             Group {
                 if tightens {
                     ViewThatFits(in: .vertical) {
-                        card(pending, tight: false).fixedSize(horizontal: false, vertical: true)
-                        card(pending, tight: true).fixedSize(horizontal: false, vertical: true)
+                        ForEach([3, 2, 1], id: \.self) { lines in
+                            card(pending, lines: lines).fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                 } else {
-                    card(pending, tight: false)
+                    card(pending, lines: 3)
                 }
             }
                 // New buttons for each prompt, so a press begun on one prompt's button never ends on the next one's.
@@ -27,17 +29,14 @@ struct PermissionCardView: View {
         }
     }
 
-    private func card(_ pending: PendingPermission, tight: Bool) -> some View {
+    private func card(_ pending: PendingPermission, lines: Int) -> some View {
         PermissionCardBody(
-            pending: pending, title: agents.cardTitle(for: pending), counter: prompts.queue.counter, tight: tight,
+            pending: pending, title: agents.cardTitle(for: pending), counter: prompts.queue.counter, lines: lines,
             onReply: { reply in
                 prompts.answer(id: pending.id, reply)
-                prompts.onHandBack?()
+                KeyboardHandBack.now()
             },
-            onJump: {
-                agents.focus(sessionID: pending.session, app: pending.app)
-                prompts.onHandBack?()
-            })
+            onJump: { agents.focus(sessionID: pending.session, app: pending.app) })
     }
 }
 
@@ -59,8 +58,8 @@ struct PermissionCardBody: View {
     let pending: PendingPermission
     let title: String
     let counter: String?
-    /// Two lines of the text instead of three, and one of what the session would allow instead of two.
-    var tight = false
+    /// The most lines of the text. With one, the gaps are smaller too.
+    var lines = 3
     let onReply: (PermissionReply) -> Void
     let onJump: () -> Void
     @Environment(\.narrowPage) private var narrow
@@ -70,7 +69,7 @@ struct PermissionCardBody: View {
             HStack(spacing: 6) {
                 Image(systemName: "hand.raised.fill").font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(Color.islandPink)
-                Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
+                Text(PermissionSummary.leftToRight(title)).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
                 Text(PermissionSummary.toolLabel(pending.tool))
                     .font(.system(size: 10, weight: .semibold)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
                     .padding(.horizontal, 6).padding(.vertical, 2)
@@ -85,28 +84,31 @@ struct PermissionCardBody: View {
             if !summary.text.isEmpty {
                 // Longer text is cut to fit, so the pointer and VoiceOver give all of it: nobody has to approve
                 // what they cannot read.
-                Text(summary.text)
+                Text(PermissionSummary.leftToRight(summary.text))
                     .font(.system(size: 11, design: .monospaced)).foregroundStyle(.white.opacity(0.8))
-                    .lineLimit(tight ? 2 : 3).truncationMode(.middle)
-                    .padding(.top, 6)
+                    .lineLimit(lines).truncationMode(.middle)
+                    .padding(.top, lines == 1 ? 3 : 6)
                     .help(pending.summary)
                     .accessibilityLabel(pending.summary)
             }
             // Not even the pointer has the rest, so this stands apart, where the fitting cannot hide it.
             if summary.isCut {
-                note("Cut, see the terminal for all of it", color: .orange).help(pending.summary)
+                note("Cut, see Claude Code for all of it", color: .orange).help(pending.summary)
+            } else if pending.emptiesFile {
+                note("Empties the file", color: .orange)
             } else if pending.leavesOut {
-                note("Details in the terminal", color: .white.opacity(0.55))
+                note("Details in Claude Code", color: .white.opacity(0.55))
             }
             if pending.canAllowSession, let grant = pending.sessionGrant {
-                Text("This session: \(grant)")
+                // Never cut: `PermissionDecision.maxGrantLength` keeps it short enough for every surface.
+                Text(verbatim: "This session: \(PermissionSummary.leftToRight(grant))")
                     .font(.system(size: 10)).foregroundStyle(.white.opacity(0.55))
-                    .lineLimit(tight ? 1 : 2).truncationMode(.middle)
-                    .padding(.top, 4)
-                    .help(grant)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, lines == 1 ? 2 : 4)
+                    .accessibilityLabel("This session: \(grant)")
             }
             if narrow { narrowButtons.padding(.top, 10) } else {
-                Spacer(minLength: 10)
+                Spacer(minLength: lines == 1 ? 6 : 10)
                 wideButtons
             }
         }

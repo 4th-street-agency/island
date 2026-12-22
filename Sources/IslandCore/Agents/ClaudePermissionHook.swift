@@ -13,10 +13,12 @@ public enum ClaudePermissionHook {
         HookFile.command(executable: executable, argument: "--permission", marker: marker)
     }
 
-    public static func isInstalled(_ settings: [String: Any]) -> Bool {
+    /// Whether the entry runs this copy of Island. One left by a copy that was moved or deleted reads as off: its prompts
+    /// never reach this one, and turning the switch on replaces it.
+    public static func isInstalled(_ settings: [String: Any], executable: String) -> Bool {
         let groups = (settings["hooks"] as? [String: Any])?[event] as? [[String: Any]] ?? []
         return groups.contains { group in
-            ((group["hooks"] as? [[String: Any]]) ?? []).contains { ($0["command"] as? String)?.contains(marker) == true }
+            ((group["hooks"] as? [[String: Any]]) ?? []).contains { $0["command"] as? String == command(executable: executable) }
         }
     }
 

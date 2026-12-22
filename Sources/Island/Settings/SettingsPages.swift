@@ -324,8 +324,8 @@ struct AgentsSettings: View {
                 if agents.hookInstalled || agents.permissionHookInstalled {
                     ToggleRow(title: "Answer permission prompts in Island",
                               caption: agents.promptsFailed
-                                  ? "Not working right now. Turn it off and on to try again. The terminal prompt still works."
-                                  : "When a Claude Code session asks for permission, answer it from the island. The terminal prompt still works.",
+                                  ? "Not working right now. Turn it off and on to try again. The prompt in Claude Code still works."
+                                  : "When a Claude Code session asks for permission, answer it from the island. The prompt in Claude Code still works.",
                               isOn: Binding(get: { agents.permissionHookInstalled }, set: { agents.setAnswersPrompts($0) }))
                 }
                 if case .otherCommand(_) = agents.statusLineState {

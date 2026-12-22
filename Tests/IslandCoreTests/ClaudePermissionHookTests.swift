@@ -37,8 +37,20 @@ import Testing
         #expect(NSDictionary(dictionary: installed[0]).isEqual(to: groups(notchView, "PermissionRequest")[0]))
         #expect(groups(result, "Notification").count == 1)
         #expect(result["tui"] as? String == "fullscreen")
-        #expect(ClaudePermissionHook.isInstalled(result))
-        #expect(!ClaudePermissionHook.isInstalled(notchView))
+        #expect(ClaudePermissionHook.isInstalled(result, executable: executable))
+        #expect(!ClaudePermissionHook.isInstalled(notchView, executable: executable))
+    }
+
+    @Test func anEntryForAnotherCopyOfIslandReadsAsOff() throws {
+        let moved = "/Users/x/Downloads/Island.app/Contents/MacOS/Island"
+        let old = try ClaudePermissionHook.installing(into: notchView, command: ClaudePermissionHook.command(executable: moved))
+        #expect(!ClaudePermissionHook.isInstalled(old, executable: executable))
+        #expect(ClaudePermissionHook.isInstalled(old, executable: moved))
+        // Turning the switch on replaces it, so only this copy is left.
+        let fixed = try ClaudePermissionHook.installing(into: old, command: command)
+        #expect(ClaudePermissionHook.isInstalled(fixed, executable: executable))
+        #expect(!ClaudePermissionHook.isInstalled(fixed, executable: moved))
+        #expect(groups(fixed, "PermissionRequest").count == 2)
     }
 
     @Test func installingTwiceDoesNotDuplicate() throws {
@@ -57,7 +69,7 @@ import Testing
         let both = try ClaudePermissionHook.installing(
             into: ClaudeHookInstaller.installing(into: notchView, command: inboxCommand), command: command)
         let result = ClaudeHookInstaller.removing(from: both)
-        #expect(ClaudePermissionHook.isInstalled(result))
+        #expect(ClaudePermissionHook.isInstalled(result, executable: executable))
         #expect(!ClaudeHookInstaller.isInstalled(result))
     }
 
@@ -66,7 +78,7 @@ import Testing
             into: ClaudeHookInstaller.installing(into: notchView, command: inboxCommand), command: command)
         let result = ClaudePermissionHook.removing(from: both)
         #expect(ClaudeHookInstaller.isInstalled(result))
-        #expect(!ClaudePermissionHook.isInstalled(result))
+        #expect(!ClaudePermissionHook.isInstalled(result, executable: executable))
     }
 
     @Test func removingThePermissionHookKeepsTheInboxPostToolUse() throws {
@@ -79,7 +91,7 @@ import Testing
 
     @Test func installingIfReadableInstallsIntoReadableSettings() throws {
         let result = ClaudePermissionHook.installingIfReadable(into: notchView, command: command)
-        #expect(ClaudePermissionHook.isInstalled(result))
+        #expect(ClaudePermissionHook.isInstalled(result, executable: executable))
         #expect(NSDictionary(dictionary: result)
             .isEqual(to: try ClaudePermissionHook.installing(into: notchView, command: command)))
     }

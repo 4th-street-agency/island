@@ -51,6 +51,8 @@ exactly as it does today.
   until the next prompt. But the transcript (`transcript_path`) gets a `tool_result` line ("The user doesn't want to
   proceed...") within a few seconds, and after Yes a `tool_result` with the output.
 - Not measured: an Island answer arriving after a terminal answer (expected ignored), subagent prompts.
+- Nobody at the session (2.1.356, 2026-12-22): `claude -p` waits for the whole hook before it denies the call. It sets
+  `CLAUDE_CODE_SESSION_ATTENDED=0`; the terminal and the desktop app set 1. The hook leaves at once on "0".
 
 ## Approaches
 
@@ -69,8 +71,11 @@ exactly as it does today.
   `permission_suggestions` entries of type `addRules` (allow) or `addDirectories`, each rewritten to destination
   `session`. Never `setMode` or rule removals, and never a broad rule made up by Island (ruling 2026-12-21: a bare
   Bash rule would allow every command). With no usable suggestion the card hides "Allow for this session". Never prints anything for a closed connection.
+  Before it connects it leaves silently for `AskUserQuestion` and `ExitPlanMode`, which need more than a yes, and for a
+  session nobody is at. The session answer is offered and sent only when its description is at most 100 bytes, so the
+  card always shows all of it (audit of 2026-12-22).
 - **Terminal answers.** While waiting, the hook watches `transcript_path` for a new `tool_result` line appended after
-  it connected. On one, it closes the connection and exits silently. Island also clears a session's pending requests
+  it connected. On one, it closes the connection and exits silently, even when a reply from Island came in the same poll. Island also clears a session's pending requests
   on that session's next `PostToolUse`, `UserPromptSubmit`, `Stop` or `SessionEnd` inbox line (add `PostToolUse` to
   `ClaudeHookInstaller.events`).
 - **Timeout.** The hook entry is installed with `"timeout": 600`; the hook gives up by itself at 590 s and exits
@@ -83,7 +88,8 @@ exactly as it does today.
   the way an alert does. Pink accent, as the waiting state already uses. Text in the island's existing type. A command
   longer than one line is truncated in the middle.
 - **Settings.** The switch sits under the existing Claude Code connect controls. Its caption: "When a Claude Code
-  session asks for permission, answer it from the island. The terminal prompt still works."
+  session asks for permission, answer it from the island. The prompt in Claude Code still works." (The desktop app shows
+  the prompt too, so nothing says "terminal".) An entry that runs another copy of Island reads as off.
 - **Logging.** One `os.Logger` line per request with tool name, answer and how it ended (island, terminal, timeout,
   gone). Never the command or file path.
 

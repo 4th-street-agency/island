@@ -126,8 +126,13 @@ final class MenuBarActivitiesController: NSObject {
             Self.log.notice("press id=\(id, privacy: .public): no such item")
             return
         }
+        // While a permission prompt waits, a check never takes the keyboard from someone typing: a "y" would answer it.
+        clickTakesKeyboard = model.agents.prompts.queue.front == nil
+        defer { clickTakesKeyboard = true }
         button.performClick(nil)
     }
+
+    private var clickTakesKeyboard = true
 
     /// A screenshot opens in the markup editor (`AppModel.activateFromMenuBar`, Isaac 2026-11-24). Otherwise the
     /// island's click for the activity (`AppModel.activateActivity`: an agent's app, a countdown cancelled, the
@@ -146,7 +151,7 @@ final class MenuBarActivitiesController: NSObject {
             panelShowsTab: model.machine.selectedTab == tab)
         switch click {
         case .open:
-            model.send([.swipeDown, .selectTab(tab)])
+            model.send([.swipeDown, .selectTab(tab)], takesKeyboard: clickTakesKeyboard)
         case .closeRail(let display):
             rails.first { $0.displayID == display }?.collapse()
         case .closePanel:
@@ -155,7 +160,7 @@ final class MenuBarActivitiesController: NSObject {
             model.send(.selectTab(tab))
         case .reopen:
             model.send(.escape)
-            model.send([.swipeDown, .selectTab(tab)])
+            model.send([.swipeDown, .selectTab(tab)], takesKeyboard: clickTakesKeyboard)
         }
     }
 }
