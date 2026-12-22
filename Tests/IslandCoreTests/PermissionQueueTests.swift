@@ -226,4 +226,25 @@ import Testing
         #expect(!PermissionCard.mayAnswer(frontSince: t0, now: t0 + 0.49))
         #expect(PermissionCard.mayAnswer(frontSince: t0, now: t0 + 0.5))
     }
+
+    @Test func onlyTheSettledFrontPromptTakesAnAnswer() {
+        let queue = queue(prompt("a"), prompt("b", at: 1))
+        func accepts(_ reply: PermissionReply, _ id: String, after: TimeInterval = 1) -> Bool {
+            PermissionCard.accepts(reply, for: id, in: queue, frontSince: t0, now: t0 + after)
+        }
+        for reply in [PermissionReply.allow, .allowSession, .deny] {
+            #expect(accepts(reply, "a"))
+            #expect(!accepts(reply, "a", after: 0.49))
+            #expect(!accepts(reply, "b"))
+            #expect(!accepts(reply, "gone"))
+            #expect(!PermissionCard.accepts(reply, for: "a", in: PermissionQueue(), frontSince: t0, now: t0 + 1))
+        }
+        #expect(!accepts(.dismiss, "a"))
+    }
+
+    @Test func allowForThisSessionNeedsTheOffer() {
+        let queue = queue(prompt("a", canAllowSession: false))
+        #expect(!PermissionCard.accepts(.allowSession, for: "a", in: queue, frontSince: t0, now: t0 + 1))
+        #expect(PermissionCard.accepts(.allow, for: "a", in: queue, frontSince: t0, now: t0 + 1))
+    }
 }

@@ -137,6 +137,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         model.breaks.saveProgress()
         model.trackpad.stop()
+        model.agents.prompts.stop()
         SystemHUDSuppressor.shared.disable()
     }
 }

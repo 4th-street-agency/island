@@ -102,6 +102,14 @@ public enum PermissionCard {
         now.timeIntervalSince(frontSince) >= settle
     }
 
+    /// The one gate every answer passes, whatever was clicked or pressed: a real answer, to the prompt its button was
+    /// drawn for, while that prompt is still in front and has settled, and "for this session" only when it was offered.
+    public static func accepts(_ reply: PermissionReply, for id: String, in queue: PermissionQueue, frontSince: Date,
+                               now: Date) -> Bool {
+        guard reply != .dismiss, let front = queue.front, front.id == id else { return false }
+        return (reply != .allowSession || front.canAllowSession) && mayAnswer(frontSince: frontSince, now: now)
+    }
+
     public static func activity(for queue: PermissionQueue) -> LiveActivity? {
         guard let front = queue.front else { return nil }
         return LiveActivity(id: activityID, kind: .agentWaiting, presentation: .card, startedAt: front.time,

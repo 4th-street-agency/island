@@ -12,6 +12,8 @@ final class AgentsFeature: ObservableObject, IslandFeature {
     @Published private(set) var grokBot: GrokBotUsage?
     @Published private(set) var hookInstalled = false
     @Published private(set) var cursorHookInstalled = false
+    /// The tagged `PermissionRequest` entry is in `settings.json`: prompts can be answered from the island.
+    @Published private(set) var permissionHookInstalled = false
     @Published private(set) var lastError: String?
     @Published private(set) var claudeLimits: ClaudeRateLimits?
     @Published private(set) var statusLineState: ClaudeStatusLineInstaller.State = .notInstalled
@@ -19,6 +21,9 @@ final class AgentsFeature: ObservableObject, IslandFeature {
 
     static let settingsURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/settings.json")
     static let cursorHooksURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".cursor/hooks.json")
+
+    /// The permission prompts waiting for an answer (Isaac 2026-12-21: "build the agent approve and deny").
+    let prompts: PermissionPrompts
 
     private let hub: ActivityHub
     private var store = AgentSessionStore()
@@ -41,6 +46,7 @@ final class AgentsFeature: ObservableObject, IslandFeature {
 
     init(hub: ActivityHub) {
         self.hub = hub
+        prompts = PermissionPrompts(hub: hub)
         hub.everySecond { [weak self] now in self?.tick(now) }
     }
 
@@ -78,6 +84,13 @@ final class AgentsFeature: ObservableObject, IslandFeature {
             store = AgentSessionStore()
             publish(now: Date())
         }
+        syncPrompts()
+    }
+
+    /// Prompts are served while Claude Code sessions are on and the permission entry is installed. It follows that entry
+    /// alone, so a hand edit that removes the inbox hooks but keeps it still serves them.
+    private func syncPrompts() {
+        if running, Prefs.bool(.claudeEnabled), permissionHookInstalled { prompts.start() } else { prompts.stop() }
     }
 
     // MARK: Claude Code hook
@@ -86,25 +99,52 @@ final class AgentsFeature: ObservableObject, IslandFeature {
         let settings = (try? Data(contentsOf: Self.settingsURL))
             .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
         hookInstalled = ClaudeHookInstaller.isInstalled(settings)
+        permissionHookInstalled = ClaudePermissionHook.isInstalled(settings)
         statusLineState = ClaudeStatusLineInstaller.state(of: settings)
         let cursorSettings = (try? Data(contentsOf: Self.cursorHooksURL))
             .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
         cursorHookInstalled = CursorHooksInstaller.isInstalled(cursorSettings)
+        syncPrompts()
     }
 
-    /// One settings write, one backup: the approval hooks plus the status line that reports plan limits.
+    /// One settings write, one backup: the approval hooks, the permission hook (on by default once connected, Isaac
+    /// 2026-12-21) and the status line that reports plan limits. A `PermissionRequest` value Island cannot read is left
+    /// alone and never makes connecting fail.
     func connectClaude() {
-        let executable = Bundle.main.executableURL?.path ?? "/Applications/Island.app/Contents/MacOS/Island"
+        let executable = Self.executable
         changeSettings { settings in
             let withHooks = try ClaudeHookInstaller.installing(into: settings,
                                                            command: ClaudeHookInstaller.command(executable: executable))
-            return ClaudeStatusLineInstaller.installing(into: withHooks,
+            let withPrompts = ClaudePermissionHook.installingIfReadable(
+                into: withHooks, command: ClaudePermissionHook.command(executable: executable))
+            return ClaudeStatusLineInstaller.installing(into: withPrompts,
                                                         command: ClaudeStatusLineInstaller.command(executable: executable))
         }
     }
 
     func disconnectClaude() {
-        changeSettings { ClaudeStatusLineInstaller.removing(from: ClaudeHookInstaller.removing(from: $0)) }
+        changeSettings {
+            ClaudeStatusLineInstaller.removing(
+                from: ClaudePermissionHook.removing(from: ClaudeHookInstaller.removing(from: $0)))
+        }
+    }
+
+    /// Settings, "Answer permission prompts in Island". The switch is the hook entry in `settings.json`, not a
+    /// preference, so the file never disagrees with the switch, and Island never writes the file without a click (lead
+    /// ruling 2026-12-21). Turning it on also reinstalls the inbox hooks, which adds `PostToolUse` to an older install.
+    func setAnswersPrompts(_ on: Bool) {
+        guard on else { return changeSettings { ClaudePermissionHook.removing(from: $0) } }
+        let executable = Self.executable
+        changeSettings { settings in
+            let withHooks = try ClaudeHookInstaller.installing(into: settings,
+                                                           command: ClaudeHookInstaller.command(executable: executable))
+            return try ClaudePermissionHook.installing(into: withHooks,
+                                                       command: ClaudePermissionHook.command(executable: executable))
+        }
+    }
+
+    private static var executable: String {
+        Bundle.main.executableURL?.path ?? "/Applications/Island.app/Contents/MacOS/Island"
     }
 
     private func changeSettings(_ transform: ([String: Any]) throws -> [String: Any]) {
@@ -121,7 +161,7 @@ final class AgentsFeature: ObservableObject, IslandFeature {
     // MARK: Cursor hooks
 
     func connectCursor() {
-        let executable = Bundle.main.executableURL?.path ?? "/Applications/Island.app/Contents/MacOS/Island"
+        let executable = Self.executable
         changeCursorHooks { try CursorHooksInstaller.installing(into: $0, command: CursorHooksInstaller.command(executable: executable)) }
     }
 
@@ -150,6 +190,18 @@ final class AgentsFeature: ObservableObject, IslandFeature {
     func focus(activityID: String) -> Bool {
         guard let session = session(activityID: activityID) else { return false }
         return focus(session)
+    }
+
+    /// Jump on a permission card: the session's own app, else the app its hook said it runs in.
+    @discardableResult
+    func focus(sessionID: String, app: String?) -> Bool {
+        if let session = sessions.first(where: { $0.id == sessionID }), focus(session) { return true }
+        guard let app else { return false }
+        return NSRunningApplication.runningApplications(withBundleIdentifier: app).first?.activate() ?? false
+    }
+
+    func cardTitle(for pending: PendingPermission) -> String {
+        PermissionCard.title(for: pending, sessions: sessions)
     }
 
     /// The name of the app `focus(activityID:)` would switch to, for a menu bar item's VoiceOver help (final review
@@ -254,6 +306,7 @@ final class AgentsFeature: ObservableObject, IslandFeature {
             let isCursor = line.event.hasPrefix("cursor.")
             guard Prefs.bool(isCursor ? .cursorEnabled : .claudeEnabled) else { continue }
             store.apply(line)
+            if !isCursor { prompts.apply(line) }
         }
         if Prefs.bool(.claudeEnabled) {
             store.sync(claudeFiles: ClaudeSessionScanner.scan())
