@@ -5,7 +5,7 @@ Each tagged version, newest first. Tester disk images are attached to the matchi
 `scripts/release.sh`. Island needs macOS 15 or later. Test builds are not notarized: testers use Open Anyway in
 System Settings, Privacy and Security.
 
-## Unreleased
+## 0.10.16 (2026-12-22)
 
 - Clicking the recording item in the menu bar now stops the recording and keeps it. Before, it opened controls that
   only the island at the top can show, so with just the edge rail (a MacBook on its own) nothing happened.
