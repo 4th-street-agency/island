@@ -83,7 +83,7 @@ public enum MarkupRing {
         if isEscape { return modified ? .passThrough : .escape }
         if command, !control, !option, !shift, characters.lowercased() == "z" { return .undo }
         if modified { return .passThrough }
-        if ringOpen, let character = characters.first, let item = item(forKey: character) { return .choose(item) }
+        if ringOpen, characters.count == 1, let character = characters.first, let item = item(forKey: character) { return .choose(item) }
         return .ignore
     }
 }

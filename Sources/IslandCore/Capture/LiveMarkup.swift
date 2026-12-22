@@ -63,18 +63,23 @@ public struct LiveMarkupSession: Equatable, Sendable {
         mode = returns && toMarks ? .drawing : .idle
     }
 
-    public mutating func choose(_ item: MarkupRingItem, now: Date) {
+    /// True when it removed marks (Clear, or Keep on finding one just faded out), so the view knows to erase them. A
+    /// tool or colour the ring does not hold is ignored.
+    @discardableResult public mutating func choose(_ item: MarkupRingItem, now: Date) -> Bool {
         switch item {
         case .tool(let tool):
+            guard MarkupRing.tools.contains(tool) else { return false }
             self.tool = tool
             mode = .drawing
+            return false
         case .color(let index):
             if MarkupRing.colors.indices.contains(index) { colorIndex = index }
+            return false
         case .keep:
-            marks.setKeep(!keep, now: now)
+            return marks.setKeep(!keep, now: now)
         case .clear:
-            marks.clear()
             closeRing()
+            return marks.clear()
         }
     }
 

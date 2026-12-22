@@ -50,7 +50,8 @@ import Testing
     @Test func turningKeepOffStartsEveryHoldAgain() {
         var marks = LiveMarks(keep: true)
         marks.add(box(), finishedAt: t0)
-        marks.setKeep(false, now: t0 + 50)
+        let removed = marks.setKeep(false, now: t0 + 50)
+        #expect(!removed)
         #expect(isClose(opacity(marks, at: 52), to: 1))
         #expect(isClose(opacity(marks, at: 53.3), to: 0.5))
     }
@@ -58,9 +59,32 @@ import Testing
     @Test func turningKeepOnHoldsFadingMarks() {
         var marks = LiveMarks()
         marks.add(box(), finishedAt: t0)
-        marks.setKeep(true, now: t0 + 3.3)
+        let removed = marks.setKeep(true, now: t0 + 3.3)
+        #expect(!removed)
         #expect(isClose(opacity(marks, at: 3.3), to: 1))
         #expect(isClose(opacity(marks, at: 60), to: 1))
+    }
+
+    /// Its last frame was at almost nothing: gone silently, that frame stayed on screen and in the video.
+    @Test func turningKeepOnSaysWhenItRemovedAMark() {
+        var marks = LiveMarks()
+        marks.add(box(), finishedAt: t0)
+        marks.add(box(20), finishedAt: t0 + 1)
+        let removed = marks.setKeep(true, now: t0 + 3.61)
+        #expect(removed)
+        #expect(marks.entries.count == 1)
+        let again = marks.setKeep(true, now: t0 + 60)
+        #expect(!again)
+    }
+
+    @Test func turningKeepOffWhenItIsOffChangesNothing() {
+        var marks = LiveMarks()
+        marks.add(box(), finishedAt: t0)
+        let before = marks
+        let removed = marks.setKeep(false, now: t0 + 10)
+        #expect(!removed)
+        #expect(marks == before)
+        #expect(marks.visible(at: t0 + 10).isEmpty)
     }
 
     @Test func undoRemovesTheNewestVisibleMarkOnly() {

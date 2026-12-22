@@ -72,6 +72,28 @@ public struct CaptureShortcutNotice: Equatable, Sendable {
     }
 }
 
+/// The shortcuts to warn about in Settings, Capture. A recording-only shortcut is let go when the recording stops, and
+/// its warning went with it before it could be read (review 2026-12-22): its last failure stays until a later
+/// registration works or it is bound to something else.
+public struct RecordingShortcutFailures: Equatable, Sendable {
+    private var remembered: [CaptureAction: CaptureShortcut] = [:]
+
+    public init() {}
+
+    /// `failed` and `active` are what was just registered; `bindings` every shortcut as it is set.
+    public mutating func shown(failed: Set<CaptureAction>, active: [CaptureAction: CaptureShortcut],
+                               bindings: [CaptureAction: CaptureShortcut]) -> Set<CaptureAction> {
+        for action in CaptureAction.allCases where action.isRecordingOnly {
+            if let tried = active[action] {
+                remembered[action] = failed.contains(action) ? tried : nil
+            } else if remembered[action] != bindings[action] {
+                remembered[action] = nil
+            }
+        }
+        return failed.union(remembered.keys)
+    }
+}
+
 /// A global shortcut as Carbon's `RegisterEventHotKey` takes it: a virtual key code and Carbon modifier flags.
 public struct CaptureShortcut: Equatable, Hashable, Sendable {
     public static let command: UInt32 = 0x0100

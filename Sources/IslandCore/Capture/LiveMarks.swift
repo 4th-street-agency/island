@@ -43,14 +43,18 @@ public struct LiveMarks: Equatable, Sendable {
         entries.append(Entry(mark: mark, finishedAt: finishedAt))
     }
 
-    /// Keep off gives every mark a fresh hold; Keep on brings a fading mark back to full.
-    public mutating func setKeep(_ keep: Bool, now: Date) {
+    /// Keep off gives every mark a fresh hold; Keep on brings a fading mark back to full. Already so, it does nothing:
+    /// a fresh hold would bring back marks that have faded out. True when Keep on found one of those to remove.
+    @discardableResult public mutating func setKeep(_ keep: Bool, now: Date) -> Bool {
+        guard keep != self.keep else { return false }
+        var removed = false
         if keep {
-            prune(at: now)
+            removed = prune(at: now)
         } else {
             for index in entries.indices { entries[index].finishedAt = now }
         }
         self.keep = keep
+        return removed
     }
 
     /// Whether anything was removed, so the view knows to erase it.

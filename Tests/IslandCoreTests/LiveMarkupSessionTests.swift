@@ -205,6 +205,29 @@ import Testing
         #expect(session.mode == .drawing)
     }
 
+    @Test func choosingReportsRemovals() {
+        var session = drawing()
+        session.finishMark(.ellipse(rect), id: UUID(), now: t0)
+        let coloured = session.choose(.color(1), now: t0 + 1)
+        #expect(!coloured)
+        let kept = session.choose(.keep, now: t0 + 3.61)
+        #expect(kept)
+        #expect(session.keep)
+        session.add(Mark(shape: .ellipse(rect), color: .red, width: .medium), now: t0 + 4)
+        let cleared = session.choose(.clear, now: t0 + 5)
+        #expect(cleared)
+        let nothing = session.choose(.clear, now: t0 + 5)
+        #expect(!nothing)
+    }
+
+    @Test func aToolTheRingDoesNotHoldIsIgnored() {
+        var session = session()
+        session.shortcut()
+        session.choose(.tool(.crop), now: t0)
+        #expect(session.tool == .arrow)
+        #expect(session.mode == .ring(returnsToDrawing: false))
+    }
+
     @Test func removalsAreReported() {
         var session = drawing()
         session.finishMark(.ellipse(rect), id: UUID(), now: t0)

@@ -51,6 +51,11 @@ import Testing
         #expect(action("\u{1B}", isEscape: true, command: true) == .passThrough)
     }
 
+    @Test func onlyASingleCharacterPicksAnItem() {
+        #expect(action("cp") == .ignore)
+        #expect(action("") == .ignore)
+    }
+
     @Test func unmodifiedKeysChooseOnlyWhileTheRingIsOpen() {
         #expect(action("c") == .choose(.clear))
         #expect(action("2") == .choose(.color(1)))

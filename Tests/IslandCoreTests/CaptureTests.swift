@@ -352,6 +352,28 @@ private let above = CaptureDisplay(id: 3, frame: CGRect(x: 300, y: -900, width: 
         #expect(fresh.announce(failed: [], bindings: bindings) == nil)
     }
 
+    /// Live markup's shortcut is let go when a recording stops; its warning must still be there to read (2026-12-22).
+    @Test func aRecordingOnlyShortcutsFailureOutlivesTheRecording() {
+        let all = Dictionary(uniqueKeysWithValues: CaptureAction.allCases.map { ($0, CaptureShortcut.defaultFor($0)) })
+        let idle = CaptureShortcut.active(all, recording: false)
+        var failures = RecordingShortcutFailures()
+        #expect(failures.shown(failed: [.area], active: idle, bindings: all) == [.area])
+        #expect(failures.shown(failed: [.markup], active: all, bindings: all) == [.markup])
+        #expect(failures.shown(failed: [], active: idle, bindings: all) == [.markup])
+        #expect(failures.shown(failed: [.area], active: idle, bindings: all) == [.area, .markup])
+        // A later registration works.
+        #expect(failures.shown(failed: [], active: all, bindings: all) == [])
+        #expect(failures.shown(failed: [], active: idle, bindings: all) == [])
+        // Or it is bound to something else, or switched off.
+        for changed in [CaptureShortcut(keyCode: 0x0F, modifiers: CaptureShortcut.option), nil] {
+            _ = failures.shown(failed: [.markup], active: all, bindings: all)
+            var bindings = all
+            bindings[.markup] = changed
+            #expect(failures.shown(failed: [], active: idle, bindings: bindings) == [])
+            #expect(failures.shown(failed: [], active: idle, bindings: all) == [])
+        }
+    }
+
     /// Item 3: the card's thumbnail is decoded at the card's size, never the capture's.
     @Test func theThumbnailFitsTheCard() {
         let card = CGSize(width: 150, height: 96)
