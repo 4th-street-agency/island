@@ -60,6 +60,7 @@ final class ScreenRecorder: NSObject {
         outputFinished = false
         lastError = nil
         optionChange = nil
+        filterChange = nil
         let output = SCRecordingOutput(configuration: recording, delegate: self)
         let stream = SCStream(filter: Self.filter(for: scDisplay, in: content), configuration: config, delegate: self)
         try stream.addRecordingOutput(output)
@@ -79,13 +80,14 @@ final class ScreenRecorder: NSObject {
     /// Turns the microphone off or on in a running recording (the controls card's Mic button). False if the stream
     /// would not take the change.
     func setMicrophone(_ on: Bool) async -> Bool {
-        await setOption(\.captureMicrophone, to: on, name: "microphone")
+        await setOption(\.captureMicrophone, to: on, name: "microphone").value
     }
 
-    /// Shows or hides the pointer in a running recording (live markup hides its crosshair, Isaac 2026-12-21). False if
-    /// the stream would not take the change.
-    func setShowsCursor(_ shown: Bool) async -> Bool {
-        await setOption(\.showsCursor, to: shown, name: "cursor")
+    /// Shows or hides the pointer in a running recording (live markup hides its crosshair, Isaac 2026-12-21). Queued
+    /// before it returns, so a hide and a show right after it land in that order. False if the stream would not take it.
+    @discardableResult
+    func setShowsCursor(_ shown: Bool) -> Task<Bool, Never> {
+        setOption(\.showsCursor, to: shown, name: "cursor")
     }
 
     /// The change being sent to the stream; the next one waits for it. A click on Mic while drawing changes the
@@ -93,8 +95,7 @@ final class ScreenRecorder: NSObject {
     private var optionChange: Task<Bool, Never>?
 
     private func setOption(_ option: ReferenceWritableKeyPath<SCStreamConfiguration, Bool>, to value: Bool,
-                           name: String) async -> Bool {
-        guard isRecording else { return false }
+                           name: String) -> Task<Bool, Never> {
         let previous = optionChange
         let current = session
         let change = Task { @MainActor () -> Bool in
@@ -113,26 +114,29 @@ final class ScreenRecorder: NSObject {
             }
         }
         optionChange = change
-        return await change.value
+        return change
     }
 
-    /// The newest filter refresh asked for, and the newest one applied.
-    private var filterAsked = 0
-    private var filterApplied = 0
+    /// The filter refresh under way; the next one waits for it and then reads the windows afresh, so an older read never
+    /// replaces a newer one and drops the marks again (2026-12-22).
+    private var filterChange: Task<Void, Never>?
 
-    /// Re-reads the windows so a bubble or the live marks that appeared after the start are in the recording. A slow
-    /// older read never replaces a newer one, which would drop the marks again (2026-12-22).
+    /// Re-reads the windows so a bubble or the live marks that appeared after the start are in the recording.
     func refreshFilter() {
-        guard isRecording, let stream, let display else { return }
-        filterAsked += 1
-        let asked = filterAsked
+        guard isRecording else { return }
+        let previous = filterChange
         let current = session
-        Task { @MainActor in
-            guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true),
-                  isRecording, current == session, asked > filterApplied else { return }
-            filterApplied = asked
-            try? await stream.updateContentFilter(Self.filter(for: display, in: content))
-            log.info("record.filterUpdated")
+        filterChange = Task { @MainActor in
+            await previous?.value
+            guard isRecording, current == session else { return }
+            do {
+                let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+                guard isRecording, current == session, let stream, let display else { return }
+                try await stream.updateContentFilter(Self.filter(for: display, in: content))
+                log.info("record.filterUpdated")
+            } catch {
+                log.error("record.filterFailed \(String(describing: error), privacy: .public)")
+            }
         }
     }
 

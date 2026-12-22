@@ -172,7 +172,7 @@ final class RecordingFlow: ObservableObject {
     /// Whether the pointer is in the video: hidden while live markup draws, so its crosshair is not (2026-12-21).
     func setShowsCursor(_ shown: Bool) {
         guard isRecording else { return }
-        Task { @MainActor in _ = await recorder.setShowsCursor(shown) }
+        recorder.setShowsCursor(shown)
     }
 
     private func settleMicrophone() {
