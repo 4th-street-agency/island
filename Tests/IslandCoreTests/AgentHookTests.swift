@@ -74,4 +74,19 @@ import Testing
         #expect(text.hasPrefix("line-"))
         #expect(text.hasSuffix(lines.last! + "\n"))
     }
+
+    @Test func postToolUseKeepsItsTool() throws {
+        let input = #"{"session_id":"abc","cwd":"/tmp","hook_event_name":"PostToolUse","tool_name":"Bash"}"#
+        let line = try #require(AgentHookCompactor.line(fromHookInput: Data(input.utf8), environment: [:], now: now))
+        let decoded = try #require(AgentHookLine.decode(Data(line.utf8)))
+        #expect(decoded.event == "PostToolUse")
+        #expect(decoded.tool == "Bash")
+    }
+
+    @Test func inboxTimesKeepFractionsOfASecond() throws {
+        let time = Date(timeIntervalSince1970: 1_790_000_000.123456)
+        let line = AgentHookLine(event: "Stop", session: "abc", cwd: "/tmp", message: nil, tool: nil, app: nil, time: time)
+        let encoded = try #require(line.encoded())
+        #expect(AgentHookLine.decode(Data(encoded.utf8))?.time == time)
+    }
 }

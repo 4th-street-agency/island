@@ -6,7 +6,12 @@ public enum ClaudeHookInstaller {
     public typealias InstallerError = HookFile.Error
 
     public static let marker = "# island-agent-inbox"
-    public static let events = ["SessionStart", "UserPromptSubmit", "PreToolUse", "Notification", "Stop", "SessionEnd"]
+    /// The events an install must have to read as connected.
+    private static let requiredEvents = ["SessionStart", "UserPromptSubmit", "PreToolUse", "Notification", "Stop", "SessionEnd"]
+    /// What an install writes. `PostToolUse` joined so Island can clear a prompt answered in the terminal
+    /// (Isaac 2026-12-21: "approved, go with socket option"). It is not required, so an older install still reads
+    /// as connected; connecting again or turning on the permission switch adds it.
+    public static let events = requiredEvents + ["PostToolUse"]
 
     public static func command(executable: String) -> String {
         HookFile.command(executable: executable, argument: "--hook", marker: marker)
@@ -14,7 +19,7 @@ public enum ClaudeHookInstaller {
 
     public static func isInstalled(_ settings: [String: Any]) -> Bool {
         guard let hooks = settings["hooks"] as? [String: Any] else { return false }
-        return events.allSatisfy { event in
+        return requiredEvents.allSatisfy { event in
             ((hooks[event] as? [[String: Any]]) ?? []).contains { group in
                 ((group["hooks"] as? [[String: Any]]) ?? []).contains { ($0["command"] as? String)?.contains(marker) == true }
             }
@@ -36,6 +41,11 @@ public enum ClaudeHookInstaller {
     }
 
     public static func removing(from settings: [String: Any]) -> [String: Any] {
+        removing(from: settings, marker: marker)
+    }
+
+    /// Removes the hook commands carrying `marker`; the permission hook shares this with its own tag.
+    public static func removing(from settings: [String: Any], marker: String) -> [String: Any] {
         var result = settings
         guard var hooks = result["hooks"] as? [String: Any] else { return result }
         for (event, value) in hooks {

@@ -309,4 +309,15 @@ import Testing
         #expect(file.status == "busy")
         #expect(file.updatedAt == Date(timeIntervalSince1970: 1_790_615_878.168))
     }
+
+    @Test func postToolUseLeavesSessionsAlone() {
+        var store = AgentSessionStore()
+        store.apply(hook("Notification", at: 100, message: "Claude needs your permission to use Bash"))
+        let before = store.sessions["s1"]
+        store.apply(hook("PostToolUse", at: 110))
+        #expect(store.sessions["s1"]?.state == .waiting("Claude needs your permission to use Bash"))
+        #expect(store.sessions["s1"]?.updatedAt == before?.updatedAt)
+        store.apply(hook("PostToolUse", "unknown", at: 120))
+        #expect(store.sessions["unknown"] == nil)
+    }
 }

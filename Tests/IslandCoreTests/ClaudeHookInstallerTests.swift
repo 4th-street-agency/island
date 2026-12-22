@@ -109,4 +109,18 @@ import Testing
         }
         #expect(FileManager.default.fileExists(atPath: url.path))
     }
+
+    @Test func postToolUseIsInstalled() throws {
+        let result = try ClaudeHookInstaller.installing(into: notchView, command: command)
+        let commands = groups(result, "PostToolUse").flatMap { ($0["hooks"] as? [[String: Any]]) ?? [] }.compactMap { $0["command"] as? String }
+        #expect(commands == [command])
+    }
+
+    @Test func anInstallFromBeforePostToolUseStillCountsAsConnected() throws {
+        var result = try ClaudeHookInstaller.installing(into: notchView, command: command)
+        var hooks = try #require(result["hooks"] as? [String: Any])
+        hooks["PostToolUse"] = nil
+        result["hooks"] = hooks
+        #expect(ClaudeHookInstaller.isInstalled(result))
+    }
 }
