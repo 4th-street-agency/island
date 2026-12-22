@@ -299,15 +299,19 @@ final class AppModel: ObservableObject {
     /// island and the menu bar items share it). True when it acted, false to leave the click to the caller, which
     /// opens the panel or the card.
     /// - The recording's countdown cancels; its pill opens its controls (the controls card's own buttons take their
-    ///   clicks, so the card itself is left alone).
+    ///   clicks, so the card itself is left alone), and its menu bar item stops it (`RecordingClick`).
     /// - The capture countdown cancels.
     /// - The "Allow Screen Recording" peek opens the Screen Recording pane.
     /// - A waiting agent jumps straight to its app, when that app can be found.
-    func activateActivity(_ id: String) -> Bool {
+    func activateActivity(_ id: String, from source: RecordingClick.Source = .island) -> Bool {
         switch id {
         case RecordingFlow.activityID:
-            guard arbiter.activities[id]?.presentation != .card else { return false }
-            if capture.recording.isRecording { capture.recording.showControls(true) } else { capture.recording.stop() }
+            switch RecordingClick.make(from: source, isRecording: capture.recording.isRecording,
+                                       controlsShown: arbiter.activities[id]?.presentation == .card) {
+            case .stop: capture.recording.stop()
+            case .showControls: capture.recording.showControls(true)
+            case .leave: return false
+            }
             return true
         case CaptureFeature.timerID:
             capture.cancelTimer()
@@ -323,7 +327,7 @@ final class AppModel: ObservableObject {
     /// A click on an activity's menu bar item: a screenshot opens in the markup editor (Isaac 2026-11-24; its capture
     /// card closes, as with the card's own Edit), anything else is `activateActivity`.
     func activateFromMenuBar(_ id: String) -> Bool {
-        guard let item = menuBarMarkup(id) else { return activateActivity(id) }
+        guard let item = menuBarMarkup(id) else { return activateActivity(id, from: .menuBar) }
         if id == CaptureFeature.cardID { capture.edit() } else { tray.open(item) }
         return true
     }
@@ -334,13 +338,12 @@ final class AppModel: ObservableObject {
         return MenuBarMarkup.target(activity: id, card: capture.card?.item, saved: screenshots.lastSavedItem)
     }
 
-    /// What `activateActivity` would do for `id`, for VoiceOver's help on a menu bar item (final review 2026-11-11);
+    /// What `activateFromMenuBar` would do for `id`, for VoiceOver's help on a menu bar item (final review 2026-11-11);
     /// nil when the click is left to the caller.
     func activityHelp(_ id: String) -> String? {
         switch id {
         case RecordingFlow.activityID:
-            guard arbiter.activities[id]?.presentation != .card else { return nil }
-            return capture.recording.isRecording ? "Shows the recording controls" : "Cancels the recording countdown"
+            return capture.recording.isRecording ? "Stops the recording" : "Cancels the recording countdown"
         case CaptureFeature.timerID:
             return "Cancels the capture countdown"
         case CaptureFeature.permissionID:
