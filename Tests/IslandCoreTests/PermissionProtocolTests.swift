@@ -43,6 +43,8 @@ import Testing
     @Test func rejectsInputWithoutSessionOrTool() {
         #expect(PermissionHookInput.parse(Data(#"{"tool_name":"Bash"}"#.utf8)) == nil)
         #expect(PermissionHookInput.parse(Data(#"{"session_id":"abc"}"#.utf8)) == nil)
+        #expect(PermissionHookInput.parse(Data(#"{"session_id":"","tool_name":"Bash"}"#.utf8)) == nil)
+        #expect(PermissionHookInput.parse(Data(#"{"session_id":"abc","tool_name":""}"#.utf8)) == nil)
         #expect(PermissionHookInput.parse(Data("garbage".utf8)) == nil)
     }
 
@@ -55,6 +57,13 @@ import Testing
         #expect(!line.contains("\n"))
         #expect(line.contains("/tmp/p"))
         #expect(PermissionWireRequest.decode(Data(line.utf8)) == request)
+    }
+
+    @Test func theTimeKeepsFractionsOfASecond() throws {
+        let time = now.addingTimeInterval(0.25)
+        let line = try #require(PermissionWireRequest.make(from: input(), id: "1", environment: [:], now: time).encodedLine())
+        #expect(PermissionWireRequest.decode(Data(line.utf8))?.time == time)
+        #expect(PermissionWireRequest.decode(Data("garbage".utf8)) == nil)
     }
 
     @Test func makeCarriesSessionCwdToolAppAndTime() {
@@ -89,6 +98,28 @@ import Testing
         #expect(PermissionSummary.line(tool: "Other", input: [:]) == "")
         #expect(PermissionSummary.toolLabel("mcp__a__b") == "MCP")
         #expect(PermissionSummary.toolLabel("Bash") == "Bash")
+    }
+
+    @Test func summarySkipsBlankStringsAndBooleans() throws {
+        #expect(PermissionSummary.line(tool: "Grep", input: ["path": " \n", "pattern": "TODO"]) == "TODO")
+        let parsed = try #require(PermissionHookInput.parse(Data(
+            #"{"session_id":"abc","tool_name":"Other","tool_input":{"a":true,"b":null,"c":["x"],"d":{"e":"f"},"g":2.5}}"#.utf8)))
+        #expect(PermissionSummary.line(tool: parsed.tool, input: parsed.input) == "2.5")
+    }
+
+    @Test func nothingElseStandsInForACommandOrAFilePath() {
+        #expect(PermissionSummary.line(tool: "Bash", input: ["command": " ", "description": "List files"]) == "")
+        #expect(PermissionSummary.line(tool: "Bash", input: ["description": "List files"]) == "")
+        #expect(PermissionSummary.line(tool: "Write", input: ["file_path": "", "content": "hello"]) == "")
+        #expect(PermissionSummary.line(tool: "Edit", input: ["old_string": "a"]) == "")
+    }
+
+    @Test func onlyPastTheLimitIsCut() {
+        let full = String(repeating: "x", count: 600)
+        #expect(PermissionSummary.line(tool: "Bash", input: ["command": full]) == full)
+        let cut = PermissionSummary.line(tool: "Bash", input: ["command": full + "y"])
+        #expect(cut.count == 600)
+        #expect(cut.contains("…"))
     }
 
     @Test func aMultiLineCommandBecomesOneLine() {
@@ -156,7 +187,8 @@ import Testing
     }
 
     @Test func allowSessionIsUnavailableWithoutUsableSuggestions() {
-        for suggestions in [[], [["type": "setMode", "mode": "auto", "destination": "session"]]] as [[[String: Any]]] {
+        for suggestions in [[], [["type": "setMode", "mode": "auto", "destination": "session"]],
+                            [["type": "addRules", "rules": [Any](), "behavior": "allow"], ["type": "addDirectories"]]] as [[[String: Any]]] {
             let asked = input(suggestions: suggestions)
             #expect(!PermissionDecision.canAllowSession(asked))
             #expect(PermissionDecision.output(for: .allowSession, input: asked) == nil)

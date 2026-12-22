@@ -42,6 +42,16 @@ import Testing
         #expect(!tail.sawToolResult())
     }
 
+    @Test func aResultCountsWhenOtherLinesFollowInTheSameRead() throws {
+        let url = temporaryFile()
+        defer { try? FileManager.default.removeItem(at: url) }
+        try Data().write(to: url)
+        let tail = TranscriptTail(path: url.path)
+        try append("\(toolUse)\n\(toolResult)\n\(toolUse)\n{\"type\":", to: url)
+        #expect(tail.sawToolResult())
+        #expect(!tail.sawToolResult())
+    }
+
     @Test func aPartialLineWaitsForItsNewline() throws {
         let url = temporaryFile()
         defer { try? FileManager.default.removeItem(at: url) }

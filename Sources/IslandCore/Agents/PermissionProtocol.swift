@@ -28,8 +28,8 @@ public struct PermissionHookInput {
     /// Nil when it is not a usable permission request (no session or no tool).
     public static func parse(_ data: Data) -> PermissionHookInput? {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let session = object["session_id"] as? String,
-              let tool = object["tool_name"] as? String else { return nil }
+              let session = object["session_id"] as? String, !session.isEmpty,
+              let tool = object["tool_name"] as? String, !tool.isEmpty else { return nil }
         return PermissionHookInput(session: session, cwd: object["cwd"] as? String ?? "",
                                    transcriptPath: object["transcript_path"] as? String, tool: tool,
                                    input: object["tool_input"] as? [String: Any] ?? [:],
@@ -94,13 +94,15 @@ public enum PermissionSummary {
     public static let maxLength = 600
 
     private static let mcpPrefix = "mcp__"
+    private static let onlyKey = ["Bash": "command", "Edit": "file_path", "Write": "file_path"]
     private static let preferredKeys = ["file_path", "notebook_path", "path", "url", "pattern", "query", "prompt",
                                         "description", "command"]
 
-    /// Bash is its command, Edit and Write the file path, an MCP tool "server: tool". Anything else is the first string
-    /// or number under `preferredKeys`, then under the other keys in alphabetical order: Foundation's JSON objects keep
-    /// no key order, so "first input value" needs a fixed rule. Whitespace and newlines collapse to single spaces, and
-    /// past `maxLength` the middle is cut, so the start and the end both stay readable.
+    /// Bash is its command, Edit and Write the file path, an MCP tool "server: tool". Without that value those stay
+    /// blank, because a description or the file's text could pass for what is being approved. Anything else is the
+    /// first number or string that is not blank under `preferredKeys`, then under the other keys in alphabetical order:
+    /// Foundation's JSON objects keep no key order, so "first input value" needs a fixed rule. Whitespace and newlines
+    /// collapse to single spaces, and past `maxLength` the middle is cut, so the start and the end both stay readable.
     public static func line(tool: String, input: [String: Any]) -> String {
         let raw: String
         if tool.hasPrefix(mcpPrefix) {
@@ -110,8 +112,8 @@ public enum PermissionSummary {
             } else {
                 raw = String(name)
             }
-        } else if tool == "Bash", let command = input["command"] as? String {
-            raw = command
+        } else if let key = onlyKey[tool] {
+            raw = text(input[key]) ?? ""
         } else {
             raw = (preferredKeys + input.keys.sorted()).lazy.compactMap { text(input[$0]) }.first ?? ""
         }
@@ -126,7 +128,7 @@ public enum PermissionSummary {
     }
 
     private static func text(_ value: Any?) -> String? {
-        if let string = value as? String { return string }
+        if let string = value as? String { return string.allSatisfy(\.isWhitespace) ? nil : string }
         guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
         return number.stringValue
     }
@@ -166,14 +168,16 @@ public enum PermissionDecision {
     /// settings file. A mode change, a deny or ask rule and anything that replaces or removes is never sent.
     private static func sessionPermissions(_ input: PermissionHookInput) -> [[String: Any]] {
         input.suggestions.compactMap { suggestion in
+            let added: Any?
             switch suggestion["type"] as? String {
-            case "addRules" where suggestion["behavior"] as? String == "allow", "addDirectories":
-                var kept = suggestion
-                kept["destination"] = "session"
-                return kept
-            default:
-                return nil
+            case "addRules" where suggestion["behavior"] as? String == "allow": added = suggestion["rules"]
+            case "addDirectories": added = suggestion["directories"]
+            default: return nil
             }
+            guard let added = added as? [Any], !added.isEmpty else { return nil }
+            var kept = suggestion
+            kept["destination"] = "session"
+            return kept
         }
     }
 }
