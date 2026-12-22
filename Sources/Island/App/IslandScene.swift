@@ -50,6 +50,7 @@ final class IslandScene: ObservableObject {
         // The screen's metrics never know the peek on show; keep its measured width.
         var next = newMetrics
         next.peekContentWidth = metrics.peekContentWidth
+        next.cardContentHeight = metrics.cardContentHeight
         guard next != metrics else { return false }
         let styleChanged = next.isNotchStyle != metrics.isNotchStyle
         metrics = next
@@ -60,24 +61,31 @@ final class IslandScene: ObservableObject {
     var glowHex: String? { primary?.kind == .agentWaiting && shapeKind != .expanded ? "#FF5FA2" : nil }
 
     /// Draws `newPrimary` and the child `candidate` as `machine` says; animates only when something visible changes.
-    /// Returns true when the shape or the child's presence changed, so the hit area can follow.
-    func show(primary newPrimary: LiveActivity?, child candidate: LiveActivity?, machine: IslandStateMachine) -> Bool {
+    /// `cardHeight` gives the height a card needs at a width, nil for one of the usual height. Returns true when the
+    /// shape, its height or the child's presence changed, so the hit area can follow.
+    func show(primary newPrimary: LiveActivity?, child candidate: LiveActivity?, machine: IslandStateMachine,
+              cardHeight: (CGFloat) -> CGFloat?) -> Bool {
         let oldKind = shapeKind
+        let oldHeight = metrics.size(for: oldKind).height
         let hadChild = child != nil
         let newKind = machine.shapeKind(primary: newPrimary)
         let newKey = Self.contentKey(kind: newKind, primary: newPrimary)
         // The floating peek pill fits its text: measured here so the width springs with the shape change.
         let peekWidth = newKind == .peek ? newPrimary.map { PeekView.contentWidth(of: $0, metrics: metrics) } : nil
+        // Likewise the card's height. Kept while another shape shows, so a card never shrinks as it leaves.
+        let height = newKind == .captureCard ? cardHeight(metrics.size(for: .captureCard).width) : metrics.cardContentHeight
         if newKind != shapeKind || newKey != contentKey {
             let spring = newKind != shapeKind ? IslandMotion.spring(from: shapeKind, to: newKind) : IslandMotion.contentIn
             withAnimation(spring.animation) {
                 if let peekWidth, peekWidth != metrics.peekContentWidth { metrics.peekContentWidth = peekWidth }
+                if height != metrics.cardContentHeight { metrics.cardContentHeight = height }
                 shapeKind = newKind
                 primary = newPrimary
                 contentKey = newKey
             }
-        } else if newPrimary != primary {
+        } else if newPrimary != primary || height != metrics.cardContentHeight {
             withAnimation(IslandMotion.contentIn.animation) {
+                if height != metrics.cardContentHeight { metrics.cardContentHeight = height }
                 if let peekWidth, peekWidth != metrics.peekContentWidth { metrics.peekContentWidth = peekWidth }
                 primary = newPrimary
             }
@@ -96,7 +104,7 @@ final class IslandScene: ObservableObject {
             }
         }
         if child != nil, metrics.childFrameInCanvas(for: shapeKind) != nil { childBesideKind = shapeKind }
-        return shapeKind != oldKind || (child != nil) != hadChild
+        return shapeKind != oldKind || metrics.size(for: shapeKind).height != oldHeight || (child != nil) != hadChild
     }
 
     static func contentKey(kind: IslandShapeKind, primary: LiveActivity?) -> String {

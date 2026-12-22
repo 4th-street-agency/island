@@ -118,8 +118,20 @@ import Testing
         let full = String(repeating: "x", count: 600)
         #expect(PermissionSummary.line(tool: "Bash", input: ["command": full]) == full)
         let cut = PermissionSummary.line(tool: "Bash", input: ["command": full + "y"])
-        #expect(cut.count == 600)
+        #expect(cut.count == 600 + PermissionSummary.cutMark.count)
         #expect(cut.contains("…"))
+    }
+
+    @Test func aCutSummaryEndsWithTheMarkAndTheCardCanTakeItApart() {
+        #expect(PermissionSummary.cutMark == " … (cut, see the terminal)")
+        let cut = PermissionSummary.line(tool: "Bash", input: ["command": String(repeating: "x", count: 601)])
+        #expect(cut.hasSuffix(PermissionSummary.cutMark))
+        let parts = PermissionSummary.parts(of: cut)
+        #expect(parts.isCut)
+        #expect(parts.text + PermissionSummary.cutMark == cut)
+        let whole = PermissionSummary.parts(of: "touch a.txt")
+        #expect(!whole.isCut)
+        #expect(whole.text == "touch a.txt")
     }
 
     @Test func aMultiLineCommandBecomesOneLine() {
@@ -133,9 +145,9 @@ import Testing
 
         let command = String((0..<5000).map { Character(String($0 % 10)) })
         let summary = PermissionSummary.line(tool: "Bash", input: ["command": command])
-        #expect(summary.count == PermissionSummary.maxLength)
+        #expect(summary.count == PermissionSummary.maxLength + PermissionSummary.cutMark.count)
         #expect(summary.hasPrefix(String(command.prefix(299)) + "…"))
-        #expect(summary.hasSuffix(String(command.suffix(300))))
+        #expect(summary.hasSuffix(String(command.suffix(300)) + PermissionSummary.cutMark))
         let line = PermissionWireRequest.make(from: input(["command": command]), id: UUID().uuidString,
                                               environment: [:], now: now).encodedLine()
         #expect(try #require(line).utf8.count < 1000)
@@ -209,6 +221,80 @@ import Testing
         let expected: [[String: Any]] = [["type": "addRules", "rules": rules, "behavior": "allow", "destination": "session"]]
         #expect(try #require(result["updatedPermissions"] as? NSArray) == expected as NSArray)
         #expect(!PermissionDecision.canAllowSession(input(suggestions: unusable)))
+    }
+
+    // MARK: What "Allow for this session" adds
+
+    private func rules(_ rules: [[String: Any]], behavior: String = "allow") -> [String: Any] {
+        ["type": "addRules", "rules": rules, "behavior": behavior, "destination": "localSettings"]
+    }
+
+    private func grant(_ suggestions: [String: Any]...) -> String? {
+        PermissionWireRequest.make(from: input(suggestions: suggestions), id: "1", environment: [:], now: now).sessionGrant
+    }
+
+    @Test func theGrantNamesRulesAndFolders() {
+        #expect(grant(rules([["toolName": "Bash", "ruleContent": "npm run build:*"]])) == "Bash: npm run build:*")
+        #expect(grant(["type": "addDirectories", "directories": ["/tmp/x"]]) == "Folder: /tmp/x")
+        #expect(grant(rules([["toolName": "Bash", "ruleContent": "touch:*"], ["toolName": "Read", "ruleContent": "//tmp/**"]]),
+                      ["type": "addDirectories", "directories": ["/tmp/x", "/tmp/y"]])
+            == "Bash: touch:*; Read: //tmp/**; Folder: /tmp/x; Folder: /tmp/y")
+    }
+
+    @Test func aRuleWithoutContentSaysItCoversEveryUse() {
+        #expect(grant(rules([["toolName": "Bash"]])) == "every Bash command")
+        for content in ["", " ", "*", ":*"] {
+            #expect(grant(rules([["toolName": "Bash", "ruleContent": content]])) == "every Bash command")
+        }
+        #expect(grant(rules([["toolName": "Bash", "ruleContent": NSNull()]])) == "every Bash command")
+        // Claude Code applies an Edit rule to every tool that edits files, and a Read rule to those that read them.
+        #expect(grant(rules([["toolName": "Edit"], ["toolName": "Read"]])) == "every file edit; every file read")
+        #expect(grant(rules([["toolName": "WebFetch"]])) == "every use of WebFetch")
+        #expect(grant(rules([["toolName": "mcp__github__create_issue"]])) == "every use of github: create_issue")
+        #expect(grant(rules([["toolName": "mcp__github"]])) == "every use of github")
+    }
+
+    @Test func theGrantNeverListsWhatIsNotSent() {
+        let bash: [String: Any] = ["toolName": "Bash", "ruleContent": "touch:*"]
+        #expect(grant() == nil)
+        #expect(grant(rules([bash], behavior: "deny"), rules([bash], behavior: "ask"),
+                      ["type": "setMode", "mode": "acceptEdits"]) == nil)
+        #expect(grant(["type": "setMode", "mode": "auto"], rules([["toolName": "Bash", "ruleContent": "rm:*"]], behavior: "deny"),
+                      ["type": "addDirectories", "directories": ["/tmp"]]) == "Folder: /tmp")
+    }
+
+    @Test func whatTheGrantCannotNameIsNeverSent() throws {
+        let asked = input(suggestions: [
+            rules([["toolName": "Bash", "ruleContent": 7], ["ruleContent": "x"], ["toolName": "Bash", "ruleContent": "ls:*", "extra": true]]),
+            ["type": "addDirectories", "directories": [1, "", "/tmp"], "extra": true],
+            rules([["toolName": ""]]),
+        ])
+        let result = try decision(PermissionDecision.output(for: .allowSession, input: asked))
+        let expected: [[String: Any]] = [
+            ["type": "addRules", "rules": [["toolName": "Bash", "ruleContent": "ls:*"]], "behavior": "allow", "destination": "session"],
+            ["type": "addDirectories", "directories": ["/tmp"], "destination": "session"],
+        ]
+        #expect(try #require(result["updatedPermissions"] as? NSArray) == expected as NSArray)
+        #expect(PermissionDecision.sessionGrant(asked) == "Bash: ls:*; Folder: /tmp")
+    }
+
+    @Test func aLongGrantIsCutWithAMark() throws {
+        let folders = (0..<60).map { "/tmp/folder-number-\($0)" }
+        let text = try #require(grant(["type": "addDirectories", "directories": folders]))
+        #expect(text.hasPrefix("Folder: /tmp/folder-number-0; "))
+        #expect(text.count == PermissionDecision.maxGrantLength + PermissionDecision.grantCutMark.count)
+        #expect(text.hasSuffix(PermissionDecision.grantCutMark))
+        #expect(grant(["type": "addDirectories", "directories": ["/tmp/a\nb"]]) == "Folder: /tmp/a b")
+    }
+
+    @Test func theGrantIsAnOptionalWireField() throws {
+        let plain = PermissionWireRequest.make(from: input(), id: "1", environment: [:], now: now)
+        let line = try #require(plain.encodedLine())
+        #expect(!line.contains("sessionGrant"))
+        #expect(PermissionWireRequest.decode(Data(line.utf8)) == plain)
+        let offered = PermissionWireRequest.make(
+            from: input(suggestions: [rules([["toolName": "Bash", "ruleContent": "touch:*"]])]), id: "1", environment: [:], now: now)
+        #expect(PermissionWireRequest.decode(Data(try #require(offered.encodedLine()).utf8))?.sessionGrant == "Bash: touch:*")
     }
 
     // MARK: Socket path

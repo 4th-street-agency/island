@@ -32,6 +32,18 @@ import Testing
         #expect(studio.corners(for: .expanded) == IslandCorners(top: 22, bottom: 32))
     }
 
+    @Test func theCardGrowsForTallContentAndNeverShrinks() {
+        var metrics = studio
+        #expect(metrics.size(for: .captureCard).height == 124)
+        metrics.cardContentHeight = 100
+        #expect(metrics.size(for: .captureCard).height == 124)
+        metrics.cardContentHeight = 150.2
+        #expect(metrics.size(for: .captureCard) == CGSize(width: 360, height: 151))
+        #expect(metrics.size(for: .expanded) == studio.size(for: .expanded))
+        metrics.cardContentHeight = 900
+        #expect(metrics.size(for: .captureCard).height == IslandMetrics.cardMaxHeight)
+    }
+
     @Test func canvasIsWideEnoughForTheExpandedPanelAndItsShadow() {
         #expect(IslandMetrics.canvas == CGSize(width: 720, height: 360))
         let frame = studio.frameInCanvas(for: .expanded)

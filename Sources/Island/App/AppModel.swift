@@ -464,8 +464,10 @@ final class AppModel: ObservableObject {
             let primary = notchStyle == activeStyle ? shared : arbiter.candidate(now: now, notchStyle: notchStyle)
             // Only the active island follows hover and the open panel; the others draw the collapsed form.
             let follows = scene.displayID == activeDisplayID ? machine : machine.passive
-            moved = scene.show(primary: primary, child: arbiter.child(now: now, notchStyle: notchStyle), machine: follows)
-                || moved
+            moved = scene.show(primary: primary, child: arbiter.child(now: now, notchStyle: notchStyle), machine: follows,
+                               cardHeight: { [agents] in
+                                   primary?.id == PermissionCard.activityID ? agents.prompts.islandCardHeight(width: $0) : nil
+                               }) || moved
         }
         if child == nil, childHovering || childPressed {
             childHovering = false

@@ -4,6 +4,7 @@ import IslandCore
 struct AgentsPage: View {
     @ObservedObject var agents: AgentsFeature
     @ObservedObject private var prompts: PermissionPrompts
+    @Environment(\.narrowPage) private var narrow
 
     init(agents: AgentsFeature) {
         self.agents = agents
@@ -17,12 +18,13 @@ struct AgentsPage: View {
         let prompting = prompts.queue.front != nil
         VStack(spacing: 8) {
             if prompting {
-                PermissionCardView(prompts: prompts, agents: agents)
-                    .fixedSize(horizontal: false, vertical: true)
+                PermissionCardView(prompts: prompts, agents: agents, tightens: !narrow)
+                    .fixedSize(horizontal: false, vertical: narrow)
                     .padding(10)
                     .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.1)))
                     .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .stroke(Color.islandPink.opacity(0.6), lineWidth: 1))
+                    .layoutPriority(1)
             }
             if agents.sessions.isEmpty, prompting {
                 Spacer(minLength: 0)
@@ -32,19 +34,29 @@ struct AgentsPage: View {
                     detail: agents.hookInstalled || agents.cursorHookInstalled
                         ? "Start Claude Code, Codex or Cursor and sessions show up here."
                         : "Connect Claude Code or Cursor to hear the moment a session needs you.")
-            } else {
-                ScrollView(.vertical, showsIndicators: false) {
-                    VStack(spacing: 4) {
-                        ForEach(agents.sessions) { session in
-                            AgentRow(session: session) { agents.focus(session) }
-                        }
-                    }
+            } else if prompting {
+                // A long prompt can leave less than a row: then none, rather than a sliver of one.
+                ViewThatFits(in: .vertical) {
+                    sessionList.frame(minHeight: 40, idealHeight: 40, maxHeight: .infinity)
+                    Color.clear
                 }
+            } else {
+                sessionList
             }
             if let error = agents.lastError {
                 Text(error).font(.system(size: 10)).foregroundStyle(.orange)
             }
             if !prompting { footer }
+        }
+    }
+
+    private var sessionList: some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(spacing: 4) {
+                ForEach(agents.sessions) { session in
+                    AgentRow(session: session) { agents.focus(session) }
+                }
+            }
         }
     }
 

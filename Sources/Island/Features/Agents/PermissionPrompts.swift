@@ -22,6 +22,7 @@ final class PermissionPrompts: ObservableObject {
     private var server: PermissionServer?
     /// When the front prompt came to the front, or a card showing it came up, whichever was later (`PermissionCard.settle`).
     private var frontSince = Date.distantPast
+    private var measured: (pending: PendingPermission, width: CGFloat, height: CGFloat)?
     private static let demoID = "demo.permission"
 
     init(hub: ActivityHub) {
@@ -57,6 +58,15 @@ final class PermissionPrompts: ObservableObject {
         server?.send(reply, to: id)
     }
 
+    /// The height the island's card needs for the front prompt. Kept until the prompt changes: every refresh asks.
+    func islandCardHeight(width: CGFloat) -> CGFloat? {
+        guard let front = queue.front else { return nil }
+        if let measured, measured.pending == front, measured.width == width { return measured.height }
+        let height = PermissionCardBody.islandHeight(for: front, width: width)
+        measured = (front, width, height)
+        return height
+    }
+
     /// Y, S or N pressed while a card is in front, in the island's window or the edge rail's (`PermissionKeys`). The front
     /// is read once and answered by id. A held key's repeats never answer, or one long press would answer the next
     /// prompt as well. True when the key was one of them, so it goes nowhere else.
@@ -86,7 +96,8 @@ final class PermissionPrompts: ObservableObject {
     func showDemo() {
         change {
             _ = $0.add(PendingPermission(id: Self.demoID, session: Self.demoID, cwd: "/tmp/island-demo", tool: "Bash",
-                                         summary: "touch island-demo.txt", app: nil, time: Date(), canAllowSession: true))
+                                         summary: "touch island-demo.txt", app: nil, time: Date(), canAllowSession: true,
+                                         sessionGrant: "Bash: touch:*"))
         }
     }
 

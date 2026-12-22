@@ -10,9 +10,11 @@ public struct PendingPermission: Identifiable, Equatable, Sendable {
     public var app: String?
     public var time: Date
     public var canAllowSession: Bool
+    /// What "Allow for this session" would add, in words.
+    public var sessionGrant: String?
 
     public init(id: String, session: String, cwd: String, tool: String, summary: String, app: String?, time: Date,
-                canAllowSession: Bool) {
+                canAllowSession: Bool, sessionGrant: String? = nil) {
         self.id = id
         self.session = session
         self.cwd = cwd
@@ -21,12 +23,16 @@ public struct PendingPermission: Identifiable, Equatable, Sendable {
         self.app = app
         self.time = time
         self.canAllowSession = canAllowSession
+        self.sessionGrant = sessionGrant
     }
 
+    /// An offer that came without its description (a hook from another version of Island) is not shown: nobody allows
+    /// what the card cannot name.
     public init(request: PermissionWireRequest) {
         self.init(id: request.id, session: request.session, cwd: request.cwd, tool: request.tool,
                   summary: request.summary, app: request.app, time: request.time,
-                  canAllowSession: request.canAllowSession)
+                  canAllowSession: request.canAllowSession && request.sessionGrant != nil,
+                  sessionGrant: request.sessionGrant)
     }
 }
 

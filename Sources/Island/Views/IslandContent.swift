@@ -28,7 +28,7 @@ struct IslandContent: View {
                         .padding(.top, topInset)
                 } else if scene.primary?.id == PermissionCard.activityID {
                     PermissionCardView(prompts: model.agents.prompts, agents: model.agents)
-                        .padding(14)
+                        .padding(PermissionCardBody.islandPadding)
                         .padding(.top, topInset)
                 } else {
                     CaptureCardView(capture: model.capture)

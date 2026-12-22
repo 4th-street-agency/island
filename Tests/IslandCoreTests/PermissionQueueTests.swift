@@ -59,13 +59,21 @@ import Testing
         #expect(queue == before)
     }
 
+    @Test func anOfferTheHookDidNotDescribeIsNotShown() {
+        let request = PermissionWireRequest(id: "a", session: "s1", cwd: "/tmp", tool: "Bash", summary: "ls", app: nil,
+                                            time: t0, canAllowSession: true)
+        #expect(!PendingPermission(request: request).canAllowSession)
+    }
+
     @Test func pendingCarriesCanAllowSession() {
         for allowed in [false, true] {
             let request = PermissionWireRequest(id: "a", session: "s1", cwd: "/tmp", tool: "Bash", summary: "ls",
-                                                app: "com.apple.Terminal", time: t0, canAllowSession: allowed)
+                                                app: "com.apple.Terminal", time: t0, canAllowSession: allowed,
+                                                sessionGrant: allowed ? "Bash: ls:*" : nil)
             #expect(PendingPermission(request: request)
                     == PendingPermission(id: "a", session: "s1", cwd: "/tmp", tool: "Bash", summary: "ls",
-                                         app: "com.apple.Terminal", time: t0, canAllowSession: allowed))
+                                         app: "com.apple.Terminal", time: t0, canAllowSession: allowed,
+                                         sessionGrant: allowed ? "Bash: ls:*" : nil))
         }
     }
 

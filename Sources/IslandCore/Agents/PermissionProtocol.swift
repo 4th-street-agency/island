@@ -53,9 +53,11 @@ public struct PermissionWireRequest: Codable, Equatable, Sendable {
     public var time: Date
     /// Whether Claude Code offered something "Allow for this session" can use. The card hides the button without it.
     public var canAllowSession: Bool
+    /// What "Allow for this session" would add, in words (`PermissionDecision.sessionGrant`). Absent when nothing is offered.
+    public var sessionGrant: String?
 
     public init(id: String, session: String, cwd: String, tool: String, summary: String, app: String?, time: Date,
-                canAllowSession: Bool) {
+                canAllowSession: Bool, sessionGrant: String? = nil) {
         self.id = id
         self.session = session
         self.cwd = cwd
@@ -64,6 +66,7 @@ public struct PermissionWireRequest: Codable, Equatable, Sendable {
         self.app = app
         self.time = time
         self.canAllowSession = canAllowSession
+        self.sessionGrant = sessionGrant
     }
 
     public static func make(from input: PermissionHookInput, id: String, environment: [String: String],
@@ -71,7 +74,8 @@ public struct PermissionWireRequest: Codable, Equatable, Sendable {
         PermissionWireRequest(id: id, session: input.session, cwd: input.cwd, tool: input.tool,
                               summary: PermissionSummary.line(tool: input.tool, input: input.input),
                               app: AgentHookCompactor.app(environment: environment), time: now,
-                              canAllowSession: PermissionDecision.canAllowSession(input))
+                              canAllowSession: PermissionDecision.canAllowSession(input),
+                              sessionGrant: PermissionDecision.sessionGrant(input))
     }
 
     public func encodedLine() -> String? {
@@ -92,6 +96,9 @@ public struct PermissionWireRequest: Codable, Equatable, Sendable {
 /// What the tool wants to do, on one line.
 public enum PermissionSummary {
     public static let maxLength = 600
+    /// Ends a summary that lost text here, so nobody takes it for the whole command (lead's ruling, 2026-12-22: nobody
+    /// approves something the card did not let them see).
+    public static let cutMark = " … (cut, see the terminal)"
 
     private static let mcpPrefix = "mcp__"
     private static let onlyKey = ["Bash": "command", "Edit": "file_path", "Write": "file_path"]
@@ -102,24 +109,38 @@ public enum PermissionSummary {
     /// blank, because a description or the file's text could pass for what is being approved. Anything else is the
     /// first number or string that is not blank under `preferredKeys`, then under the other keys in alphabetical order:
     /// Foundation's JSON objects keep no key order, so "first input value" needs a fixed rule. Whitespace and newlines
-    /// collapse to single spaces, and past `maxLength` the middle is cut, so the start and the end both stay readable.
+    /// collapse to single spaces, and past `maxLength` the middle is cut, so the start and the end both stay readable,
+    /// and `cutMark` follows.
     public static func line(tool: String, input: [String: Any]) -> String {
         let raw: String
-        if tool.hasPrefix(mcpPrefix) {
-            let name = tool.dropFirst(mcpPrefix.count)
-            if let gap = name.range(of: "__") {
-                raw = "\(name[..<gap.lowerBound]): \(name[gap.upperBound...])"
-            } else {
-                raw = String(name)
-            }
+        if let name = mcpName(tool) {
+            raw = name
         } else if let key = onlyKey[tool] {
             raw = text(input[key]) ?? ""
         } else {
             raw = (preferredKeys + input.keys.sorted()).lazy.compactMap { text(input[$0]) }.first ?? ""
         }
-        let line = raw.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let line = oneLine(raw)
         guard line.count > maxLength else { return line }
-        return line.prefix(maxLength / 2 - 1) + "…" + line.suffix(maxLength / 2)
+        return line.prefix(maxLength / 2 - 1) + "…" + line.suffix(maxLength / 2) + cutMark
+    }
+
+    /// A summary without its `cutMark`, and whether it had one. The card draws the mark on a line of its own, where
+    /// fitting the text to the card cannot hide it.
+    public static func parts(of summary: String) -> (text: String, isCut: Bool) {
+        summary.hasSuffix(cutMark) ? (String(summary.dropLast(cutMark.count)), true) : (summary, false)
+    }
+
+    static func oneLine(_ text: String) -> String {
+        text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
+    /// "server: tool", or the server alone. Nil for a tool that is not an MCP tool.
+    static func mcpName(_ tool: String) -> String? {
+        guard tool.hasPrefix(mcpPrefix) else { return nil }
+        let name = tool.dropFirst(mcpPrefix.count)
+        guard let gap = name.range(of: "__") else { return String(name) }
+        return "\(name[..<gap.lowerBound]): \(name[gap.upperBound...])"
     }
 
     /// "MCP" for an MCP tool (its line names the server and the tool), else the tool's own name.
@@ -164,20 +185,58 @@ public enum PermissionDecision {
         !sessionPermissions(input).isEmpty
     }
 
+    public static let maxGrantLength = 300
+    public static let grantCutMark = " … (cut)"
+    /// Rule contents that match everything, as no content does.
+    private static let everything: Set<String> = ["", "*", ":*"]
+    /// What a rule for a whole tool covers. Claude Code applies an Edit rule to every tool that edits files, and a Read
+    /// rule to those that read them.
+    private static let everyUse = ["Bash": "every Bash command", "Edit": "every file edit", "Read": "every file read"]
+
+    /// What "Allow for this session" adds, in words, for the card (lead's ruling, 2026-12-22): "Bash: npm run build:*",
+    /// "Folder: /tmp/x", "every Bash command", joined with semicolons. Written from the permissions that are sent, so the
+    /// card never says less or more than the answer does. Nil when nothing is offered.
+    public static func sessionGrant(_ input: PermissionHookInput) -> String? {
+        let parts = sessionPermissions(input).flatMap { permission in
+            (permission["rules"] as? [[String: String]] ?? []).map(words(for:))
+                + (permission["directories"] as? [String] ?? []).map { "Folder: \($0)" }
+        }
+        guard !parts.isEmpty else { return nil }
+        let line = PermissionSummary.oneLine(parts.joined(separator: "; "))
+        return line.count > maxGrantLength ? line.prefix(maxGrantLength) + grantCutMark : line
+    }
+
+    private static func words(for rule: [String: String]) -> String {
+        let tool = rule["toolName"] ?? ""
+        let name = PermissionSummary.mcpName(tool) ?? tool
+        let content = PermissionSummary.oneLine(rule["ruleContent"] ?? "")
+        return everything.contains(content) ? everyUse[tool] ?? "every use of \(name)" : "\(name): \(content)"
+    }
+
     /// Only Claude Code's own allow rules and added folders, each kept to this session so nothing is saved to a
-    /// settings file. A mode change, a deny or ask rule and anything that replaces or removes is never sent.
+    /// settings file. A mode change, a deny or ask rule and anything that replaces or removes is never sent, nor is a
+    /// rule, a folder or a field that `sessionGrant` cannot put into words.
     private static func sessionPermissions(_ input: PermissionHookInput) -> [[String: Any]] {
         input.suggestions.compactMap { suggestion in
-            let added: Any?
             switch suggestion["type"] as? String {
-            case "addRules" where suggestion["behavior"] as? String == "allow": added = suggestion["rules"]
-            case "addDirectories": added = suggestion["directories"]
-            default: return nil
+            case "addRules" where suggestion["behavior"] as? String == "allow":
+                let rules = (suggestion["rules"] as? [Any] ?? []).compactMap(rule)
+                return rules.isEmpty ? nil : ["type": "addRules", "rules": rules, "behavior": "allow", "destination": "session"]
+            case "addDirectories":
+                let folders = (suggestion["directories"] as? [Any] ?? []).compactMap { $0 as? String }.filter { !$0.isEmpty }
+                return folders.isEmpty ? nil : ["type": "addDirectories", "directories": folders, "destination": "session"]
+            default:
+                return nil
             }
-            guard let added = added as? [Any], !added.isEmpty else { return nil }
-            var kept = suggestion
-            kept["destination"] = "session"
-            return kept
+        }
+    }
+
+    private static func rule(_ value: Any) -> [String: String]? {
+        guard let value = value as? [String: Any], let tool = value["toolName"] as? String, !tool.isEmpty else { return nil }
+        switch value["ruleContent"] {
+        case nil, is NSNull: return ["toolName": tool]
+        case let content as String: return ["toolName": tool, "ruleContent": content]
+        default: return nil
         }
     }
 }

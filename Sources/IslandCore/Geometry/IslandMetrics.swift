@@ -34,6 +34,11 @@ public struct IslandMetrics: Equatable, Sendable {
     /// screen; nil before the first one. The floating pill fits it (`floatingPeekWidth`).
     public var peekContentWidth: CGFloat?
 
+    /// The height a card's content needs, measured by the app for a card that can be taller than the capture card (a
+    /// permission prompt with a long command); nil for the others. The card grows to fit it, up to `cardMaxHeight`.
+    public var cardContentHeight: CGFloat?
+    public static let cardMaxHeight: CGFloat = 220
+
     /// The floating peek never gets narrower than the idle island, nor wider than its old fixed width.
     public static let floatingPeekWidths: ClosedRange<CGFloat> = 84...320
 
@@ -90,8 +95,11 @@ public struct IslandMetrics: Equatable, Sendable {
             let width = peekContentWidth.map(Self.floatingPeekWidth) ?? Self.floatingPeekWidths.upperBound
             return CGSize(width: width, height: height)
         case .expanded: return CGSize(width: 580, height: 204 + inset)
-        // The capture card (2026-10-05): 360 by 124 floating, its content below the notch in notch style.
-        case .captureCard: return CGSize(width: max(360, notchWidth + 120), height: 124 + inset)
+        // The capture card (2026-10-05): 360 by 124 floating, its content below the notch in notch style. A permission
+        // prompt may need more (2026-12-22).
+        case .captureCard:
+            let height = min(Self.cardMaxHeight, max(124, (cardContentHeight ?? 0).rounded(.up)))
+            return CGSize(width: max(360, notchWidth + 120), height: height + inset)
         case .dropZone:
             return CGSize(width: max(360, notchWidth + 176), height: (floatingCapsuleHeight * 3.6).rounded() + inset)
         }
