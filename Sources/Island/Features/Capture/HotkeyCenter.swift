@@ -1,6 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
 import IslandCore
+import os
 
 /// System-wide shortcuts through Carbon's `RegisterEventHotKey`, which needs no permission. Both Command keys together
 /// (`CaptureShortcut.bothCommand`) has no key for Carbon, so it is read from modifier changes by event monitors instead;
@@ -60,6 +61,35 @@ final class HotkeyCenter {
         return failed
     }
 
+    private var escapeRef: EventHotKeyRef?
+    private var onEscape: (() -> Void)?
+    /// Outside the actions' ids, which count up from 1.
+    private static let escapeID: UInt32 = 0xE5C0
+
+    /// Esc while live markup's ring is open or it is drawing, nil to let Esc go. A hotkey, so it ends drawing whichever
+    /// window has the keyboard ("never leave Isaac stuck in drawing mode", 2026-12-21). `register(_:)` never touches
+    /// it. False when macOS would not register it.
+    @discardableResult
+    func setEscape(_ handler: (() -> Void)?) -> Bool {
+        onEscape = handler
+        guard handler != nil else {
+            if let escapeRef { UnregisterEventHotKey(escapeRef) }
+            escapeRef = nil
+            return true
+        }
+        guard escapeRef == nil else { return true }
+        let id = EventHotKeyID(signature: Self.signature, id: Self.escapeID)
+        let status = RegisterEventHotKey(UInt32(kVK_Escape), 0, id, GetApplicationEventTarget(), 0, &escapeRef)
+        guard status == noErr, escapeRef != nil else {
+            escapeRef = nil
+            onEscape = nil
+            Logger(subsystem: "com.4thstreet.island", category: "record")
+                .error("markup.escapeFailed \(status, privacy: .public)")
+            return false
+        }
+        return true
+    }
+
     private func setChord(_ action: CaptureAction?) {
         chordAction = action
         if action == nil {
@@ -91,6 +121,10 @@ final class HotkeyCenter {
     }
 
     private func fire(_ number: UInt32) {
-        if let action = actions[number] { onPress(action) }
+        if number == Self.escapeID {
+            onEscape?()
+        } else if let action = actions[number] {
+            onPress(action)
+        }
     }
 }

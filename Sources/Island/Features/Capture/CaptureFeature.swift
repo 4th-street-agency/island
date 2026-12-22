@@ -43,6 +43,14 @@ final class CaptureFeature: ObservableObject, IslandFeature {
                        symbol: "video.slash.fill", seconds: 4, priority: 98)
         }
         bubble.onShown = { [weak self] in self?.recording.bubbleShown() }
+        // Live markup runs exactly as long as the recording does, and so do its shortcut and Esc (Isaac 2026-12-21).
+        recording.onLiveChanged = { [weak self] live in
+            if let live { self?.markup.start(on: live.display, area: live.rect) } else { self?.markup.stop() }
+            self?.applyShortcuts()
+        }
+        markup.onMarksShown = { [weak self] in self?.recording.marksShown() }
+        markup.showsRecordedCursor = { [weak self] shown in self?.recording.setShowsCursor(shown) }
+        markup.holdEscape = { [weak self] handler in self?.hotkeys.setEscape(handler) }
         hub.everySecond { [weak self] now in
             guard let self, self.card != nil, self.policy.shouldClose(at: now) else { return }
             self.card = nil
@@ -295,12 +303,16 @@ final class CaptureFeature: ObservableObject, IslandFeature {
         case .menu: timerEnd == nil ? showMenu(fromShortcut: true) : cancelTimer()
         case .retake: retake()
         case .record: toggleRecording()
-        case .markup: break
+        case .markup:
+            // Not over an open screenshot overlay, whose Esc the ring would take.
+            guard recording.isRecording, !CaptureOverlayController.shared.isOpen else { return }
+            markup.shortcut()
         }
     }
 
     let recording: RecordingFlow
     let bubble = CameraBubble()
+    let markup = LiveMarkupController()
 
     /// Counting down to or making a screen recording: breaks hold while it is true.
     var isRecordingScreen: Bool { recording.isActive }

@@ -231,7 +231,8 @@ final class LiveMarksView: NSView {
     /// Call when the mode changed: no pointer move may come to bring the right pointer.
     func modeChanged() {
         window?.invalidateCursorRects(for: self)
-        if capturesPointer { cursor.set() }
+        // The pointer may be on another display when a tool is picked by key.
+        if capturesPointer, let window, window.frame.contains(NSEvent.mouseLocation) { cursor.set() }
     }
 
     override func mouseDown(with event: NSEvent) {
