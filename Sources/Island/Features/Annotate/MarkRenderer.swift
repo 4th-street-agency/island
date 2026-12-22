@@ -109,7 +109,7 @@ enum MarkRenderer {
             context.saveGState()
             context.addRect(full)
             for rect in spotlights { context.addRect(rect) }
-            context.setFillColor(CGColor(gray: 0, alpha: 0.55))
+            context.setFillColor(CGColor(gray: 0, alpha: MarkGeometry.spotlightDim))
             context.fillPath(using: .evenOdd)
             context.restoreGState()
         }
