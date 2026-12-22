@@ -95,7 +95,7 @@ struct PermissionCardBody: View {
             if summary.isCut {
                 note("Cut, see Claude Code for all of it", color: .orange).help(pending.summary)
             } else if pending.emptiesFile {
-                note("Empties the file", color: .orange)
+                note("Leaves the file empty", color: .orange)
             } else if pending.leavesOut {
                 note("Details in Claude Code", color: .white.opacity(0.55))
             }
