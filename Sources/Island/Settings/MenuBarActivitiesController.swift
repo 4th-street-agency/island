@@ -130,7 +130,7 @@ final class MenuBarActivitiesController: NSObject {
 
     /// A screenshot opens in the markup editor (`AppModel.activateFromMenuBar`, Isaac 2026-11-24). Otherwise the
     /// island's click for the activity (`AppModel.activateActivity`: an agent's app, a countdown cancelled, the
-    /// recording controls, Privacy), else the item's card by the "Open Island" path, or closed when it already shows
+    /// recording stopped, Privacy), else the item's card by the "Open Island" path, or closed when it already shows
     /// (`MenuBarClick`, final review 2026-11-11). A chip with no card does nothing more.
     @objc private func clicked(_ sender: NSStatusBarButton) {
         Self.log.notice("click id=\(sender.identifier?.rawValue ?? "nil", privacy: .public) items=\(self.items.map(\.content.chip.id).joined(separator: ","), privacy: .public) event=\(NSApp.currentEvent.map { String($0.type.rawValue) } ?? "none", privacy: .public)")
