@@ -5,6 +5,18 @@ Each tagged version, newest first. Tester disk images are attached to the matchi
 `scripts/release.sh`. Island needs macOS 15 or later. Test builds are not notarized: testers use Open Anyway in
 System Settings, Privacy and Security.
 
+## Unreleased
+
+- Answer Claude Code permission prompts from the island. When a session asks to run a command or change a file, a card
+  shows the project, the tool and what it wants to do, with Allow, Deny and Jump, plus Allow for this session when
+  Claude Code offers one, with a line that says what that would allow. The card grows for a long command, the pointer
+  shows all of it, and one too long to send says it was cut. Click the card, then press Y, S or N to answer from the
+  keyboard. The terminal prompt still works, and whichever you answer first wins.
+- The same buttons lead the Agents page. With only the edge rail (a MacBook on its own), a prompt shows as a hand in
+  the menu bar, and one click opens the rail's Agents card with the buttons.
+- Answering from the island is on when you connect Claude Code. If you connected before this version, turn on Answer
+  permission prompts in Island in Settings, Agents.
+
 ## 0.10.16 (2026-12-22)
 
 - Clicking the recording item in the menu bar now stops the recording and keeps it. Before, it opened controls that
