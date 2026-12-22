@@ -138,11 +138,11 @@ public enum PermissionCard {
 }
 
 /// Y allows, S allows for this session, N denies (Isaac 2026-12-21). Only unmodified, only while the island has the
-/// keyboard and the card is in front, so typing in the terminal never answers.
+/// keyboard, the card is in front and the keys are armed (`PermissionArming`), so typing in the terminal never answers.
 public enum PermissionKeys {
     public static func reply(for characters: String?, commandOptionOrControl: Bool, islandHasKeyboard: Bool,
-                             cardInFront: Bool, canAllowSession: Bool) -> PermissionReply? {
-        guard !commandOptionOrControl, islandHasKeyboard, cardInFront else { return nil }
+                             cardInFront: Bool, armed: Bool, canAllowSession: Bool) -> PermissionReply? {
+        guard !commandOptionOrControl, islandHasKeyboard, cardInFront, armed else { return nil }
         switch characters?.lowercased() {
         case "y": return .allow
         case "s": return canAllowSession ? .allowSession : nil

@@ -101,6 +101,11 @@ exactly as it does today.
 - A transcript that cannot be read: the hook still waits on Island and the 590 s limit.
 - Recording or screen sharing: the card may show a command. Privacy mode (roadmap) will cover it; no special case now.
 
+## Known limits
+
+- An MCP tool marked as needing user interaction still asks in Claude Code after an Allow here: Claude Code does not let
+  a hook answer it, and the hook's input does not say so (read in the 2.1.356 binary's own text, not measured).
+
 ## Left to the builder
 
 The card's exact layout inside the existing island styles; socket framing details (newline-delimited JSON is assumed);
@@ -113,4 +118,6 @@ menu bar; one click opens the rail's Agents card with Allow, Allow for this sess
 waiting item, which jumps to the terminal, is left out of the row while its prompt is pending. Y, S and N work there
 too once the rail has the keyboard. Answering the last prompt closes the rail and gives the keyboard back.
 
-A prompt can be answered only after it has been in front for half a second, on every surface.
+A prompt can be answered only after it has been in front for half a second, on every surface. Y, S and N answer only once
+a click in that window, or opening it from the menu bar or with a hotkey, has armed them while a prompt waits. They are
+off again when the last prompt goes or the window loses the keyboard (audit of 2026-12-22).

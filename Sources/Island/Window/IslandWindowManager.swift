@@ -182,6 +182,7 @@ final class IslandWindowManager {
             for rail in self?.rails ?? [] { rail.promptsEmptied() }
         }
         KeyboardHandBack.release = { [weak self] in
+            self?.model.agents.prompts.disarmKeys()
             for controller in self?.controllers ?? [] { controller.releaseKeyboard() }
             for rail in self?.rails ?? [] { rail.releaseKeyboard() }
         }

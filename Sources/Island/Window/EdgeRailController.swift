@@ -98,6 +98,9 @@ final class EdgeRailController {
         let host = FirstMouseHostingView(rootView: EdgeRailView(model: railModel, app: model))
         host.frame = NSRect(x: 0, y: 0, width: EdgeRailMetrics.width, height: 0)
         panel.contentView = host
+        panel.onResignKey = { [weak panel, weak model] in
+            if let panel { model?.agents.prompts.disarmKeys(in: panel) }
+        }
         railModel.onToolClick = { [weak self] tool in self?.toolClicked(tool) }
         railModel.onTabActivate = { [weak self] in self?.tabActivated() }
         railModel.onRingActivate = { [weak self] tool in self?.ringActivated(tool) }
@@ -187,7 +190,7 @@ final class EdgeRailController {
                 // "build both with the menu bar change").
                 if self.railModel.state.phase == .card(.agents),
                    self.model.agents.prompts.keyPressed(character, modified: modified, isRepeat: isRepeat,
-                                                        islandHasKeyboard: self.panel.isKeyWindow) { return true }
+                                                        in: self.panel) { return true }
                 // The Tray card takes the island panel's select all and copy (the panel's own monitor needs an expanded
                 // model, which the rail route never has).
                 guard command, self.railModel.state.phase == .card(.tray) else { return false }
@@ -213,6 +216,7 @@ final class EdgeRailController {
                 guard let self, event.window === self.panel, self.railModel.state.isOpen, self.press == nil else { return }
                 self.cardPress = true
                 if !self.panel.isKeyWindow { self.panel.makeKey() }
+                self.model.agents.prompts.armKeys(in: self.panel)
             }
             return event
         }) { monitors.append(m) }
@@ -231,10 +235,12 @@ final class EdgeRailController {
 
     /// A card opened without the pointer (menu bar item, hotkey, VoiceOver) or a Tray selection takes the keyboard, so
     /// Escape, Command-A and Command-C reach it and Full Keyboard Access and VoiceOver can move into it (stress test
-    /// 2026-11-11). It is given back on closing, as before.
-    private func takeKeyboard() {
-        guard railModel.state.isOpen, !panel.isKeyWindow else { return }
-        panel.makeKey()
+    /// 2026-11-11). It is given back on closing, as before. An open also arms a waiting permission prompt's keys; a Tray
+    /// selection does not.
+    private func takeKeyboard(arms: Bool = true) {
+        guard railModel.state.isOpen else { return }
+        if !panel.isKeyWindow { panel.makeKey() }
+        if arms { model.agents.prompts.armKeys(in: panel) }
     }
 
     /// What keeps an open rail or card from closing when the pointer leaves it (stress test 2026-11-11, Isaac
@@ -263,7 +269,7 @@ final class EdgeRailController {
         } else {
             closeTimer?.invalidate()
             closeTimer = nil
-            takeKeyboard()
+            takeKeyboard(arms: false)
         }
     }
 
@@ -539,6 +545,7 @@ final class EdgeRailController {
 
     /// Gives the keyboard back to the app in front, as the island's panel does on closing.
     func releaseKeyboard() {
+        model.agents.prompts.disarmKeys(in: panel)
         guard panel.isKeyWindow else { return }
         panel.orderOut(nil)
         panel.orderFrontRegardless()

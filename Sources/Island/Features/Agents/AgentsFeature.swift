@@ -187,11 +187,11 @@ final class AgentsFeature: ObservableObject, IslandFeature {
 
     // MARK: Jump to the session's app
 
-    /// Every click that goes to a session (its row, its waiting pill, Jump) ends here, so each gives the keyboard back.
+    /// Every click that goes to a session (its row, its waiting pill, Jump) ends here, so each gives the keyboard back,
+    /// but only when an app came forward: with none, the click did nothing and the user is still in the island.
     @discardableResult
     func focus(_ session: AgentSession) -> Bool {
-        defer { KeyboardHandBack.now() }
-        return owningApp(session)?.activate() ?? false
+        bringForward(owningApp(session))
     }
 
     func focus(activityID: String) -> Bool {
@@ -202,10 +202,15 @@ final class AgentsFeature: ObservableObject, IslandFeature {
     /// Jump on a permission card: the session's own app, else the app its hook said it runs in.
     @discardableResult
     func focus(sessionID: String, app: String?) -> Bool {
-        defer { KeyboardHandBack.now() }
         if let session = sessions.first(where: { $0.id == sessionID }), focus(session) { return true }
         guard let app else { return false }
-        return NSRunningApplication.runningApplications(withBundleIdentifier: app).first?.activate() ?? false
+        return bringForward(NSRunningApplication.runningApplications(withBundleIdentifier: app).first)
+    }
+
+    private func bringForward(_ app: NSRunningApplication?) -> Bool {
+        guard let app, app.activate() else { return false }
+        KeyboardHandBack.now()
+        return true
     }
 
     func cardTitle(for pending: PendingPermission) -> String {

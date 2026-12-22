@@ -21,6 +21,14 @@ final class IslandPanel: NSPanel {
         allowsToolTipsWhenApplicationIsInactive = true
     }
 
+    /// The keyboard went to another window or app.
+    var onResignKey: (() -> Void)?
+
+    override func resignKey() {
+        super.resignKey()
+        onResignKey?()
+    }
+
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 }

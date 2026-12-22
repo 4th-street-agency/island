@@ -36,7 +36,8 @@ struct PermissionCardView: View {
                 prompts.answer(id: pending.id, reply)
                 KeyboardHandBack.now()
             },
-            onJump: { agents.focus(sessionID: pending.session, app: pending.app) })
+            onJump: { agents.focus(sessionID: pending.session, app: pending.app) },
+            onPressEnded: { prompts.disarmKeys() })
     }
 }
 
@@ -62,14 +63,18 @@ struct PermissionCardBody: View {
     var lines = 3
     let onReply: (PermissionReply) -> Void
     let onJump: () -> Void
+    /// A press on a button ended, on it or slid off it. The click armed the keys; a cancelled one must not leave them so.
+    var onPressEnded: () -> Void = {}
     @Environment(\.narrowPage) private var narrow
 
     var body: some View {
+        // Drawn, in the tooltip and read out: always the same text in the same order.
+        let title = PermissionSummary.leftToRight(title), whole = PermissionSummary.leftToRight(pending.summary)
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
                 Image(systemName: "hand.raised.fill").font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(Color.islandPink)
-                Text(PermissionSummary.leftToRight(title)).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
+                Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
                 Text(PermissionSummary.toolLabel(pending.tool))
                     .font(.system(size: 10, weight: .semibold)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
                     .padding(.horizontal, 6).padding(.vertical, 2)
@@ -88,20 +93,20 @@ struct PermissionCardBody: View {
                     .font(.system(size: 11, design: .monospaced)).foregroundStyle(.white.opacity(0.8))
                     .lineLimit(lines).truncationMode(.middle)
                     .padding(.top, lines == 1 ? 3 : 6)
-                    .help(pending.summary)
-                    .accessibilityLabel(pending.summary)
+                    .help(whole)
+                    .accessibilityLabel(whole)
             }
             // Not even the pointer has the rest, so this stands apart, where the fitting cannot hide it.
             if summary.isCut {
-                note("Cut, see Claude Code for all of it", color: .orange).help(pending.summary)
+                note("Cut, see Claude Code for all of it", color: .orange).help(whole)
             } else if pending.emptiesFile {
                 note("Leaves the file empty", color: .orange)
             } else if pending.leavesOut {
                 note("Details in Claude Code", color: .white.opacity(0.55))
             }
-            if pending.canAllowSession, let grant = pending.sessionGrant {
+            if pending.canAllowSession, let grant {
                 // Never cut: `PermissionDecision.maxGrantLength` keeps it short enough for every surface.
-                Text(verbatim: "This session: \(PermissionSummary.leftToRight(grant))")
+                Text(verbatim: "This session: \(grant)")
                     .font(.system(size: 10)).foregroundStyle(.white.opacity(0.55))
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, lines == 1 ? 2 : 4)
@@ -113,7 +118,7 @@ struct PermissionCardBody: View {
             }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Permission prompt, \(title), \(PermissionSummary.toolLabel(pending.tool)), \(pending.summary)")
+        .accessibilityLabel("Permission prompt, \(title), \(PermissionSummary.toolLabel(pending.tool)), \(whole)")
     }
 
     private func note(_ text: String, color: Color) -> some View {
@@ -125,12 +130,12 @@ struct PermissionCardBody: View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 6) {
                 replies
-                Button("Jump", action: onJump).buttonStyle(PermissionButtonStyle())
+                Button("Jump", action: onJump).buttonStyle(style())
             }
             HStack(spacing: 6) {
                 replies
                 Button(action: onJump) { Image(systemName: "arrow.up.forward.app") }
-                    .buttonStyle(PermissionButtonStyle())
+                    .buttonStyle(style())
                     .help("Jump")
                     .accessibilityLabel("Jump")
             }
@@ -152,23 +157,29 @@ struct PermissionCardBody: View {
             }
             HStack(spacing: 6) {
                 if pending.canAllowSession { allowSession }
-                Button("Jump", action: onJump).buttonStyle(PermissionButtonStyle(fills: true))
+                Button("Jump", action: onJump).buttonStyle(style())
             }
         }
     }
 
     private var allow: some View {
-        Button("Allow") { onReply(.allow) }.buttonStyle(PermissionButtonStyle(accent: true, fills: narrow))
+        Button("Allow") { onReply(.allow) }.buttonStyle(style(accent: true))
     }
 
     private var allowSession: some View {
-        Button("Allow for this session") { onReply(.allowSession) }.buttonStyle(PermissionButtonStyle(fills: narrow))
-            .help(pending.sessionGrant ?? "")
-            .accessibilityLabel("Allow for this session, \(pending.sessionGrant ?? "")")
+        Button("Allow for this session") { onReply(.allowSession) }.buttonStyle(style())
+            .help(grant ?? "")
+            .accessibilityLabel("Allow for this session, \(grant ?? "")")
+    }
+
+    private var grant: String? { pending.sessionGrant.map(PermissionSummary.leftToRight) }
+
+    private func style(accent: Bool = false) -> PermissionButtonStyle {
+        PermissionButtonStyle(accent: accent, fills: narrow, onPressEnded: onPressEnded)
     }
 
     private var deny: some View {
-        Button("Deny") { onReply(.deny) }.buttonStyle(PermissionButtonStyle(fills: narrow))
+        Button("Deny") { onReply(.deny) }.buttonStyle(style())
     }
 }
 
@@ -177,6 +188,7 @@ private struct PermissionButtonStyle: ButtonStyle {
     var accent = false
     /// Shares the row's width with its neighbours, in the narrow layout.
     var fills = false
+    var onPressEnded: () -> Void
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -191,5 +203,6 @@ private struct PermissionButtonStyle: ButtonStyle {
             .contentShape(Capsule())
             .scaleEffect(configuration.isPressed ? 0.96 : 1)
             .animation(IslandMotion.pressRelease.animation, value: configuration.isPressed)
+            .onChange(of: configuration.isPressed) { _, pressed in if !pressed { onPressEnded() } }
     }
 }

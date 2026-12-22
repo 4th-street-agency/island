@@ -22,6 +22,9 @@ final class IslandWindowController {
         let host = FirstMouseHostingView(rootView: IslandRootView(model: model, scene: scene))
         host.frame = NSRect(origin: .zero, size: IslandMetrics.canvas)
         panel.contentView = host
+        panel.onResignKey = { [weak panel, weak model] in
+            if let panel { model?.agents.prompts.disarmKeys(in: panel) }
+        }
         applySharing()
         panel.orderFrontRegardless()
 
@@ -40,7 +43,7 @@ final class IslandWindowController {
                 guard let self, event.window === self.panel else { return false }
                 if self.permissionCardInFront,
                    self.model.agents.prompts.keyPressed(character, modified: modified, isRepeat: isRepeat,
-                                                        islandHasKeyboard: self.panel.isKeyWindow) { return true }
+                                                        in: self.panel) { return true }
                 guard self.model.machine.isExpanded else {
                     // Escape on the card only gives the keyboard back. It never answers.
                     guard keyCode == Self.escapeKey, self.permissionCardInFront else { return false }
@@ -71,12 +74,13 @@ final class IslandWindowController {
         // A panel opened on hover is not key, so its keys went to the app behind (stress test 2026-10-30). A click
         // anywhere in the open panel makes it key, so Escape, Command-A and Command-C reach it from then on. A click on
         // the permission card does too, for Y, S and N; the card appearing or being hovered never does (Isaac
-        // 2026-12-21: "build the agent approve and deny").
+        // 2026-12-21: "build the agent approve and deny"). The click is also what arms those keys.
         clickMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
             MainActor.assumeIsolated {
-                guard let self, event.window === self.panel, self.isOpenHere || self.permissionCardInFront,
-                      !self.panel.isKeyWindow else { return }
-                self.panel.makeKey()
+                guard let self, event.window === self.panel, self.isOpenHere || self.permissionCardInFront
+                else { return }
+                if !self.panel.isKeyWindow { self.panel.makeKey() }
+                self.model.agents.prompts.armKeys(in: self.panel)
             }
             return event
         }
@@ -110,7 +114,10 @@ final class IslandWindowController {
     func expandedChanged(_ expanded: Bool, explicit: Bool) {
         watchEscapeWhileOpen(expanded)
         if expanded {
-            if explicit { panel.makeKey() }
+            if explicit {
+                panel.makeKey()
+                model.agents.prompts.armKeys(in: panel)
+            }
         } else {
             releaseKeyboard()
         }
@@ -118,6 +125,7 @@ final class IslandWindowController {
 
     /// Gives the keyboard back to the app in front, as closing the panel does.
     func releaseKeyboard() {
+        model.agents.prompts.disarmKeys(in: panel)
         guard panel.isKeyWindow else { return }
         panel.orderOut(nil)
         panel.orderFrontRegardless()

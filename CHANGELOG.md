@@ -17,6 +17,7 @@ System Settings, Privacy and Security.
   as `claude -p`, are never held up.
 - The same buttons lead the Agents page. With only the edge rail (a MacBook on its own), a prompt shows as a hand in
   the menu bar, and one click opens the rail's Agents card with the buttons.
+- Tooltips in the island and the edge rail now show while another app is in front.
 - Answering from the island is on when you connect Claude Code. If you connected before this version, turn on Answer
   permission prompts in Island in Settings, Agents.
 

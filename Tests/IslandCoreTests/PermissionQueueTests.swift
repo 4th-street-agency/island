@@ -180,9 +180,9 @@ import Testing
     }
 
     func key(_ characters: String?, modified: Bool = false, keyboard: Bool = true, inFront: Bool = true,
-             canAllowSession: Bool = true) -> PermissionReply? {
+             canAllowSession: Bool = true, armed: Bool = true) -> PermissionReply? {
         PermissionKeys.reply(for: characters, commandOptionOrControl: modified, islandHasKeyboard: keyboard,
-                             cardInFront: inFront, canAllowSession: canAllowSession)
+                             cardInFront: inFront, armed: armed, canAllowSession: canAllowSession)
     }
 
     @Test func keysMapYSN() {
@@ -208,6 +208,7 @@ import Testing
         for characters in ["y", "s", "n"] {
             #expect(key(characters, keyboard: false) == nil)
             #expect(key(characters, inFront: false) == nil)
+            #expect(key(characters, armed: false) == nil)
         }
     }
 

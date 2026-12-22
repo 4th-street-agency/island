@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import IslandCore
 
 /// The Claude Code permission prompts waiting for an answer (Isaac 2026-12-21: "build the agent approve and deny"): it
@@ -18,6 +18,7 @@ final class PermissionPrompts: ObservableObject {
     private var server: PermissionServer?
     /// When the front prompt came to the front, or a card showing it came up, whichever was later (`PermissionCard.settle`).
     private var frontSince = Date.distantPast
+    private var arming = PermissionArming()
     private var measured: (pending: PendingPermission, width: CGFloat, height: CGFloat)?
     private static let demoID = "demo.permission"
 
@@ -63,13 +64,22 @@ final class PermissionPrompts: ObservableObject {
         return height
     }
 
+    /// A click in `window`, or opening it from the menu bar or with a hotkey: from now on Y, S and N answer there.
+    func armKeys(in window: NSWindow) { arming.arm(ObjectIdentifier(window), waiting: queue) }
+
+    /// `window` lost the keyboard; nil for every window, when it was handed back or a press on a button ended.
+    func disarmKeys(in window: NSWindow? = nil) {
+        if let window { arming.disarm(ObjectIdentifier(window)) } else { arming.disarm() }
+    }
+
     /// Y, S or N pressed while a card is in front, in the island's window or the edge rail's (`PermissionKeys`). The front
     /// is read once and answered by id. A held key's repeats never answer, or one long press would answer the next
     /// prompt as well. True when the key was one of them, so it goes nowhere else.
-    func keyPressed(_ character: String?, modified: Bool, isRepeat: Bool, islandHasKeyboard: Bool) -> Bool {
+    func keyPressed(_ character: String?, modified: Bool, isRepeat: Bool, in window: NSWindow) -> Bool {
         guard let front = queue.front,
               let reply = PermissionKeys.reply(for: character, commandOptionOrControl: modified,
-                                               islandHasKeyboard: islandHasKeyboard, cardInFront: true,
+                                               islandHasKeyboard: window.isKeyWindow, cardInFront: true,
+                                               armed: arming.isArmed(ObjectIdentifier(window)),
                                                canAllowSession: front.canAllowSession) else { return false }
         if !isRepeat { answer(id: front.id, reply) }
         return true
@@ -110,6 +120,7 @@ final class PermissionPrompts: ObservableObject {
         let emptied = next.front == nil
         if next.front?.id != queue.front?.id { frontSince = Date() }
         queue = next
+        arming.queueChanged(to: next)
         hub.send(PermissionCard.activity(for: next).map { .upsert($0) } ?? .remove(id: PermissionCard.activityID))
         if emptied { onEmptied?() }
     }
