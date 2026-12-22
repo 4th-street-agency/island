@@ -14,6 +14,8 @@ final class AgentsFeature: ObservableObject, IslandFeature {
     @Published private(set) var cursorHookInstalled = false
     /// The tagged `PermissionRequest` entry is in `settings.json`: prompts can be answered from the island.
     @Published private(set) var permissionHookInstalled = false
+    /// The switch is on but the socket could not start, so no prompt can reach the island. Settings says so.
+    @Published private(set) var promptsFailed = false
     @Published private(set) var lastError: String?
     @Published private(set) var claudeLimits: ClaudeRateLimits?
     @Published private(set) var statusLineState: ClaudeStatusLineInstaller.State = .notInstalled
@@ -90,7 +92,10 @@ final class AgentsFeature: ObservableObject, IslandFeature {
     /// Prompts are served while Claude Code sessions are on and the permission entry is installed. It follows that entry
     /// alone, so a hand edit that removes the inbox hooks but keeps it still serves them.
     private func syncPrompts() {
-        if running, Prefs.bool(.claudeEnabled), permissionHookInstalled { prompts.start() } else { prompts.stop() }
+        let wanted = running && Prefs.bool(.claudeEnabled) && permissionHookInstalled
+        if wanted { prompts.start() } else { prompts.stop() }
+        let failed = wanted && !prompts.isRunning
+        if promptsFailed != failed { promptsFailed = failed }
     }
 
     // MARK: Claude Code hook

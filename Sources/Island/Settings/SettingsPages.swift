@@ -323,7 +323,9 @@ struct AgentsSettings: View {
                 // Also while only the permission entry is left, so a hand edit of the file never leaves it on with no switch.
                 if agents.hookInstalled || agents.permissionHookInstalled {
                     ToggleRow(title: "Answer permission prompts in Island",
-                              caption: "When a Claude Code session asks for permission, answer it from the island. The terminal prompt still works.",
+                              caption: agents.promptsFailed
+                                  ? "Not working right now. Turn it off and on to try again. The terminal prompt still works."
+                                  : "When a Claude Code session asks for permission, answer it from the island. The terminal prompt still works.",
                               isOn: Binding(get: { agents.permissionHookInstalled }, set: { agents.setAnswersPrompts($0) }))
                 }
                 if case .otherCommand(_) = agents.statusLineState {
