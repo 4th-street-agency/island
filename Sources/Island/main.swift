@@ -1,6 +1,11 @@
 import AppKit
 import ServiceManagement
 
+if CommandLine.arguments.contains("--permission") {
+    PermissionHookEntry.run(arguments: CommandLine.arguments)
+    exit(0)
+}
+
 if CommandLine.arguments.contains("--hook-cursor") {
     CursorHookEntry.run()
     exit(0)
