@@ -221,6 +221,9 @@ struct EdgeRailView: View {
                     .transition(.asymmetric(insertion: .opacity.animation(IslandMotion.contentIn.animation),
                                             removal: .opacity.animation(IslandMotion.contentOut.animation)))
                     .offset(x: frame.minX, y: frame.minY)
+                    // An open Agents card grows for a permission prompt and shrinks back (Isaac 2026-12-22: "build both
+                    // with the menu bar change").
+                    .animation(IslandMotion.contentIn.animation, value: model.cardHeight)
             }
         }
         .frame(width: EdgeRailMetrics.width, height: model.metrics.height, alignment: .topLeading)

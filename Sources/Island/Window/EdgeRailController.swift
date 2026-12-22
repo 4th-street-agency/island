@@ -526,7 +526,8 @@ final class EdgeRailController {
     /// or shrinks back, and the hit area follows. Called on every activity refresh, so it does nothing otherwise.
     func promptsChanged() {
         guard let height = wantedCardHeight, railModel.cardHeight != height else { return }
-        withAnimation(IslandMotion.contentIn.animation) { railModel.cardHeight = height }
+        // Set plainly: the view animates it. Inside `withAnimation` the card was drawn one height behind.
+        railModel.cardHeight = height
         update()
     }
 
