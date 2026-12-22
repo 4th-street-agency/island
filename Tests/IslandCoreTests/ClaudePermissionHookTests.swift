@@ -69,6 +69,21 @@ import Testing
         #expect(!ClaudePermissionHook.isInstalled(result))
     }
 
+    @Test func removingThePermissionHookKeepsTheInboxPostToolUse() throws {
+        let both = try ClaudePermissionHook.installing(
+            into: ClaudeHookInstaller.installing(into: notchView, command: inboxCommand), command: command)
+        let kept = groups(ClaudePermissionHook.removing(from: both), "PostToolUse")
+        #expect(kept.count == 1)
+        #expect((kept.first?["hooks"] as? [[String: Any]])?.first?["command"] as? String == inboxCommand)
+    }
+
+    @Test func installingIfReadableInstallsIntoReadableSettings() throws {
+        let result = ClaudePermissionHook.installingIfReadable(into: notchView, command: command)
+        #expect(ClaudePermissionHook.isInstalled(result))
+        #expect(NSDictionary(dictionary: result)
+            .isEqual(to: try ClaudePermissionHook.installing(into: notchView, command: command)))
+    }
+
     @Test func installRefusesAPermissionRequestValueItCannotRead() {
         #expect(throws: HookFile.Error.unreadableSettings) {
             _ = try ClaudePermissionHook.installing(into: ["hooks": ["PermissionRequest": "hand edited"]], command: command)

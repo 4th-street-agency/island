@@ -95,7 +95,7 @@ public enum PermissionCard {
     /// its "needs you" peek (91), so they never cover it, and below the tray drop (95) and the HUD (100).
     public static let priority = 92
     /// How long a prompt must have been in front before a click or a key answers it, so a press meant for the previous
-    /// prompt, or for what was under the pointer, never answers the next one (Isaac 2026-12-22, rail only displays).
+    /// prompt, or for what was under the pointer, never answers the next one (lead's safety ruling, 2026-12-22).
     public static let settle: TimeInterval = 0.5
 
     public static func mayAnswer(frontSince: Date, now: Date) -> Bool {

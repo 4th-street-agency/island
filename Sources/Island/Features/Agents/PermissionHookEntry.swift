@@ -14,7 +14,9 @@ enum PermissionHookEntry {
     /// `--socket <path>` is for smoke tests only. The installed command never passes it.
     static func run(arguments: [String]) {
         signal(SIGPIPE, SIG_IGN)
-        let parent = getppid()
+        let origin = Origin.now
+        // Claude Code can be gone already, killed while this binary was starting. Asked again before connecting.
+        guard origin.claude != nil else { return }
         guard let data = try? FileHandle.standardInput.readToEnd(),
               let input = PermissionHookInput.parse(data) else { return }
         var path = IslandPaths.agentSocket().path
@@ -29,14 +31,14 @@ enum PermissionHookEntry {
         let wait = PermissionHookWait(start: now, input: input)
         let request = PermissionWireRequest.make(from: input, id: UUID().uuidString,
                                                  environment: ProcessInfo.processInfo.environment, now: now)
-        guard let line = request.encodedLine(), let fd = connect(to: path) else { return }
+        guard Origin.now == origin, let line = request.encodedLine(), let fd = connect(to: path) else { return }
         guard send(line + "\n", to: fd) else {
             close(fd)
             return
         }
         _ = fcntl(fd, F_SETFL, O_NONBLOCK)
 
-        let outcome = waitForOutcome(fd: fd, wait: wait, tail: tail, parent: parent)
+        let outcome = waitForOutcome(fd: fd, wait: wait, tail: tail, origin: origin)
         close(fd)
         if let output = outcome.output {
             print(output)
@@ -46,8 +48,22 @@ enum PermissionHookEntry {
         log.notice("\(input.tool, privacy: .public) \(outcome.reply?.rawValue ?? "none", privacy: .public) \(outcome.end.rawValue, privacy: .public)")
     }
 
+    /// Who started this hook: its shell, and the Claude Code above the shell. The installed command ends in `|| true`, so
+    /// the shell stays as the parent, and when Claude Code is killed only the shell's own parent changes (measured
+    /// 2026-12-22 with sh, bash and zsh).
+    private struct Origin: Equatable {
+        var shell: pid_t
+        /// Nil once launchd has taken the shell over.
+        var claude: pid_t?
+
+        static var now: Origin {
+            let shell = getppid()
+            return Origin(shell: shell, claude: ProcessTree.parent(of: shell))
+        }
+    }
+
     private static func waitForOutcome(fd: Int32, wait: PermissionHookWait, tail: TranscriptTail,
-                                       parent: pid_t) -> PermissionHookWait.Outcome {
+                                       origin: Origin) -> PermissionHookWait.Outcome {
         var buffer = Data()
         while true {
             var poller = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
@@ -64,7 +80,7 @@ enum PermissionHookEntry {
                 }
             }
             if tail.sawToolResult() { events.append(.transcriptAnswered) }
-            if getppid() != parent { events.append(.parentGone) }
+            if Origin.now != origin { events.append(.parentGone) }
             events.append(.tick(Date()))
             for event in events {
                 if let outcome = wait.handle(event) { return outcome }
