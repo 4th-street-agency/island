@@ -7,7 +7,7 @@ import ScreenCaptureKit
 /// Screen recordings through ScreenCaptureKit (2026-10-26 spec): an `SCStream` with an `SCRecordingOutput` that writes
 /// the MP4 itself, with system audio and the microphone from the same stream. Island is left out as an application,
 /// so windows it opens mid-recording (the capture menu, Settings) stay out too; the only Island windows recorded are
-/// those marked `includedWindowIdentifier` (the face bubble).
+/// those marked `includedWindowIdentifier` (the face bubble and the live marks).
 @MainActor
 final class ScreenRecorder: NSObject {
     static let includedWindowIdentifier = NSUserInterfaceItemIdentifier("island.recording.include")
@@ -59,6 +59,7 @@ final class ScreenRecorder: NSObject {
         streamEnded = false
         outputFinished = false
         lastError = nil
+        optionChange = nil
         let output = SCRecordingOutput(configuration: recording, delegate: self)
         let stream = SCStream(filter: Self.filter(for: scDisplay, in: content), configuration: config, delegate: self)
         try stream.addRecordingOutput(output)
@@ -78,25 +79,58 @@ final class ScreenRecorder: NSObject {
     /// Turns the microphone off or on in a running recording (the controls card's Mic button). False if the stream
     /// would not take the change.
     func setMicrophone(_ on: Bool) async -> Bool {
-        guard isRecording, let stream, let configuration else { return false }
-        configuration.captureMicrophone = on
-        do {
-            try await stream.updateConfiguration(configuration)
-            log.info("record.microphone \(on, privacy: .public)")
-            return true
-        } catch {
-            configuration.captureMicrophone = !on
-            log.error("record.microphoneFailed \(String(describing: error), privacy: .public)")
-            return false
-        }
+        await setOption(\.captureMicrophone, to: on, name: "microphone")
     }
 
-    /// Re-reads the windows so a bubble that appeared after the start is in the recording.
+    /// Shows or hides the pointer in a running recording (live markup hides its crosshair, Isaac 2026-12-21). False if
+    /// the stream would not take the change.
+    func setShowsCursor(_ shown: Bool) async -> Bool {
+        await setOption(\.showsCursor, to: shown, name: "cursor")
+    }
+
+    /// The change being sent to the stream; the next one waits for it. A click on Mic while drawing changes the
+    /// microphone and the pointer at once, on the one configuration (2026-12-22).
+    private var optionChange: Task<Bool, Never>?
+
+    private func setOption(_ option: ReferenceWritableKeyPath<SCStreamConfiguration, Bool>, to value: Bool,
+                           name: String) async -> Bool {
+        guard isRecording else { return false }
+        let previous = optionChange
+        let current = session
+        let change = Task { @MainActor () -> Bool in
+            _ = await previous?.value
+            guard isRecording, current == session, let stream, let configuration else { return false }
+            let before = configuration[keyPath: option]
+            configuration[keyPath: option] = value
+            do {
+                try await stream.updateConfiguration(configuration)
+                log.info("record.\(name, privacy: .public) \(value, privacy: .public)")
+                return true
+            } catch {
+                configuration[keyPath: option] = before
+                log.error("record.\(name, privacy: .public)Failed \(String(describing: error), privacy: .public)")
+                return false
+            }
+        }
+        optionChange = change
+        return await change.value
+    }
+
+    /// The newest filter refresh asked for, and the newest one applied.
+    private var filterAsked = 0
+    private var filterApplied = 0
+
+    /// Re-reads the windows so a bubble or the live marks that appeared after the start are in the recording. A slow
+    /// older read never replaces a newer one, which would drop the marks again (2026-12-22).
     func refreshFilter() {
         guard isRecording, let stream, let display else { return }
+        filterAsked += 1
+        let asked = filterAsked
+        let current = session
         Task { @MainActor in
-            guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-            else { return }
+            guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true),
+                  isRecording, current == session, asked > filterApplied else { return }
+            filterApplied = asked
             try? await stream.updateContentFilter(Self.filter(for: display, in: content))
             log.info("record.filterUpdated")
         }
