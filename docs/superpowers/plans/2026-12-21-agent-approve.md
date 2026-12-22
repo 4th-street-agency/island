@@ -32,8 +32,14 @@
   - Work only in the `feat/agent-approve` worktree the lead names. No new branches or worktrees.
   - Builds and tests: `bash ~/.claude/skills/orchestrating-subagents/scripts/heavy.sh swift test --filter <Suite>` and `... heavy.sh swift build` (one shared `.build`).
   - Touch only the files your task lists. If the build breaks in a file outside your list, another lane is mid edit: wait a minute and retry, never fix it.
-  - Commit only your paths: `git commit -m "<msg>" -- <paths>` (never `git add -A` or `git commit -a`). End the message with a blank line and `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Check `git config user.email` is `Isaac@4thstreetagency.com` before the first commit.
+  - Commit only your paths: `git commit -m "<msg>" -- <paths>` (never `git add -A` or `git commit -a`). End the message with a blank line and `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>`. Check `git config user.email` is `Isaac@4thstreetagency.com` before the first commit.
   - No push, PR, `scripts/install.sh`, app launch, `pkill` or `killall`. Never bind the real `agent.sock` path in a test or smoke run (the installed Island owns it).
+
+- **Rail only displays (Isaac 2026-12-22: "build both with the menu bar change").** With the MacBook alone there is no top island, so the card cannot draw. There the prompt is a menu bar item; one click opens the rail's Agents card with the answer buttons, never the terminal (Jump does that).
+  - The item for `agentPermission` already falls through `AppModel.activateActivity` to that card. The trap is the same session's own waiting items (`agent.<session>`, `agentPeek.<session>`): same hand symbol, right beside it, and a click on those jumps to the terminal. While a prompt of a session is pending, its own waiting items are left out of the menu bar row.
+  - The rail's card gives a page 272 pt, so the prompt section needs its own narrow layout (`narrowPage`).
+  - Y, S and N also answer from the rail's Agents card, only while the rail's panel is key (it becomes key on an explicit open or a click in the card, never on hover).
+- **A prompt must be settled before it can be answered:** an answer (click or key) counts only once that prompt has been in front for 0.5 s, so a press meant for the previous prompt, or for what was under the pointer, never answers the next one.
 
 ## Review Focus
 
@@ -137,7 +143,8 @@ Summary rules (doc comment on `line`): Bash is `command`; Edit and Write are `fi
 
 **Files:**
 - Create: `Sources/IslandCore/Agents/PermissionQueue.swift`
-- Test: `Tests/IslandCoreTests/PermissionQueueTests.swift`
+- Modify: `Sources/IslandCore/State/EdgeChips.swift` (`menuBar` gains `covered`)
+- Test: `Tests/IslandCoreTests/PermissionQueueTests.swift` (the menu bar tests too)
 
 **Interfaces:**
 - Consumes: `PermissionWireRequest`, `PermissionReply`, `PermissionSummary.toolLabel` (Task 1); `AgentHookLine`, `AgentSession`, `AgentTitle`, `LiveActivity`, `ActivityArbiter` (existing).
@@ -146,6 +153,9 @@ Summary rules (doc comment on `line`): Bash is `command`; Edit and Write are `fi
   - `public struct PermissionQueue: Equatable, Sendable`: `private(set) var items: [PendingPermission]` oldest first by `time` (ties keep arrival order); `var front: PendingPermission?`; `var counter: String?` (`"1 of \(items.count)"` when more than one, else nil); `mutating func add(_:) -> Bool` (false and unchanged for a known id); `mutating func answer(_ id: String) -> PendingPermission?` (removes and returns it; nil when already gone, so the first answer wins); `mutating func remove(id: String) -> PendingPermission?`; `mutating func removeSession(_ session: String) -> [PendingPermission]`; `mutating func apply(_ line: AgentHookLine) -> [PendingPermission]` (what it cleared); `static let clearingEvents: Set<String> = ["PostToolUse", "UserPromptSubmit", "Stop", "SessionEnd"]`.
   - Clearing rule (doc comment, citing Review Focus 1): a line clears a prompt of its session only when `line.time > prompt.time`, strictly; `PostToolUse` only when `line.tool == prompt.tool`; the other three clear every older prompt of the session. Both times come from `Date()` in a hook process and keep their fraction of a second through JSON (`secondsSince1970` encodes a Double, checked 2026-12-21: `1790000000.123456` round trips), so a line in the same second as the prompt still compares correctly. An exact tie does not clear: the safe side, since a card left up never answers anything and the hook's transcript watch still ends it.
   - `public enum PermissionCard`: `static let activityID = "agentPermission"`, `static let priority = 92`; `static func activity(for queue: PermissionQueue) -> LiveActivity?` (nil when empty; else kind `.agentWaiting`, presentation `.card`, `startedAt` the front's time, `title` its tool label, `subtitle` its summary, symbol `hand.raised.fill`, tint `#FF5FA2`); `static func title(for: PendingPermission, sessions: [AgentSession]) -> String` (the session's title as the Agents card shows it, else `AgentTitle.project(fromCWD:)`).
+  - `PermissionQueue.coveredActivityIDs: Set<String>`: `"agent.<session>"` and `"agentPeek.<session>"` for every pending prompt's session.
+  - `PermissionCard.settle: TimeInterval = 0.5`; `static func mayAnswer(frontSince: Date, now: Date) -> Bool` (true from `settle` on).
+  - `EdgeChips.menuBar(primary:ranked:nativeIsland:covered:max:)` gains `covered: Set<String> = []`: activities with those ids are left out of the row (from `ranked`, and a covered `primary` counts as nil). Comment cites Isaac 2026-12-22.
   - `public enum PermissionKeys`: `static func reply(for characters: String?, commandOptionOrControl: Bool, islandHasKeyboard: Bool, cardInFront: Bool, canAllowSession: Bool) -> PermissionReply?` (`y` allow, `s` allowSession only when `canAllowSession`, `n` deny, case insensitive; nil otherwise).
   - Priority 92 ruling in a comment: the spec asks for a waiting agent's priority; 92 keeps the card above that session's own waiting pill (90) and its "needs you" peek (91) so they never cover it, and below the tray drop (95) and the HUD (100).
 
@@ -170,6 +180,9 @@ Summary rules (doc comment on `line`): Bash is `command`; Edit and Write are `fi
   - `sNeedsAnAllowableSession`: `"s"` with `canAllowSession: false` gives nil; `"y"` and `"n"` still map.
   - `modifiedKeysNeverAnswer`: `commandOptionOrControl: true` gives nil.
   - `keysNeedTheIslandToHaveTheKeyboard`: `islandHasKeyboard: false` or `cardInFront: false` gives nil.
+  - `thePromptStandsForItsSessionInTheMenuBar`: ranked holds the card activity for s1, `agent.s1`, `agentPeek.s1` and `agent.s2`; `EdgeChips.menuBar(..., covered: queue.coveredActivityIDs)` ids hold `agentPermission` and `agent.s2` and neither s1 item; with an empty queue and no card, `agent.s1` is back.
+  - `thePromptsMenuBarItemOpensTheAgentsCard`: its chip's `tool?.tab == .agents`.
+  - `aPromptMustSettleBeforeItCanBeAnswered`: `mayAnswer` is false at 0 and 0.49 s after `frontSince`, true at 0.5 s.
 - [ ] **Step 2: Run** `heavy.sh swift test --filter PermissionQueueTests`. Expected: build fails.
 - [ ] **Step 3: Implement** the Interfaces.
 - [ ] **Step 4: Run** `heavy.sh swift test --filter PermissionQueueTests`. Expected: all pass.
@@ -249,7 +262,7 @@ Behavior: `start` refuses a path of 104 bytes or more, creates the folder, `unli
 **Interfaces:**
 - Consumes: Tasks 1, 3, 4, 6.
 - Produces:
-  - `@MainActor final class PermissionPrompts: ObservableObject`: `@Published private(set) var queue = PermissionQueue()`; `init(hub: ActivityHub)`; `var isRunning: Bool`; `func start()` (idempotent; builds a `PermissionServer` at `IslandPaths.agentSocket().path`); `func stop()` (server stop, queue emptied, card removed); `func answer(_ reply: PermissionReply)` (the front); `func answer(id: String, _ reply: PermissionReply)` (ignores `.dismiss`, and ignores `.allowSession` when that prompt's `canAllowSession` is false; `queue.answer(id)` first, then `server.send`; a second answer does nothing); `func apply(_ line: AgentHookLine)` (`queue.apply`, then `send(.dismiss, to:)` for each cleared one); `var onEmptied: (() -> Void)?` (called when the queue goes from some to none); `func showDemo()` (adds a sample `PendingPermission` with id `demo.permission`, tool `Bash`, summary `touch island-demo.txt`, cwd `/tmp/island-demo`, `canAllowSession: true` so all four buttons draw, no connection; answering it only removes it).
+  - `@MainActor final class PermissionPrompts: ObservableObject`: `@Published private(set) var queue = PermissionQueue()`; `init(hub: ActivityHub)`; `var isRunning: Bool`; `func start()` (idempotent; builds a `PermissionServer` at `IslandPaths.agentSocket().path`); `func stop()` (server stop, queue emptied, card removed); `func answer(_ reply: PermissionReply)` (the front); a private `frontSince: Date`, set whenever the front's id changes, and both `answer` calls do nothing unless the id is the front and `PermissionCard.mayAnswer(frontSince:now:)` is true; `func answer(id: String, _ reply: PermissionReply)` (ignores `.dismiss`, and ignores `.allowSession` when that prompt's `canAllowSession` is false; `queue.answer(id)` first, then `server.send`; a second answer does nothing); `func apply(_ line: AgentHookLine)` (`queue.apply`, then `send(.dismiss, to:)` for each cleared one); `var onEmptied: (() -> Void)?` (called when the queue goes from some to none); `func showDemo()` (adds a sample `PendingPermission` with id `demo.permission`, tool `Bash`, summary `touch island-demo.txt`, cwd `/tmp/island-demo`, `canAllowSession: true` so all four buttons draw, no connection; answering it only removes it).
   - Server callbacks: `onRequest` adds to the queue, `onClose` removes by id. Each `start()` builds a new server; `stop()` stops it and sets it to nil, so a late callback from an old server finds its generation stale (Task 6) and is dropped. Doc comment carries the known limit from Global Constraints.
   - Publishing: after every change, `PermissionCard.activity(for: queue)` upserts, or nil removes `PermissionCard.activityID`.
   - `AgentsFeature`: `let prompts: PermissionPrompts` (built in `init` with the hub); `@Published private(set) var permissionHookInstalled = false` set in `refreshHookState` from `ClaudePermissionHook.isInstalled`; `private func syncPrompts()` starts the prompts when `running && Prefs.bool(.claudeEnabled) && permissionHookInstalled`, else stops them (it follows the permission entry alone, so a hand edit that removes the inbox hooks but keeps the permission entry still serves prompts), called at the end of `syncWithPrefs` (both branches) and of `refreshHookState`; in `scan`, each applied Claude line also goes to `prompts.apply(line)`; `connectClaude` also installs the permission hook (on by default once connected, Isaac 2026-12-21) in the same single write, through `ClaudePermissionHook.installingIfReadable` so an unreadable `PermissionRequest` value never makes connecting fail; `disconnectClaude` also removes it; `func setAnswersPrompts(_ on: Bool)` (on: reinstall the inbox hooks, which adds `PostToolUse` to an older install, plus the permission hook with the throwing `installing`, one write; off: remove only the permission hook). Every one of these goes through the existing private `changeSettings`, which calls `ClaudeHookInstaller.update` (`HookFile.update`): backup `settings.json.island-backup-<stamp>` before writing, nothing written when the file or a value cannot be read, `lastError` "Couldn't update ~/.claude/settings.json. Nothing was changed." and `refreshHookState()` either way. No other path writes the file; `func focus(sessionID: String, app: String?) -> Bool` (the session's owning app as `focus(_:)` finds it, else the running app with bundle id `app`); `func cardTitle(for: PendingPermission) -> String` (`PermissionCard.title(for:sessions:)`).
@@ -264,7 +277,7 @@ Behavior: `start` refuses a path of 104 bytes or more, creates the folder, `unli
 
 **Files:**
 - Create: `Sources/Island/Features/Agents/PermissionCardView.swift`
-- Modify: `Sources/Island/Views/IslandContent.swift` (`.captureCard` case dispatches on `PermissionCard.activityID`), `Sources/Island/Features/Agents/AgentsViews.swift` (prompt section at the top of `AgentsPage`), `Sources/Island/Window/IslandWindowController.swift` (keys, click to take the keyboard, give it back), `Sources/Island/Window/IslandWindowManager.swift` (wire `prompts.onEmptied`), `Sources/Island/App/DebugRouter.swift` (`demo=permission` calls `agents.prompts.showDemo()`)
+- Modify: `Sources/Island/Settings/MenuBarActivitiesController.swift` (passes `covered: model.agents.prompts.queue.coveredActivityIDs`), `Sources/Island/Window/EdgeRailController.swift` (Y, S, N in the Agents card; closing when the last prompt is answered), `Sources/Island/Views/IslandContent.swift` (`.captureCard` case dispatches on `PermissionCard.activityID`), `Sources/Island/Features/Agents/AgentsViews.swift` (prompt section at the top of `AgentsPage`), `Sources/Island/Window/IslandWindowController.swift` (keys, click to take the keyboard, give it back), `Sources/Island/Window/IslandWindowManager.swift` (wire `prompts.onEmptied`), `Sources/Island/App/DebugRouter.swift` (`demo=permission` calls `agents.prompts.showDemo()`)
 
 **Interfaces:**
 - Consumes: Task 3 (`PermissionCard`, `PermissionKeys`), Task 7 (`AgentsFeature.prompts`, `focus(sessionID:app:)`, `cardTitle(for:)`).
@@ -275,6 +288,9 @@ Behavior: `start` refuses a path of 104 bytes or more, creates the folder, `unli
   - `IslandWindowController`: `private var permissionCardInFront: Bool` (this scene's primary is `PermissionCard.activityID` and not expanded, or the panel is open here on the Agents tab with a prompt pending); in the key monitor, before the expanded guard, `PermissionKeys.reply(for:commandOptionOrControl:islandHasKeyboard: panel.isKeyWindow, cardInFront:, canAllowSession: prompts.queue.front?.canAllowSession ?? false)` answers the front through `prompts.answer(_:)` and swallows the key; the click monitor also makes the panel key for a click on the card (never on hover or on the card appearing, Review Focus 2); `func releaseKeyboardIfCollapsed()` orders the panel out and back in when it is key and not expanded, as `expandedChanged(false, ...)` does.
   - `IslandWindowManager` sets `model.agents.prompts.onEmptied` to call `releaseKeyboardIfCollapsed()` on every controller.
   - `AgentsPage`: when prompts are pending, a `PermissionCardBody` for the front sits above the session list (a nested view observing `agents.prompts`), so the panel and a rail's Agents card can answer too.
+  - Narrow layout (`@Environment(\.narrowPage)`, 272 pt): title and tool, the summary on up to three lines (middle truncation, monospaced as elsewhere if the card uses it), then two rows of buttons: "Allow" and "Deny" sharing the first row, "Allow for this session" (when offered) and "Jump" on the second. No clipped label. The whole section stays visible above the session list without scrolling.
+  - `EdgeRailController`: in its key monitor, after the Escape check and before the Tray guard, when `phase == .card(.agents)` and `panel.isKeyWindow`, `PermissionKeys.reply(...)` with `cardInFront: true` answers the front and swallows the key, with the same modifier rule as the island. `prompts.onEmptied` also collapses every rail whose Agents card is open and whose panel is key, so the keyboard goes back to the app in front; a rail opened by hover and never clicked stays as it is. The menu bar items refresh when the queue changes (the card's upsert or removal already refreshes the hub; confirm it also runs when only a second session's prompt is added, else call `refresh`).
+  - Clicking the prompt's menu bar item when the rail's Agents card already shows closes it, as for every item (`MenuBarClick.closeRail`). `AppModel.activateActivity` must keep returning false for `agentPermission` (add a comment there, Isaac 2026-12-22).
 
 - [ ] **Step 1: Implement** the views, the dispatch, the key and click handling, the wiring and the debug route.
 - [ ] **Step 2: Run** `heavy.sh swift build`. Expected: clean.
@@ -298,7 +314,7 @@ Behavior: `start` refuses a path of 104 bytes or more, creates the folder, `unli
 ### Task 10: CHANGELOG, full gate and live checks (lead)
 
 **Files:**
-- Modify: `CHANGELOG.md` (under `## Unreleased`; add that heading above `## 0.10.15 (2026-12-21)` if no task has yet, as commit 66483e4 did)
+- Modify: `CHANGELOG.md` (under `## Unreleased`; add that heading above `## 0.10.16 (2026-12-22)` if no task has yet, as commit 66483e4 did)
 
 - [ ] **Step 1: CHANGELOG line**, no dashes:
 
@@ -306,7 +322,7 @@ Behavior: `start` refuses a path of 104 bytes or more, creates the folder, `unli
 - Answer Claude Code permission prompts from the island. When a session asks to run a command or change a file, a
   card shows the project, the tool and what it wants to do, with Allow, Deny and Jump, plus Allow for this session
   when Claude Code offers one. Click the card, then press Y, S or N to answer from the keyboard. The terminal prompt still works, and whichever you answer
-  first wins. It is on when you connect Claude Code; if you connected before this version, turn on Answer permission
+  first wins. On a screen with only the edge rail, click the hand in the menu bar to open the same buttons. It is on when you connect Claude Code; if you connected before this version, turn on Answer permission
   prompts in Island in Settings, Agents.
 ```
 
@@ -324,6 +340,7 @@ Behavior: `start` refuses a path of 104 bytes or more, creates the folder, `unli
   8. **Keys (needs Isaac's hands).** `tmux send-keys` writes to the pty and never passes through NSEvent, so it proves nothing about Island's key handling; this check needs real key presses. Isaac opens a visible Terminal window running `claude --permission-mode default` in the scratch folder, triggers a prompt, and with the card showing and Island never clicked types `y` in that Terminal window: Claude Code gets it, Island answers nothing, the log shows no `island` line for it. Then he clicks the card body and presses N: denied. Next prompt, click the card, press Y: allowed. Next, S: allowed for the session (or nothing, if that card has no "Allow for this session").
   9. **Jump.** With a card showing for the visible Terminal session from check 8 and another app in front, click Jump: that Terminal window comes forward, the card stays, the prompt is not answered. For a tmux session with no owning app found, record what Jump did.
   10. **Layout.** `open 'island://debug?demo=permission'`, then `scripts/snap.sh approve-demo-notch` with `island://debug?forceNotch=on` and `scripts/snap.sh approve-demo-floating` with `forceNotch=off`: all controls visible, none clipped, Jump shown either as the word or as its icon (Task 8 ruling). Answer the demo card to clear it.
+  10b. **Rail only (MacBook alone).** `island://debug?demo=permission`: one hand item in the menu bar. `island://debug?menubar=press&id=agentPermission` opens the rail's Agents card with the prompt and all four buttons unclipped (tight crop). Then with a real tmux session waiting: only the prompt's item shows for that session, no second hand; press it: the card opens and no terminal comes forward. Answer it: the file appears, the rail closes, the item goes.
   11. **Cleanup.** `tmux kill-session -t approve`; remove the scratch folder's files; leave the switch as Isaac had it.
   12. **Rollback.** If the branch is not merged after the checks, first turn the switch off while this build is still installed, and confirm no `# island-agent-permission` entry is left in `~/.claude/settings.json`. Only then, from a checkout of `main`, run `bash scripts/install.sh`. The order matters: a build from `main` does not know `--permission`, so `main.swift` would fall through and launch the whole app from the hook, which as the `/Applications` copy ends the running Island (`InstancePolicy`) and never exits, holding Claude Code's prompt for the full 600 s; and its Disconnect removes only `# island-agent-inbox` entries. The `PostToolUse` inbox entry left behind is harmless with the old build (its `--hook` ignores the event).
 - [ ] **Step 6: Report** each check as passed or failed with what was seen, the snap path, and anything not checked.
@@ -332,6 +349,7 @@ Behavior: `start` refuses a path of 104 bytes or more, creates the folder, `unli
 
 ## Rulings on spec ambiguities
 
+- 2026-12-22, after 0.10.16: rail only displays, the 0.5 s settle rule and rail keys were added (see Global Constraints). Isaac approved the menu bar change; the settle rule is the lead's safety ruling.
 - The wire sends a one line `summary` made in the hook instead of the raw tool input, and no transcript path.
 - "First input value" uses a fixed key preference, then the alphabetically first key, because Foundation keeps no JSON key order.
 - MCP tools show "MCP" as the tool and `server: tool` as the line.

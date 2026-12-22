@@ -99,3 +99,12 @@ exactly as it does today.
 
 The card's exact layout inside the existing island styles; socket framing details (newline-delimited JSON is assumed);
 how the transcript is watched (a file system event source or a 0.5 s poll are both fine).
+
+## Rail only displays (added 2026-12-22, approved by Isaac: "build both with the menu bar change")
+
+With no top island (the MacBook alone, rail on the right) the card has nowhere to draw. The prompt is a hand in the
+menu bar; one click opens the rail's Agents card with Allow, Allow for this session, Deny and Jump. The session's own
+waiting item, which jumps to the terminal, is left out of the row while its prompt is pending. Y, S and N work there
+too once the rail has the keyboard. Answering the last prompt closes the rail and gives the keyboard back.
+
+A prompt can be answered only after it has been in front for half a second, on every surface.
