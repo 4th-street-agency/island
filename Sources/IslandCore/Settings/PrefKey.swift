@@ -45,6 +45,11 @@ public enum PrefKey: String, CaseIterable, Sendable {
     case captureShortcutMenu = "capture.shortcut.menu"
     case captureShortcutRetake = "capture.shortcut.retake"
     case captureShortcutRecord = "capture.shortcut.record"
+    case captureShortcutMarkup = "capture.shortcut.markup"
+    /// Live markup's last tool (a `MarkTool` raw value), colour (0 to 3) and Keep (Isaac 2026-12-21).
+    case captureMarkupTool = "capture.markup.tool"
+    case captureMarkupColor = "capture.markup.color"
+    case captureMarkupKeep = "capture.markup.keep"
     // Screen recording (2026-10-26): what a recording takes in, and where the face bubble was left ("x,y").
     case captureRecordMicrophone = "capture.record.microphone"
     case captureRecordSystemAudio = "capture.record.systemAudio"
@@ -177,6 +182,7 @@ extension PrefKey {
         case .menu: return .captureShortcutMenu
         case .retake: return .captureShortcutRetake
         case .record: return .captureShortcutRecord
+        case .markup: return .captureShortcutMarkup
         }
     }
 }

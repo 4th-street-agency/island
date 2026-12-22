@@ -99,7 +99,7 @@ import Testing
     }
 
     @Test func theRecordShortcutIsOptionShift7() {
-        #expect(CaptureAction.allCases.last == .record)
+        #expect(Array(CaptureAction.allCases.suffix(2)) == [.record, .markup])
         #expect(CaptureShortcut.defaultFor(.record).display == "⌥⇧7")
         #expect(PrefKey.captureShortcut(for: .record) == .captureShortcutRecord)
         for key in [PrefKey.captureRecordMicrophone, .captureRecordSystemAudio, .captureRecordCamera, .captureShortcutRecord] {

@@ -270,8 +270,12 @@ final class CaptureFeature: ObservableObject, IslandFeature {
     /// A shortcut macOS would not register (another app has it) is named once in a peek pointing to Settings, Capture
     /// (stress test item 2: it failed silently, shown only on the Capture page).
     func applyShortcuts() {
-        failedShortcuts = hotkeys.register(shortcuts)
-        if let notice = shortcutNotice.announce(failed: failedShortcuts, bindings: shortcuts) {
+        // Live markup's ⌥D is bound only while recording (Isaac 2026-12-21).
+        let active = CaptureShortcut.active(shortcuts, recording: recording.isRecording)
+        failedShortcuts = hotkeys.register(active)
+        Logger(subsystem: "com.4thstreet.island", category: "capture")
+            .info("capture.shortcuts markup=\(active[.markup] != nil, privacy: .public)")
+        if let notice = shortcutNotice.announce(failed: failedShortcuts, bindings: active) {
             peek(id: "capture.shortcut", title: notice.title, subtitle: notice.subtitle, symbol: "keyboard", seconds: 5)
         }
     }
@@ -284,6 +288,7 @@ final class CaptureFeature: ObservableObject, IslandFeature {
         case .menu: timerEnd == nil ? showMenu(fromShortcut: true) : cancelTimer()
         case .retake: retake()
         case .record: toggleRecording()
+        case .markup: break
         }
     }
 
