@@ -64,8 +64,12 @@ public enum EdgeChips {
     /// agents, then `make`'s above chip nearest the system items. At most `max`: the lowest ranked ongoing ones go
     /// first, then the lowest waiting agents, never the above chip. The waiting agents (`.agentWaiting`, neither
     /// ongoing nor a notice) come from `ranked`, so a peek no longer pushes one out and no notice clock starts.
+    /// Activities in `covered` are left out, a covered primary counting as none: a waiting prompt's item stands for its
+    /// session, whose own items would jump to the terminal (Isaac 2026-12-22: "build both with the menu bar change").
     public static func menuBar(primary: LiveActivity?, ranked: [LiveActivity], nativeIsland: Bool,
-                               max: Int = 3) -> [EdgeChip] {
+                               covered: Set<String> = [], max: Int = 3) -> [EdgeChip] {
+        let primary = primary.flatMap { covered.contains($0.id) ? nil : $0 }
+        let ranked = ranked.filter { !covered.contains($0.id) }
         let chips = make(primary: primary, ranked: ranked, nativeIsland: nativeIsland)
         let above = Set(chips.above.map(\.id))
         let waiting = ranked.filter {
