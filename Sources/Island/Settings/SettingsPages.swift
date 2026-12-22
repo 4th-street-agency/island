@@ -320,6 +320,12 @@ struct AgentsSettings: View {
                         Button("Connect Claude Code") { agents.connectClaude() }
                     }
                 }
+                // Also while only the permission entry is left, so a hand edit of the file never leaves it on with no switch.
+                if agents.hookInstalled || agents.permissionHookInstalled {
+                    ToggleRow(title: "Answer permission prompts in Island",
+                              caption: "When a Claude Code session asks for permission, answer it from the island. The terminal prompt still works.",
+                              isOn: Binding(get: { agents.permissionHookInstalled }, set: { agents.setAnswersPrompts($0) }))
+                }
                 if case .otherCommand(_) = agents.statusLineState {
                     SettingsRow(title: "Your own status line",
                                 caption: "You already have your own status line, so Island left it alone. Claude limits show as today's token count instead.") {
