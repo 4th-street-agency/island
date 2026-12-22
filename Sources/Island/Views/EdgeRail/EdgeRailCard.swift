@@ -12,8 +12,11 @@ struct EdgeRailCard: View {
     @Environment(\.colorSchemeContrast) private var contrast
 
     /// 220, or 380 for the two column pages, which stack into one column at this width: Now Playing (the player over
-    /// the utilities) and Breaks (the countdown over the facts, final review 2026-11-10).
-    static func height(for tool: EdgeRailTool) -> CGFloat { tool == .media || tool == .breaks ? 380 : 220 }
+    /// the utilities) and Breaks (the countdown over the facts, final review 2026-11-10), and for Agents while a
+    /// permission prompt waits above the sessions (Isaac 2026-12-22: "build both with the menu bar change").
+    static func height(for tool: EdgeRailTool, prompting: Bool) -> CGFloat {
+        tool == .media || tool == .breaks || (tool == .agents && prompting) ? 380 : 220
+    }
 
     private static let padding: CGFloat = 14
 

@@ -13,6 +13,10 @@ final class PermissionPrompts: ObservableObject {
     @Published private(set) var queue = PermissionQueue()
     /// Called when the last waiting prompt has gone, however it went.
     var onEmptied: (() -> Void)?
+    /// Called to give the keyboard back to the app in front after a click on Jump or an answer button. The click made the
+    /// island key, and the next words typed for the terminal, a "y" among them, must not answer the next prompt. A
+    /// click on the rest of the card keeps the keyboard, for Y, S and N.
+    var onHandBack: (() -> Void)?
 
     private let hub: ActivityHub
     private var server: PermissionServer?
@@ -51,6 +55,18 @@ final class PermissionPrompts: ObservableObject {
         guard PermissionCard.accepts(reply, for: id, in: queue, frontSince: frontSince, now: Date()) else { return }
         change { _ = $0.answer(id) }
         server?.send(reply, to: id)
+    }
+
+    /// Y, S or N pressed while a card is in front, in the island's window or the edge rail's (`PermissionKeys`). The front
+    /// is read once and answered by id. A held key's repeats never answer, or one long press would answer the next
+    /// prompt as well. True when the key was one of them, so it goes nowhere else.
+    func keyPressed(_ character: String?, modified: Bool, isRepeat: Bool, islandHasKeyboard: Bool) -> Bool {
+        guard let front = queue.front,
+              let reply = PermissionKeys.reply(for: character, commandOptionOrControl: modified,
+                                               islandHasKeyboard: islandHasKeyboard, cardInFront: true,
+                                               canAllowSession: front.canAllowSession) else { return false }
+        if !isRepeat { answer(id: front.id, reply) }
+        return true
     }
 
     /// An inbox line that shows a prompt was answered in its terminal takes it down and tells its hook to leave.

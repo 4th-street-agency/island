@@ -166,6 +166,8 @@ final class EdgeRailController {
         if let m = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
             let keyCode = event.keyCode
             let command = event.modifierFlags.contains(.command)
+            let modified = !event.modifierFlags.isDisjoint(with: [.command, .option, .control])
+            let isRepeat = event.isARepeat
             let character = event.charactersIgnoringModifiers?.lowercased()
             let handled = MainActor.assumeIsolated { () -> Bool in
                 guard let self else { return false }
@@ -181,6 +183,11 @@ final class EdgeRailController {
                     self.escapePressed()
                     return true
                 }
+                // Y, S and N answer the permission prompt on the Agents card, as on the island's own (Isaac 2026-12-22:
+                // "build both with the menu bar change").
+                if self.railModel.state.phase == .card(.agents),
+                   self.model.agents.prompts.keyPressed(character, modified: modified, isRepeat: isRepeat,
+                                                        islandHasKeyboard: self.panel.isKeyWindow) { return true }
                 // The Tray card takes the island panel's select all and copy (the panel's own monitor needs an expanded
                 // model, which the rail route never has).
                 guard command, self.railModel.state.phase == .card(.tray) else { return false }
@@ -476,10 +483,7 @@ final class EdgeRailController {
     }
 
     private func stateChanged() {
-        if case .card(let tool) = railModel.state.phase {
-            let height = EdgeRailCard.height(for: tool)
-            if railModel.cardHeight != height { railModel.cardHeight = height }
-        }
+        if let height = wantedCardHeight, railModel.cardHeight != height { railModel.cardHeight = height }
         model.setRailShowsMedia(railModel.state.phase == .card(.media), on: displayID)
         // The Tray card's selection and open stacks last only while it is open, as the panel's do on its Tray tab.
         model.setRailShowsTray(railModel.state.phase == .card(.tray), on: displayID)
@@ -506,14 +510,37 @@ final class EdgeRailController {
             enteredSinceOpen = false
             cardPress = false
             // Give the keyboard back to the app in front, as the island's panel does on closing.
-            if panel.isKeyWindow {
-                panel.orderOut(nil)
-                panel.orderFrontRegardless()
-            }
+            releaseKeyboard()
             // At rest: the rings take their fresh set once the close has settled (`closeStarted`).
             refreshRings()
         }
         refreshMouse()
+    }
+
+    private var wantedCardHeight: CGFloat? {
+        guard case .card(let tool) = railModel.state.phase else { return nil }
+        return EdgeRailCard.height(for: tool, prompting: model.agents.prompts.queue.front != nil)
+    }
+
+    /// A permission prompt may have come or gone. With the Agents card open, the card grows to fit it above the sessions
+    /// or shrinks back, and the hit area follows. Called on every activity refresh, so it does nothing otherwise.
+    func promptsChanged() {
+        guard let height = wantedCardHeight, railModel.cardHeight != height else { return }
+        withAnimation(IslandMotion.contentIn.animation) { railModel.cardHeight = height }
+        update()
+    }
+
+    /// The last permission prompt has gone. An Agents card that has the keyboard closes, so typing goes back to the app
+    /// in front; one opened by hover and never clicked stays (Isaac 2026-12-22: "build both with the menu bar change").
+    func promptsEmptied() {
+        if railModel.state.phase == .card(.agents), panel.isKeyWindow { send(.escape) }
+    }
+
+    /// Gives the keyboard back to the app in front, as the island's panel does on closing.
+    func releaseKeyboard() {
+        guard panel.isKeyWindow else { return }
+        panel.orderOut(nil)
+        panel.orderFrontRegardless()
     }
 
     /// The rail just closed: the ring rows stay held until the close has settled (`EdgeRailMotion.closeSettled`, the

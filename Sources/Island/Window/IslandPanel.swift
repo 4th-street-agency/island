@@ -16,6 +16,9 @@ final class IslandPanel: NSPanel {
         becomesKeyOnlyIfNeeded = true
         acceptsMouseMovedEvents = true
         ignoresMouseEvents = true
+        // Island is never the active app, and AppKit then shows no tooltip: a permission card's full command is in one,
+        // so nobody has to approve text that was cut (lead's ruling, 2026-12-22).
+        allowsToolTipsWhenApplicationIsInactive = true
     }
 
     override var canBecomeKey: Bool { true }

@@ -319,6 +319,10 @@ final class AppModel: ObservableObject {
         case CaptureFeature.permissionID:
             capture.openPrivacy()
             return true
+        case PermissionCard.activityID:
+            // Left to the caller, which opens the Agents card with the answer buttons: a click on the prompt's menu bar
+            // item never jumps to the terminal, Jump does (Isaac 2026-12-22: "build both with the menu bar change").
+            return false
         default:
             return arbiter.activities[id]?.kind == .agentWaiting && agents.focus(activityID: id)
         }

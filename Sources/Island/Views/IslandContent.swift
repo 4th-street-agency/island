@@ -26,6 +26,10 @@ struct IslandContent: View {
                 if scene.primary?.id == RecordingFlow.activityID {
                     RecordingControlsView(recording: model.capture.recording)
                         .padding(.top, topInset)
+                } else if scene.primary?.id == PermissionCard.activityID {
+                    PermissionCardView(prompts: model.agents.prompts, agents: model.agents)
+                        .padding(14)
+                        .padding(.top, topInset)
                 } else {
                     CaptureCardView(capture: model.capture)
                         .padding(.top, topInset)

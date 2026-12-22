@@ -51,7 +51,8 @@ final class MenuBarActivitiesController: NSObject {
         } else {
             let source = model.chipSource
             chips = EdgeChips.menuBar(primary: source.primary, ranked: source.ranked,
-                                      nativeIsland: rails.contains { Self.hasNativeIsland($0.displayID) })
+                                      nativeIsland: rails.contains { Self.hasNativeIsland($0.displayID) },
+                                      covered: model.agents.prompts.queue.coveredActivityIDs)
         }
         // The smallest change (fix round 1): an item that stays keeps its status item, so a click or VoiceOver focus
         // on it survives a peek leaving or an activity ending.

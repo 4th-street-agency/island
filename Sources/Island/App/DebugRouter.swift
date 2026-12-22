@@ -303,7 +303,12 @@ extension AppModel {
             let minutes = query["minutes"].flatMap(Double.init).flatMap { $0.isFinite ? $0 : nil } ?? 12
             calendar.showDemoCall(startsIn: min(1440, max(0, minutes)) * 60)
             activity = nil
+        case "permission":
+            // A permission card with no hook behind it. No debug route answers a prompt.
+            agents.prompts.showDemo()
+            activity = nil
         case "clear":
+            agents.prompts.clearDemo()
             media.clearDemo()
             calendar.clearDemoCall()
             for id in Self.demoIDs { hub.send(.remove(id: id)) }

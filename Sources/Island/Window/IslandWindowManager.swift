@@ -148,6 +148,10 @@ final class IslandWindowManager {
         model.onHiddenChange = { [weak self] in
             self?.tracker?.update()
             for rail in self?.rails ?? [] { rail.hiddenChanged() }
+            // A hidden card must not keep the keyboard its click took.
+            for controller in self?.controllers ?? [] where self?.model.isHidden(on: controller.displayID) == true {
+                controller.releaseKeyboardIfCollapsed()
+            }
             self?.menuBarActivities?.refresh()
         }
         // On the next turn of the run loop: a hover change can publish to the hub, which refreshes the model again.
@@ -167,8 +171,20 @@ final class IslandWindowManager {
         model.onTraySelectionChange = { [weak self] in
             for rail in self?.rails ?? [] { rail.trayHoldChanged() }
         }
-        // The menu bar items follow the activities on every refresh; an item whose chip is unchanged redraws nothing.
-        model.onChipSourceChange = { [weak self] in self?.menuBarActivities?.refresh() }
+        // The menu bar items follow the activities on every refresh; an item whose chip is unchanged redraws nothing. A
+        // permission prompt coming or going is such a refresh, and an open Agents card on a rail grows or shrinks with it.
+        model.onChipSourceChange = { [weak self] in
+            self?.menuBarActivities?.refresh()
+            for rail in self?.rails ?? [] { rail.promptsChanged() }
+        }
+        model.agents.prompts.onEmptied = { [weak self] in
+            for controller in self?.controllers ?? [] { controller.releaseKeyboardIfCollapsed() }
+            for rail in self?.rails ?? [] { rail.promptsEmptied() }
+        }
+        model.agents.prompts.onHandBack = { [weak self] in
+            for controller in self?.controllers ?? [] { controller.releaseKeyboard() }
+            for rail in self?.rails ?? [] { rail.releaseKeyboard() }
+        }
         model.onCollapseRails = { [weak self] in
             for rail in self?.rails ?? [] { rail.collapse() }
         }

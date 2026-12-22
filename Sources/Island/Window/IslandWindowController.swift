@@ -33,9 +33,20 @@ final class IslandWindowController {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             let keyCode = event.keyCode
             let command = event.modifierFlags.contains(.command)
+            let modified = !event.modifierFlags.isDisjoint(with: [.command, .option, .control])
+            let isRepeat = event.isARepeat
             let character = event.charactersIgnoringModifiers?.lowercased()
             let handled = MainActor.assumeIsolated { () -> Bool in
-                guard let self, event.window === self.panel, self.model.machine.isExpanded else { return false }
+                guard let self, event.window === self.panel else { return false }
+                if self.permissionCardInFront,
+                   self.model.agents.prompts.keyPressed(character, modified: modified, isRepeat: isRepeat,
+                                                        islandHasKeyboard: self.panel.isKeyWindow) { return true }
+                guard self.model.machine.isExpanded else {
+                    // Escape on the card only gives the keyboard back. It never answers.
+                    guard keyCode == Self.escapeKey, self.permissionCardInFront else { return false }
+                    self.releaseKeyboard()
+                    return true
+                }
                 let tray = self.model.tray
                 let onTray = self.model.machine.selectedTab == .tray
                 if keyCode == Self.escapeKey {
@@ -58,10 +69,13 @@ final class IslandWindowController {
             return handled ? nil : event
         }
         // A panel opened on hover is not key, so its keys went to the app behind (stress test 2026-10-30). A click
-        // anywhere in the open panel makes it key, so Escape, Command-A and Command-C reach it from then on.
+        // anywhere in the open panel makes it key, so Escape, Command-A and Command-C reach it from then on. A click on
+        // the permission card does too, for Y, S and N; the card appearing or being hovered never does (Isaac
+        // 2026-12-21: "build the agent approve and deny").
         clickMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
             MainActor.assumeIsolated {
-                guard let self, event.window === self.panel, self.isOpenHere, !self.panel.isKeyWindow else { return }
+                guard let self, event.window === self.panel, self.isOpenHere || self.permissionCardInFront,
+                      !self.panel.isKeyWindow else { return }
                 self.panel.makeKey()
             }
             return event
@@ -70,6 +84,13 @@ final class IslandWindowController {
 
     /// The panel is open on this window's display.
     private var isOpenHere: Bool { model.machine.isExpanded && scene.isActive }
+
+    /// The permission prompt is what this window shows: as the island's card, or on the open panel's Agents page.
+    private var permissionCardInFront: Bool {
+        guard !model.isHidden(on: displayID), model.agents.prompts.queue.front != nil else { return false }
+        if isOpenHere { return model.machine.selectedTab == .agents && !model.machine.hiddenTabs.contains(.agents) }
+        return scene.shapeKind == .captureCard && scene.primary?.id == PermissionCard.activityID
+    }
 
     /// Ends the window and its monitors, for a display that went away.
     func close() {
@@ -90,10 +111,21 @@ final class IslandWindowController {
         watchEscapeWhileOpen(expanded)
         if expanded {
             if explicit { panel.makeKey() }
-        } else if panel.isKeyWindow {
-            panel.orderOut(nil)
-            panel.orderFrontRegardless()
+        } else {
+            releaseKeyboard()
         }
+    }
+
+    /// Gives the keyboard back to the app in front, as closing the panel does.
+    func releaseKeyboard() {
+        guard panel.isKeyWindow else { return }
+        panel.orderOut(nil)
+        panel.orderFrontRegardless()
+    }
+
+    /// The last permission prompt has gone: a keyboard taken for its card goes back, an open panel keeps its own.
+    func releaseKeyboardIfCollapsed() {
+        if !isOpenHere { releaseKeyboard() }
     }
 
     /// For a tray selection made in a panel opened on hover.

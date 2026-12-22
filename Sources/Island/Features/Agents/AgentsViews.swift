@@ -3,10 +3,30 @@ import IslandCore
 
 struct AgentsPage: View {
     @ObservedObject var agents: AgentsFeature
+    @ObservedObject private var prompts: PermissionPrompts
 
+    init(agents: AgentsFeature) {
+        self.agents = agents
+        prompts = agents.prompts
+    }
+
+    /// A waiting prompt leads the page, so the panel and the edge rail's card can answer it too (Isaac 2026-12-22:
+    /// "build both with the menu bar change"). Until it is answered the usage and the connect buttons give their room to
+    /// the sessions, and the rail's card grows (`EdgeRailCard.height`).
     var body: some View {
+        let prompting = prompts.queue.front != nil
         VStack(spacing: 8) {
-            if agents.sessions.isEmpty {
+            if prompting {
+                PermissionCardView(prompts: prompts, agents: agents)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(10)
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.1)))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(Color.islandPink.opacity(0.6), lineWidth: 1))
+            }
+            if agents.sessions.isEmpty, prompting {
+                Spacer(minLength: 0)
+            } else if agents.sessions.isEmpty {
                 EmptyPanelState(
                     symbol: "sparkles", title: "No agents running",
                     detail: agents.hookInstalled || agents.cursorHookInstalled
@@ -24,20 +44,24 @@ struct AgentsPage: View {
             if let error = agents.lastError {
                 Text(error).font(.system(size: 10)).foregroundStyle(.orange)
             }
-            // The connect buttons share the footer's height when they fit beside it (the panel is short), and
-            // drop onto their own line when both are showing.
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .bottom, spacing: 12) {
-                    UsageFooter(claudeToday: agents.claudeToday, claude: agents.claudeLimits, codex: agents.codexLimits,
-                                antigravity: agents.antigravity, grokBot: agents.grokBot)
-                    Spacer(minLength: 0)
-                    connectButtons
-                }
-                VStack(spacing: 8) {
-                    connectButtons
-                    UsageFooter(claudeToday: agents.claudeToday, claude: agents.claudeLimits, codex: agents.codexLimits,
-                                antigravity: agents.antigravity, grokBot: agents.grokBot)
-                }
+            if !prompting { footer }
+        }
+    }
+
+    /// The connect buttons share the footer's height when they fit beside it (the panel is short), and drop onto their
+    /// own line when both are showing.
+    private var footer: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .bottom, spacing: 12) {
+                UsageFooter(claudeToday: agents.claudeToday, claude: agents.claudeLimits, codex: agents.codexLimits,
+                            antigravity: agents.antigravity, grokBot: agents.grokBot)
+                Spacer(minLength: 0)
+                connectButtons
+            }
+            VStack(spacing: 8) {
+                connectButtons
+                UsageFooter(claudeToday: agents.claudeToday, claude: agents.claudeLimits, codex: agents.codexLimits,
+                            antigravity: agents.antigravity, grokBot: agents.grokBot)
             }
         }
     }
