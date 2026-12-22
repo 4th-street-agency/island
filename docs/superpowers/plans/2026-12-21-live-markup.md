@@ -30,7 +30,7 @@
   - Work only in the `feat/live-markup` worktree the lead names; `cd` there in every command. No new branches or worktrees.
   - Before the first commit: `git config user.email` is `Isaac@4thstreetagency.com` and `git config user.name` is `Isaac Winters`.
   - Builds and tests only through `bash ~/.claude/skills/orchestrating-subagents/scripts/heavy.sh swift test --filter <TypeName>` and `... heavy.sh swift build`. `--filter` matches type and function names, not `@Suite` display names.
-  - Commit only your paths: `git commit -m "<msg>" -- <paths>`. End messages with a blank line and `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
+  - Commit only your paths: `git commit -m "<msg>" -- <paths>`. End messages with a blank line and `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>`.
   - No push, PR, `scripts/install.sh`, app launch, `pkill` or `killall`. The lead installs and runs the live checks.
 
 ## Review Focus
