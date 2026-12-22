@@ -10,6 +10,11 @@ public enum IslandPaths {
         support(home: home).appendingPathComponent("agent-inbox.jsonl")
     }
 
+    /// The Unix socket a waiting `Island --permission` connects to. macOS refuses a socket path of 104 bytes or more.
+    public static func agentSocket(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
+        support(home: home).appendingPathComponent("agent.sock")
+    }
+
     public static func tray(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
         support(home: home).appendingPathComponent("Tray", isDirectory: true)
     }

@@ -47,15 +47,20 @@ public enum AgentHookCompactor {
         "vscode": "com.microsoft.VSCode", "WarpTerminal": "dev.warp.Warp-Stable", "ghostty": "com.mitchellh.ghostty",
     ]
 
+    /// Bundle id of the app a hook's session runs in, when its environment says.
+    public static func app(environment: [String: String]) -> String? {
+        environment["__CFBundleIdentifier"] ?? environment["TERM_PROGRAM"].flatMap { terminalApps[$0] }
+    }
+
     /// Turns Claude Code's hook stdin JSON into one inbox line. Nil when it is not a usable hook event.
     public static func line(fromHookInput data: Data, environment: [String: String], now: Date) -> String? {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let event = object["hook_event_name"] as? String,
               let session = object["session_id"] as? String else { return nil }
-        let app = environment["__CFBundleIdentifier"] ?? environment["TERM_PROGRAM"].flatMap { terminalApps[$0] }
         return AgentHookLine(event: event, session: session, cwd: object["cwd"] as? String ?? "",
                              message: object["message"] as? String, tool: object["tool_name"] as? String,
-                             app: app, time: now, notificationType: object["notification_type"] as? String).encoded()
+                             app: app(environment: environment), time: now,
+                             notificationType: object["notification_type"] as? String).encoded()
     }
 }
 
