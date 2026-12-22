@@ -5,6 +5,11 @@ Each tagged version, newest first. Tester disk images are attached to the matchi
 `scripts/release.sh`. Island needs macOS 15 or later. Test builds are not notarized: testers use Open Anyway in
 System Settings, Privacy and Security.
 
+## Unreleased
+
+- Clicking the recording item in the menu bar now stops the recording and keeps it. Before, it opened controls that
+  only the island at the top can show, so with just the edge rail (a MacBook on its own) nothing happened.
+
 ## 0.10.15 (2026-12-21)
 
 - Dictating to Claude, in the desktop app or Claude Code, no longer pauses breaks as a call. If you have changed the
