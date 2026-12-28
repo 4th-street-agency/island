@@ -5,7 +5,7 @@ Each tagged version, newest first. Tester disk images are attached to the matchi
 `scripts/release.sh`. Island needs macOS 15 or later. Test builds are not notarized: testers use Open Anyway in
 System Settings, Privacy and Security.
 
-## Unreleased
+## 0.10.17 (2026-12-28)
 
 - Live markup while recording. Press ⌥D during a screen recording to open a ring of tools at the pointer: pencil,
   highlighter, arrow, rectangle, ellipse and spotlight, four colours, Keep and Clear. Marks show in the video and fade
