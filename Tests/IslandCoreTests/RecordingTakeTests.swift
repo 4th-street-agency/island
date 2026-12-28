@@ -225,6 +225,18 @@ import Testing
         #expect(plan.duration == t(1))
     }
 
+    @Test func soundFarFromThePicturesIsKeptAndThePictureHeldUntilItEnds() {
+        let frame = CMTime(value: 1, timescale: 30)
+        let plan = RecordingJoin.plan([.init(video: r(0, 2), audio: [.init(range: r(5, 1), format: "a")])])
+        #expect(plan.steps == [
+            .media(part: 0, source: 0, track: .video, range: r(0, 2), at: t(0)),
+            .empty(track: .audio(0), range: r(0, 5)),
+            .media(part: 0, source: 0, track: .audio(0), range: r(5, 1), at: t(5)),
+            .hold(part: 0, range: CMTimeRange(start: t(2) - frame, duration: frame), at: t(2), until: t(6)),
+        ])
+        #expect(plan.duration == t(6))
+    }
+
     @Test func aPartWithNoVideoOrNoLengthIsSkipped() {
         let plan = RecordingJoin.plan([
             .init(video: nil, audio: [.init(range: r(0, 2), format: "a")]),

@@ -94,6 +94,8 @@ final class RecordingFlow: ObservableObject {
     /// asks for the opposite of the first, not of what is recorded now (2026-12-28).
     private var micAsked: Bool?
     private var micPress: Task<Void, Never>?
+    /// One per recording: a press waiting on the permission prompt never acts on a later recording (third audit).
+    private var recordingNumber = 0
 
     func toggleMicrophone() {
         guard isRecording else { return }
@@ -101,17 +103,16 @@ final class RecordingFlow: ObservableObject {
         micAsked = next
         // One press after another, the permission prompt included, so presses land in the order they were made.
         let previous = micPress
+        let number = recordingNumber
         micPress = Task { @MainActor in
             await previous?.value
-            guard isRecording else {
-                if micAsked == next { micAsked = nil }
-                return
-            }
+            let current = { self.isRecording && self.recordingNumber == number }
+            guard current() else { return }
             let allowed = next ? await Self.microphoneAllowed() : true
+            guard current() else { return }
             let changed = allowed ? await recorder.setMicrophone(next) : false
+            guard current() else { return }
             if micAsked == next { micAsked = nil }
-            // A stop that overtook the switch has its own peek.
-            guard isRecording else { return }
             if changed {
                 useMicrophone = next
             } else if !allowed {
@@ -208,6 +209,7 @@ final class RecordingFlow: ObservableObject {
     private func settleMicrophone() {
         micAsked = nil
         micPress = nil
+        recordingNumber += 1
         let status: RecordingInputs.Permission
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .authorized: status = .allowed

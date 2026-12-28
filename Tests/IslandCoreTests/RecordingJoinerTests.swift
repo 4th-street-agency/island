@@ -8,7 +8,10 @@ import Testing
 @Suite(.serialized) struct RecordingJoinerTests {
     /// Writes `seconds` of 64 by 64 H.264 video at 30 fps, with one AAC track per entry of `sound` (its channel count).
     /// `pictures`: seconds of video, when shorter than the sound (a still screen writes no frames).
-    static func writePart(_ url: URL, seconds: Double, sound: [Int], pictures: Double? = nil) async throws {
+    /// `pictures`: seconds of video, when shorter than the sound (a still screen writes no frames); `picturesFrom`: when
+    /// the first frame comes, for a screen still at the start.
+    static func writePart(_ url: URL, seconds: Double, sound: [Int], pictures: Double? = nil,
+                          picturesFrom: Double = 0) async throws {
         try? FileManager.default.removeItem(at: url)
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
         let video = AVAssetWriterInput(mediaType: .video, outputSettings: [
@@ -45,7 +48,7 @@ import Testing
                 CVPixelBufferLockBaseAddress(pixels, [])
                 memset(CVPixelBufferGetBaseAddress(pixels), Int32(frame * 7 % 255), CVPixelBufferGetDataSize(pixels))
                 CVPixelBufferUnlockBaseAddress(pixels, [])
-                _ = adaptor.append(pixels, withPresentationTime: CMTime(value: CMTimeValue(frame), timescale: 30))
+                _ = adaptor.append(pixels, withPresentationTime: CMTime(value: CMTimeValue(frame + Int(picturesFrom * 30)), timescale: 30))
                 frame += 1
             }
         }
@@ -157,6 +160,30 @@ import Testing
         #expect(abs(try await picture.load(.timeRange).duration.seconds - 4) < 0.15)
         let sound = try #require(try await asset.loadTracks(withMediaType: .audio).first)
         #expect(abs(try await sound.load(.timeRange).duration.seconds - 4) < 0.1)
+    }
+
+    /// The screen was still when the microphone came on: the part's first frame comes late. The picture before it is
+    /// held, never a stretch with no picture (third audit, 2026-12-28).
+    @Test func aStillScreenAfterAPressShowsTheLastPicture() async throws {
+        let folder = try Self.folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let parts = (0..<2).map { folder.appendingPathComponent("Island Recording l part \($0 + 1).mp4") }
+        try await Self.writePart(parts[0], seconds: 2, sound: [])
+        try await Self.writePart(parts[1], seconds: 2, sound: [1], pictures: 1, picturesFrom: 1)
+        let destination = folder.appendingPathComponent("Island Recording l.mp4")
+        var lines: [String] = []
+        let result = await RecordingJoiner.join(parts, into: destination, through: folder.appendingPathComponent("Joining l.mp4"),
+                                                log: { lines.append($0) })
+        #expect(result.files == [destination], "\(lines)")
+        let asset = AVURLAsset(url: destination)
+        #expect(abs(try await Self.describe(destination).seconds - 4) < 0.1)
+        let picture = try #require(try await asset.loadTracks(withMediaType: .video).first)
+        let gaps = try await picture.load(.segments).filter(\.isEmpty)
+        #expect(gaps.isEmpty, "\(gaps.map { $0.timeMapping.target })")
+        let generator = AVAssetImageGenerator(asset: asset)
+        for second in [0.5, 1.5, 2.2, 2.8, 3.5] {
+            _ = try await generator.image(at: CMTime(seconds: second, preferredTimescale: 600))
+        }
     }
 
     @Test func aPartWithoutSoundLeavesSilence() async throws {

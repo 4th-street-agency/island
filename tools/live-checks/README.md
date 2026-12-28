@@ -8,6 +8,7 @@ while nobody is using it.
 | `markup-recording.sh` | Records a real clip while live markup draws twice, then prints the video's length next to the recorder's log. |
 | `markup-debug.patch` | Two debug commands the script needs, to start drawing without a key press. Never commit the change it makes. |
 | `mic-recording.sh` | Records a real clip, presses Mic at 3 s and 7 s, then prints the video's and the sound's lengths. Records the room: only with the person at the Mac agreeing. |
+| `clip-info.swift` | Reads a clip with AVFoundation: length, the video's edits, whether a picture decodes every half second, loudness per second for each sound track. No ffmpeg needed. |
 | `segment-probe.swift` | One stream, two recording output swaps around a configuration change, as the Mic button does. No microphone. |
 | `recorder-probe.swift` | Six small recordings at once, each with a different change at 2 s. Shows which changes end the file early. |
 | `windows.swift` | Lists Island's windows on screen, with level and sharing, plus the pointer and the app in front. |

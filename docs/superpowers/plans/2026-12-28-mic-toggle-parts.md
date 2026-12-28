@@ -72,7 +72,21 @@ around the configuration change. IslandCore owns the bookkeeping (`RecordingTake
   a first part that does not play moves aside before the join takes its name, Mic presses run one after another with
   the permission prompt. Left: a crash mid-join leaves a "Joining ..." file the sweep does not remove (nit).
 
-## Live checks (on the MacBook, with Isaac there and his OK; not run yet)
+- [x] Third audit on cdff739: PASS WITH FINDINGS. Fixed after it: a part whose first frame comes late (still screen
+  after a press) now holds the last picture instead of showing none (the loader reads pictures from the video's edits,
+  not its `timeRange`; a real-file test fails on the old loader); a Mic press waiting on the permission prompt, or
+  queued in the recorder, never acts on a later recording; a test for sound far from the pictures. Measured by the
+  audit: the export merges repeated frames (2 edits for a 302 s still stretch); the join takes 0.4 s for a 300 s still
+  stretch and 6.5 s for 1800 s (left as is). `clip-info.swift` replaces ffmpeg in L2, which the mini lacks.
+
+## Live checks (not run yet)
+
+Isaac, 2026-12-28: "run the test on the mini tonight at 6 pm". His OK covers installing this branch on the Mac mini and
+running the checks there; not merge, release, the MacBook or `~/.claude/settings.json`. On the mini, L1 cannot run
+(the agent's process has no Screen Recording permission) and L3 needs his hands. L2 needs Island itself to hold Screen
+Recording and Microphone on the mini, which could not be read from here; the script stops and says so if either is
+missing. A build from this branch keeps the grants: same bundle id and the same Apple Development certificate.
+
 
 - [ ] L1 `tools/live-checks/segment-probe.swift`: one stream, system sound on, two output swaps 2 s apart. Expected:
   three parts, each about 2 s, none `FAILED`, no `STREAM STOPPED`. Records no microphone.

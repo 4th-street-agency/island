@@ -120,8 +120,11 @@ final class ScreenRecorder: NSObject {
     /// change at a time. False if the microphone did not change; the recording goes on either way.
     func setMicrophone(_ on: Bool) async -> Bool {
         let previous = micChange
+        let asked = session
         let change = Task { @MainActor () -> Bool in
             _ = await previous?.value
+            // Asked during an earlier recording: never applied to a later one.
+            guard asked == session else { return false }
             return await switchMicrophone(on)
         }
         micChange = change

@@ -107,7 +107,7 @@ public enum RecordingJoiner {
         guard let (playable, duration) = try? await asset.load(.isPlayable, .duration),
               RecordingFile.plays(isPlayable: playable, seconds: duration.seconds),
               let video = try? await asset.loadTracks(withMediaType: .video).first,
-              let videoRange = try? await video.load(.timeRange)
+              let videoRange = await pictures(of: video)
         else { return nil }
         var tracks: [AVAssetTrack] = []
         var layout: [RecordingJoin.Audio] = []
@@ -117,6 +117,17 @@ public enum RecordingJoiner {
             layout.append(RecordingJoin.Audio(range: range, format: format(formats)))
         }
         return Loaded(url: url, asset: asset, video: video, audio: tracks, layout: RecordingJoin.Part(video: videoRange, audio: layout))
+    }
+
+    /// Where a video track really has pictures: from its first to its last edit with media. Its `timeRange` also
+    /// counts an empty stretch before the first frame (a still screen at the start of a part writes none), which would
+    /// leave no picture after a Mic press instead of the last one held (third audit, 2026-12-28).
+    private static func pictures(of track: AVAssetTrack) async -> CMTimeRange? {
+        guard let range = try? await track.load(.timeRange) else { return nil }
+        guard let segments = try? await track.load(.segments) else { return range }
+        let filled = segments.filter { !$0.isEmpty }.map(\.timeMapping.target)
+        guard let first = filled.first, let last = filled.last else { return nil }
+        return CMTimeRange(start: first.start, end: last.end)
     }
 
     /// "format-rate-channels", so sound of one kind shares a track and the microphone next to system sound does not.
