@@ -5,15 +5,36 @@ below are done.
 
 ## Where things stand
 
-- **0.10.17 is released** (c7b84b3, tag v0.10.17) and installed on this Mac. It adds live markup: ⌥D during a recording,
+- **0.10.17 is released** (c7b84b3, tag v0.10.17) and installed on Isaac's MacBook Pro. It adds live markup: ⌥D during a recording,
   a ring of tools, shortcut keys and a label. 1452 tests pass on main.
 - Two real recordings with drawing kept their full length: 12.99 s recorded and 12.99 s of video with sound off, 11.5 s
   recorded, 11.6 s of video and 11.5 s of sound with system audio on. The microphone was off in both.
 - Approve and deny agent prompts is built and waiting (section 1). No agent or test is running.
 
+## Working from the Mac mini
+
+This handoff was written on the MacBook Pro. Isaac moved the work to the mini the same day (checked over SSH,
+2026-12-28).
+
+- `~/Projects/Island` on the mini is a fresh clone. The older one is `~/Projects/_old-Island-2026-12-28`, and the
+  nightly Improvement Loop, which is paused, points at that one.
+- For approve and deny: `git worktree add ../Island-approve feat/agent-approve`.
+- The mini runs Island 0.7.0, not 0.10.17. Its Apple Development certificate is there, so builds can be signed.
+- Git and `gh` need the login keychain, which plain SSH cannot read. Over SSH, run them in the `hs` tmux server.
+- Code and tests are fine on the mini. Live checks belong on the Mac where Isaac is sitting, which is normally the
+  MacBook. Ask him before installing anywhere.
+
+**Settings trap.** The MacBook copies `~/.claude/settings.json` to the mini every hour, one way
+(`bin/sync-sources` in home-server). For approve and deny that means:
+
+- Turning the switch on at the mini is undone within the hour.
+- Turning it on at the MacBook also adds the hook on the mini. Any Island there without approve and deny, 0.10.17
+  included, does not know the hook, and permission prompts on the mini would hang for up to 10 minutes. Before the test,
+  agree with Isaac how to handle this: pause that sync, or install the same build on both Macs.
+
 ## 1. Approve and deny agent prompts: built, not tried for real
 
-Branch `feat/agent-approve` (da35d35), checked out at `~/Projects/Island-approve`. Isaac approved the build. He has
+Branch `feat/agent-approve` (da35d35), checked out on the MacBook at `~/Projects/Island-approve`. Isaac approved the build. He has
 **not** approved the merge.
 
 When a Claude Code session asks for permission, a card in Island shows the request with Allow, Allow for this session,
@@ -92,16 +113,16 @@ Accepted for now: on French, Russian and Greek keyboards some of the ring's keys
 |---|---|
 | `feat/agent-approve` | Section 1. Pushed. |
 | `docs/notch-apps` | One document, not merged. Pushed. |
-| `feat/improvement-loop` | Another project's work, at `~/Projects/Island-loop`. Leave it alone. |
+| `feat/improvement-loop` | Another project's work, only on the MacBook at `~/Projects/Island-loop`. Not pushed. Leave it alone. |
 | `feat/trackpad-*`, `fix/trackpad-gestures-live` | Trackpad work that went into main as pull requests and shipped in 0.10.13. Check before deleting. |
 | Other local `feat/` and `fix/` branches | Already merged. |
 
 ## Test tools
 
 - `tools/live-checks/`: records a real clip while drawing and compares lengths. Has its own README.
-- `~/Projects/Island-handoff-2026-12-28/`: this Mac only, not in git. Offscreen test drivers for the permission card and
+- `~/Projects/Island-handoff-2026-12-28/`: on the MacBook only, not in git. Offscreen test drivers for the permission card and
   live markup, plus pictures of both. The scripts point at a temporary folder that may be gone, so treat them as examples.
-- Review output: `~/.cache/verify/runs/20261228-*`.
+- Review output, on the MacBook: `~/.cache/verify/runs/20261228-*`.
 
 ## Prompt for the next session
 
