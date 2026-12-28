@@ -49,7 +49,6 @@ final class CaptureFeature: ObservableObject, IslandFeature {
             self?.applyShortcuts()
         }
         markup.onMarksShown = { [weak self] in self?.recording.marksShown() }
-        markup.showsRecordedCursor = { [weak self] shown in self?.recording.setShowsCursor(shown) }
         markup.holdEscape = { [weak self] handler in self?.hotkeys.setEscape(handler) }
         hub.everySecond { [weak self] now in
             guard let self, self.card != nil, self.policy.shouldClose(at: now) else { return }

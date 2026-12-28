@@ -23,7 +23,7 @@
 - Windows: both are borderless `NSPanel`s with `.nonactivatingPanel`, `canBecomeKey` true, `hidesOnDeactivate = false`, `isOpaque = false`, `backgroundColor = .clear`, `hasShadow = false`, `collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]`. Never call `NSApp.activate()`: full screen Spaces and the app in front stay put, and Island's own layer 0 windows (Settings, the editor), which the recording includes, never jump forward.
   - Marks window: level `NSWindow.Level.mainMenu.rawValue - 1` (above the Dock, below the menu bar and the island, so the menu bar stop control and the island stay clickable while drawing), identifier `ScreenRecorder.includedWindowIdentifier`. `ScreenRecorder.filter` (ScreenRecorder.swift:151-152) builds a `Set` of every visible window with that identifier, so the marks window and the face bubble are both recorded.
   - Ring window: level `.popUpMenu`, no identifier, `sharingType = .none`.
-- While drawing: the marks window takes the mouse and the keyboard, `NSCursor.crosshair`, and the recorded pointer is hidden (`SCStreamConfiguration.showsCursor = false`) so the crosshair is not in the MP4.
+- While drawing: the marks window takes the mouse and the keyboard, `NSCursor.crosshair`. The crosshair is in the MP4. Live markup never changes the stream's configuration: on macOS 27.3 a real change through `updateConfiguration` ends the recording file at once, with no error (measured 2026-12-28; the first build hid the pointer that way and lost the rest of the video). Sending the same filter again with `updateContentFilter` did not end it; a filter that really changes was not measured on its own, so O11 covers it.
 - Every `Logger` interpolation a live check reads is `privacy: .public`.
 - Comments cite the owner and date in the house style, for example `/// Live markup (Isaac 2026-12-21: "live annotation", "fading marks").` No em or en dashes anywhere: code, comments, user strings, commit messages, CHANGELOG.
 - Workflow:
@@ -200,19 +200,17 @@ Subagent-driven execution runs T1 to T9 in order. Lanes may run at once: their f
 - [ ] **Step 4: Run** `heavy.sh swift test --filter LiveMarkupSessionTests`, then `--filter LiveMarksTests` and `--filter MarkupRingTests`. Expected: pass.
 - [ ] **Step 5: Commit** `feat(capture): live markup modes`.
 
-### Task 6: Recording hooks (live, filter refresh, recorded pointer)
+### Task 6: Recording hooks (live, filter refresh)
 
 **Files:**
-- Modify: `Sources/Island/Features/Capture/CaptureRecording.swift`, `Sources/Island/Features/Capture/ScreenRecorder.swift`
+- Modify: `Sources/Island/Features/Capture/CaptureRecording.swift`, `Sources/Island/Features/Capture/ScreenRecorder.swift` (filter refreshes run one after another)
 
 **Interfaces:**
 - Produces:
   - `RecordingFlow.onLiveChanged: ((display: CaptureDisplay, rect: CGRect?)?) -> Void`: the recorded display and area when the phase enters `.recording`, nil when it leaves it, by any path.
   - `RecordingFlow.marksShown()`: calls `recorder.refreshFilter()` now and once more 0.5 s later (in case `SCShareableContent` has not seen the new window yet).
-  - `RecordingFlow.setShowsCursor(_ shown: Bool)`.
-  - `ScreenRecorder.setShowsCursor(_ shown: Bool) async -> Bool`.
 
-- [ ] **Step 1: Implement.** No new IslandCore property: the existing `RecordingFlow.isRecording` (CaptureRecording.swift:47) is the live test. Give `machine` a `didSet` that compares `if case .recording = oldValue.phase` with `isRecording` and, when they differ, calls `onLiveChanged(isRecording ? target : nil)`. This one hook covers stop, discard, a stream failure (the menu bar stop control, a display going away) and quit. Comment it with the spec's anti-goal ("never leave Isaac stuck in drawing mode", 2026-12-21). `ScreenRecorder.setShowsCursor` mirrors `setMicrophone`: set `configuration.showsCursor`, `updateConfiguration`, revert on failure, log `record.cursor \(shown, privacy: .public)`. `RecordingFlow.setShowsCursor` runs it in a `Task` and does nothing while not recording. The second `refreshFilter` is a `DispatchQueue.main.asyncAfter(deadline: .now() + 0.5)` that `refreshFilter`'s own `isRecording` guard makes harmless after a stop.
+- [ ] **Step 1: Implement.** No new IslandCore property: the existing `RecordingFlow.isRecording` (CaptureRecording.swift:47) is the live test. Give `machine` a `didSet` that compares `if case .recording = oldValue.phase` with `isRecording` and, when they differ, calls `onLiveChanged(isRecording ? target : nil)`. This one hook covers stop, discard, a stream failure (the menu bar stop control, a display going away) and quit. Comment it with the spec's anti-goal ("never leave Isaac stuck in drawing mode", 2026-12-21). The second `refreshFilter` is a `DispatchQueue.main.asyncAfter(deadline: .now() + 0.5)` that `refreshFilter`'s own `isRecording` guard makes harmless after a stop.
 - [ ] **Step 2: Run** `heavy.sh swift build`, then `heavy.sh swift test --filter RecordingTests`. Expected: clean, pass. (The hook is checked live in L2 and L5.)
 - [ ] **Step 3: Commit** `feat(capture): recording tells when it goes live`.
 
@@ -280,11 +278,11 @@ Subagent-driven execution runs T1 to T9 in order. Lanes may run at once: their f
 - Consumes: everything above; `CaptureFeature.screen(for:)`, `CaptureOverlayController.frontmostOtherApp()`, `CaptureGeometry.localRect(_:on:)`.
 - Produces:
   - `HotkeyCenter.setEscape(_ handler: (() -> Void)?) -> Bool`: registers keyCode 53 with no modifiers under its own `EventHotKeyID` (id `0xE5C0`, outside the action range) and a separate `EventHotKeyRef` that `register(_:)` never touches; nil unregisters. `fire` sends that id to the handler. Returns false if Carbon refuses.
-  - `@MainActor final class LiveMarkupController: LiveMarksSource` with `var onMarksShown: () -> Void`, `var showsRecordedCursor: (Bool) -> Void`, `var holdEscape: ((() -> Void)?) -> Void`, `func start(on display: CaptureDisplay, area: CGRect?)`, `func stop()`, `func shortcut()`, `func debug(_ command: String)`.
+  - `@MainActor final class LiveMarkupController: LiveMarksSource` with `var onMarksShown: () -> Void`, `var holdEscape: ((() -> Void)?) -> Void`, `func start(on display: CaptureDisplay, area: CGRect?)`, `func stop()`, `func shortcut()`, `func debug(_ command: String)`.
 
 - [ ] **Step 1: Implement `HotkeyCenter.setEscape`** as above, with a comment citing the stuck-drawing anti-goal (2026-12-21).
 - [ ] **Step 2: Implement the controller.** `start`: look up the screen with `CaptureFeature.screen(for: display.id)`; if it is nil (the display was unplugged), log `markup.noScreen` and stay off (`shortcut()` does nothing). Else: session from `Prefs.string(.captureMarkupTool)`, `Prefs.int(.captureMarkupColor)`, `Prefs.bool(.captureMarkupKeep)`; a `LiveMarksWindow` on that screen, `orderFrontRegardless()`, then `onMarksShown()`. Keep the area (`CaptureGeometry.localRect(area, on: display)`, or the whole display) for `debug`. Every session change goes through one `apply(from old: LiveMarkupSession, removed: Bool)`:
-  - `capturesPointer` changed: set `marksView.capturesPointer`, `showsRecordedCursor(!capturesPointer)`.
+  - `capturesPointer` changed: set `marksView.capturesPointer`.
   - `holdsEscape` changed: `holdEscape(holds ? { [weak self] in self?.escape() } : nil)`.
   - ring opened: `MarkupRingWindow.show(center: MarkupRing.center(pointer: NSEvent.mouseLocation, visibleFrame: screen.visibleFrame), ...)`; closed: `dismiss()`; still open: `update`. Drawing (ring closed): `marksWindow.makeKeyAndOrderFront(nil)`.
   - focus: never `NSApp.activate()`. Leaving `.idle`, remember `previousApp = CaptureOverlayController.frontmostOtherApp()`. Back to `.idle`: if Island took focus (`NSApp.isActive`, or `NSApp.keyWindow` is the marks or ring window), `previousApp?.activate()`; then clear `previousApp`.
@@ -293,8 +291,8 @@ Subagent-driven execution runs T1 to T9 in order. Lanes may run at once: their f
   
   Focus loss: the ring's `onLostKey` runs on the next main loop turn (`DispatchQueue.main.async`, so a click on the marks view has been handled) and calls `session.ringLostKey(toMarks: marksWindow.isKeyWindow)`; the marks window's `resignKey` calls `session.marksLostKey()`; `NSApplication.didResignActiveNotification` calls `session.escape()`. A screen parameters change while started: `session.escape()` and reframe the marks window to the screen's frame, or `stop()` if the screen is gone.
 
-  `stop()`: tear down both windows (even mid-stroke or with the ring open), `holdEscape(nil)`, `NSCursor.arrow.set()`, give focus back as above, no `showsRecordedCursor` call (the stream is stopping). `debug`: `ring` is `shortcut()`, `keep` is `choose(.keep)`, `clear` is `choose(.clear)`, `close` is `escape()`, `sample` adds with `session.add(_:now:)` one mark per ring tool at fixed fractions of the recorded area (not the screen), in the ring colours, logged `markup.sample`.
-- [ ] **Step 3: Wire `CaptureFeature`.** Own `let markup = LiveMarkupController()`. In `init`: `recording.onLiveChanged = { [weak self] live in if let live { self?.markup.start(on: live.display, area: live.rect) } else { self?.markup.stop() }; self?.applyShortcuts() }`, `markup.onMarksShown = { [weak self] in self?.recording.marksShown() }`, `markup.showsRecordedCursor = { [weak self] in self?.recording.setShowsCursor($0) }`, `markup.holdEscape = { [weak self] handler in _ = self?.hotkeys.setEscape(handler) }`. `perform`: `case .markup: if recording.isRecording { markup.shortcut() }`.
+  `stop()`: tear down both windows (even mid-stroke or with the ring open), `holdEscape(nil)`, `NSCursor.arrow.set()`, give focus back as above. `debug`: `ring` is `shortcut()`, `keep` is `choose(.keep)`, `clear` is `choose(.clear)`, `close` is `escape()`, `sample` adds with `session.add(_:now:)` one mark per ring tool at fixed fractions of the recorded area (not the screen), in the ring colours, logged `markup.sample`.
+- [ ] **Step 3: Wire `CaptureFeature`.** Own `let markup = LiveMarkupController()`. In `init`: `recording.onLiveChanged = { [weak self] live in if let live { self?.markup.start(on: live.display, area: live.rect) } else { self?.markup.stop() }; self?.applyShortcuts() }`, `markup.onMarksShown = { [weak self] in self?.recording.marksShown() }`, `markup.holdEscape = { [weak self] handler in _ = self?.hotkeys.setEscape(handler) }`. `perform`: `case .markup: if recording.isRecording { markup.shortcut() }`.
 - [ ] **Step 4: Debug route.** In `DebugRouter`, beside `record`: `markup=ring|keep|clear|close|sample` calls `capture.markup.debug(_:)` (does nothing unless recording). Comment it like the neighbouring routes.
 - [ ] **Step 5: Changelog.** Under `## Unreleased` in `CHANGELOG.md` (create the heading above `## 0.10.15 (2026-12-21)`), add: "- Live markup while recording. Press ⌥D during a screen recording to open a ring of tools at the pointer: pen, highlighter, arrow, rectangle, ellipse and spotlight, four colours, Keep and Clear. Marks show in the video and fade 3 seconds after you draw them, unless Keep is on. Esc stops drawing and ⌘Z removes the last mark. Change the shortcut in Settings, Capture."
 - [ ] **Step 6: Run the full gate:** `heavy.sh swift test` and `heavy.sh swift build`. Expected: every test passes (report the count), clean build, and a search for U+2014 and U+2013 over the files this plan touched finds nothing.
@@ -319,6 +317,7 @@ The owner's pointer is never moved and no synthetic input is sent. **[Lead, owne
 - [ ] O6 [Owner's hands] While drawing, ⌥D reopens the ring; ⌥D again goes back to drawing; ⌥D then Esc ends drawing. With the ring reopened, a click outside it closes the ring and draws nothing.
 - [ ] O7 [Owner's hands] Stop while drawing, mid-stroke, three ways (⌥⇧7, the island's Stop, the menu bar stop control): both windows go, the pointer is normal, nothing is stuck.
 - [ ] O8 [Owner's hands] A full screen app in its own Space: the ring and marks show over it.
-- [ ] O9 [Owner's hands] Watch the MP4: marks are in it; the ring and the crosshair are not; the pointer is hidden while drawing and back after Esc; no faded, undone or cleared mark lingers.
+- [ ] O9 [Owner's hands] Watch the MP4: it is as long as the recording was; marks and the crosshair are in it; the ring and the label are not; no faded, undone or cleared mark lingers.
 - [ ] O10 [Owner's hands] While drawing, click the island, then a notification banner, then another display: drawing ends each time, or Esc still ends it.
+- [ ] O11 [Owner's hands, then Lead] The length check, first of all: in a real recording of 10 s or more, draw within the first seconds, Esc, draw again, then stop. The MP4's length matches the time from `record.started` to the stop within half a second, and the last seconds are in it. This also covers the filter refreshes when drawing ends.
 - [ ] **Rollback.** After the checks, if `feat/live-markup` is not merged, reinstall from `main` with `bash scripts/install.sh` run in the main checkout.

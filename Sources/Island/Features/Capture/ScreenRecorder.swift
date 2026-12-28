@@ -25,6 +25,8 @@ final class ScreenRecorder: NSObject {
     private var stream: SCStream?
     private var output: SCRecordingOutput?
     private var display: SCDisplay?
+    /// A real change through `updateConfiguration` ends the recording file at once, with no error, on macOS 27.3
+    /// (measured 2026-12-28).
     private var configuration: SCStreamConfiguration?
     private var fileURL: URL?
     /// Set when the stream stops by itself; `stop()` then waits for the file instead of stopping it again.
@@ -59,7 +61,6 @@ final class ScreenRecorder: NSObject {
         streamEnded = false
         outputFinished = false
         lastError = nil
-        optionChange = nil
         filterChange = nil
         let output = SCRecordingOutput(configuration: recording, delegate: self)
         let stream = SCStream(filter: Self.filter(for: scDisplay, in: content), configuration: config, delegate: self)
@@ -80,41 +81,17 @@ final class ScreenRecorder: NSObject {
     /// Turns the microphone off or on in a running recording (the controls card's Mic button). False if the stream
     /// would not take the change.
     func setMicrophone(_ on: Bool) async -> Bool {
-        await setOption(\.captureMicrophone, to: on, name: "microphone").value
-    }
-
-    /// Shows or hides the pointer in a running recording (live markup hides its crosshair, Isaac 2026-12-21). Queued
-    /// before it returns, so a hide and a show right after it land in that order. False if the stream would not take it.
-    @discardableResult
-    func setShowsCursor(_ shown: Bool) -> Task<Bool, Never> {
-        setOption(\.showsCursor, to: shown, name: "cursor")
-    }
-
-    /// The change being sent to the stream; the next one waits for it. A click on Mic while drawing changes the
-    /// microphone and the pointer at once, on the one configuration (2026-12-22).
-    private var optionChange: Task<Bool, Never>?
-
-    private func setOption(_ option: ReferenceWritableKeyPath<SCStreamConfiguration, Bool>, to value: Bool,
-                           name: String) -> Task<Bool, Never> {
-        let previous = optionChange
-        let current = session
-        let change = Task { @MainActor () -> Bool in
-            _ = await previous?.value
-            guard isRecording, current == session, let stream, let configuration else { return false }
-            let before = configuration[keyPath: option]
-            configuration[keyPath: option] = value
-            do {
-                try await stream.updateConfiguration(configuration)
-                log.info("record.\(name, privacy: .public) \(value, privacy: .public)")
-                return true
-            } catch {
-                configuration[keyPath: option] = before
-                log.error("record.\(name, privacy: .public)Failed \(String(describing: error), privacy: .public)")
-                return false
-            }
+        guard isRecording, let stream, let configuration else { return false }
+        configuration.captureMicrophone = on
+        do {
+            try await stream.updateConfiguration(configuration)
+            log.info("record.microphone \(on, privacy: .public)")
+            return true
+        } catch {
+            configuration.captureMicrophone = !on
+            log.error("record.microphoneFailed \(String(describing: error), privacy: .public)")
+            return false
         }
-        optionChange = change
-        return change
     }
 
     /// The filter refresh under way; the next one waits for it and then reads the windows afresh, so an older read never

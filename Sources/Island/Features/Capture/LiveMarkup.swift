@@ -13,8 +13,6 @@ import os
 final class LiveMarkupController: LiveMarksSource {
     /// The marks window came on screen: the recording must take it in.
     var onMarksShown: () -> Void = {}
-    /// Whether the pointer is in the video.
-    var showsRecordedCursor: (Bool) -> Void = { _ in }
     /// Holds Esc as a hotkey with a handler, lets it go with nil.
     var holdEscape: ((() -> Void)?) -> Void = { _ in }
 
@@ -83,8 +81,6 @@ final class LiveMarkupController: LiveMarksSource {
         hintWindow?.tearDown()
         hintWindow = nil
         let wasIdle = session.mode == .idle
-        // Only matters when the display went and the recording goes on: a stream that is stopping ignores it.
-        if session.mode.capturesPointer { showsRecordedCursor(true) }
         session.escape()
         holdEscape(nil)
         let hadKeyboard = marks.hasKeyboard || ring.hasKeyboard
@@ -150,8 +146,8 @@ final class LiveMarkupController: LiveMarksSource {
         apply(from: old, removed: removed)
     }
 
-    /// Brings the windows, Esc, the recorded pointer and the preferences in line with the session. Moving the keyboard
-    /// between the windows reports lost keys back here; those find the mode already changed and do nothing.
+    /// Brings the windows, Esc and the preferences in line with the session. Moving the keyboard between the windows
+    /// reports lost keys back here; those find the mode already changed and do nothing.
     private func apply(from old: LiveMarkupSession, removed: Bool) {
         guard let marks = marksWindow, let ring = ringWindow, let screen = CaptureFeature.screen(for: displayID) else {
             // The display is gone and drawing would have no way to show it: let everything go, from what was applied.
@@ -167,7 +163,6 @@ final class LiveMarkupController: LiveMarksSource {
         if mode.capturesPointer != old.mode.capturesPointer {
             marks.takesKeyboard = mode.capturesPointer
             marks.marksView.capturesPointer = mode.capturesPointer
-            showsRecordedCursor(!mode.capturesPointer)
         }
         if mode != .drawing { hintWindow?.hide() }
         if mode.ringIsOpen {
