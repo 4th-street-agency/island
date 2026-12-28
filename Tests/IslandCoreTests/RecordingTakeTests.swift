@@ -11,7 +11,10 @@ import Testing
         #expect(RecordingTake.partName(name, index: 0) == name)
         #expect(RecordingTake.partName(name, index: 1) == "Island Recording 2026-12-28 at 14.05.00 part 2.mp4")
         #expect(RecordingTake.partName(name, index: 2) == "Island Recording 2026-12-28 at 14.05.00 part 3.mp4")
-        #expect(RecordingTake(name: name).joinedName == "Island Recording 2026-12-28 at 14.05.00 joined.mp4")
+        // The join in progress is never taken for a recording: a crash there leaves the parts, recovered once.
+        let joining = RecordingTake(name: name).joinedName
+        #expect(joining == "Joining Island Recording 2026-12-28 at 14.05.00.mp4")
+        #expect(!RecordingRecovery.isCandidate(name: joining, modified: .distantPast, now: Date()))
         // The launch sweep recovers parts a crash left behind.
         #expect(RecordingRecovery.isCandidate(name: RecordingTake.partName(name, index: 1), modified: .distantPast, now: Date()))
     }
@@ -169,6 +172,31 @@ import Testing
         #expect(plan.steps.last == .media(part: 2, source: 0, track: .audio(0), range: r(0, 1), at: t(4)))
     }
 
+    @Test func roundingNeverLetsSoundOverlapTheNextPart() {
+        // A tick past the part's end, as mixed timescales can round.
+        let tick = CMTime(value: 1, timescale: 48_000)
+        let plan = RecordingJoin.plan([
+            .init(video: r(0, 2), audio: [.init(range: CMTimeRange(start: .zero, duration: t(2) + tick), format: "a")]),
+            .init(video: r(0, 1), audio: [.init(range: r(0, 1), format: "a")]),
+        ])
+        var ends: CMTime = .zero
+        for case let .media(_, _, .audio(0), range, at) in plan.steps {
+            #expect(at >= ends)
+            ends = at + range.duration
+        }
+        #expect(ends <= t(3))
+    }
+
+    @Test func timesThatAreNotNumbersAreSkipped() {
+        let plan = RecordingJoin.plan([
+            .init(video: CMTimeRange(start: .zero, duration: .indefinite), audio: []),
+            .init(video: CMTimeRange(start: .invalid, duration: t(1)), audio: []),
+            .init(video: r(0, 1), audio: [.init(range: CMTimeRange(start: .zero, duration: .indefinite), format: "a")]),
+        ])
+        #expect(plan.steps == [.media(part: 2, source: 0, track: .video, range: r(0, 1), at: t(0))])
+        #expect(plan.duration == t(1))
+    }
+
     @Test func aPartWithNoVideoOrNoLengthIsSkipped() {
         let plan = RecordingJoin.plan([
             .init(video: nil, audio: [.init(range: r(0, 2), format: "a")]),
@@ -200,7 +228,10 @@ import Testing
 
     @Test func partsThatCouldNotBeJoinedSaySo() {
         #expect(RecordingTake.unjoinedPeek(parts: 3) == ("Saved in 3 parts", "They could not be joined"))
-        for text in [RecordingTake.unjoinedPeek(parts: 2).title, RecordingStopReason.endedEarly.peek(kept: true).title] {
+        #expect(RecordingTake.lostPeek(lost: 1) == ("Part of the recording was lost", "One part could not be read"))
+        #expect(RecordingTake.lostPeek(lost: 2).subtitle == "2 parts could not be read")
+        for text in [RecordingTake.unjoinedPeek(parts: 2).title, RecordingStopReason.endedEarly.peek(kept: true).title,
+                     RecordingTake.lostPeek(lost: 2).title] {
             #expect(!text.contains("\u{2014}") && !text.contains("\u{2013}"))
         }
     }

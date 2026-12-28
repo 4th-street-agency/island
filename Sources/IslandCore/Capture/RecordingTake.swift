@@ -33,8 +33,9 @@ public struct RecordingTake: Equatable, Sendable {
         return "\(stem(name)) part \(index + 1).mp4"
     }
 
-    /// Where the join is written before it takes the recording's name.
-    public var joinedName: String { "\(Self.stem(name)) joined.mp4" }
+    /// Where the join is written before it takes the recording's name. Not "Island Recording ...", so the launch sweep
+    /// never recovers a half written join next to the parts it came from.
+    public var joinedName: String { "Joining \(name)" }
 
     public var needsJoin: Bool { parts.count > 1 }
 
@@ -76,6 +77,11 @@ public struct RecordingTake: Equatable, Sendable {
     /// The peek when the parts could not be joined: none is lost, they are in the tray side by side.
     public static func unjoinedPeek(parts: Int) -> (title: String, subtitle: String) {
         ("Saved in \(parts) parts", "They could not be joined")
+    }
+
+    /// The peek when a part did not play and was left out of the recording (audit, 2026-12-28).
+    public static func lostPeek(lost: Int) -> (title: String, subtitle: String) {
+        ("Part of the recording was lost", lost == 1 ? "One part could not be read" : "\(lost) parts could not be read")
     }
 
     private static func stem(_ name: String) -> String {
@@ -133,12 +139,13 @@ public enum RecordingJoin {
         var ends: [CMTime] = []
         var cursor = CMTime.zero
         for (index, part) in parts.enumerated() {
-            guard let video = part.video, video.duration > .zero else { continue }
+            guard let video = part.video, video.isUsable, video.duration > .zero else { continue }
             steps.append(.media(part: index, source: 0, track: .video, range: video, at: cursor))
             var used: Set<Int> = []
             for (source, audio) in part.audio.enumerated() {
-                let cut = audio.range.intersection(video)
-                guard cut.duration > .zero else { continue }
+                guard audio.range.isUsable else { continue }
+                var cut = audio.range.intersection(video)
+                guard cut.isUsable, cut.duration > .zero else { continue }
                 let slot: Int
                 if let shared = formats.indices.first(where: { formats[$0] == audio.format && !used.contains($0) }) {
                     slot = shared
@@ -148,7 +155,14 @@ public enum RecordingJoin {
                     slot = formats.count - 1
                 }
                 used.insert(slot)
-                let at = cursor + (cut.start - video.start)
+                var at = cursor + (cut.start - video.start)
+                // Rounding between timescales can leave the last part's sound a tick long: never overlap it.
+                if ends[slot] > at {
+                    let overlap = ends[slot] - at
+                    guard cut.duration > overlap else { continue }
+                    cut = CMTimeRange(start: cut.start + overlap, duration: cut.duration - overlap)
+                    at = ends[slot]
+                }
                 if ends[slot] < at {
                     steps.append(.empty(track: .audio(slot), range: CMTimeRange(start: ends[slot], end: at)))
                 }
@@ -159,4 +173,9 @@ public enum RecordingJoin {
         }
         return Plan(steps: steps, audioTracks: formats.count, duration: cursor)
     }
+}
+
+private extension CMTimeRange {
+    /// A real range: start and length are numbers (not invalid, indefinite or infinite).
+    var isUsable: Bool { isValid && start.isNumeric && duration.isNumeric }
 }

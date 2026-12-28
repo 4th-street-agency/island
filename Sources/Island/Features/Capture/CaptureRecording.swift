@@ -61,8 +61,10 @@ final class RecordingFlow: ObservableObject {
     /// Whether `url` is a file of the recording under way (its parts and their join), which the leftover sweep never
     /// touches.
     func isCurrent(_ url: URL) -> Bool {
-        isActive && (url == fileURL || recorder.files.contains(url))
+        isActive && (url == fileURL || recorder.files.contains(url) || finishingFiles.contains(url))
     }
+    /// The finished recording's files while they go into the tray.
+    private var finishingFiles: [URL] = []
 
     /// Run once nothing is recording or being written (the quit waits on it).
     private var idleWaiters: [() -> Void] = []
@@ -88,13 +90,36 @@ final class RecordingFlow: ObservableObject {
         publish(Date())
     }
 
+    /// What the last Mic press asked for, until the recorder has done it: a second press while a switch is under way
+    /// asks for the opposite of the first, not of what is recorded now (2026-12-28).
+    private var micAsked: Bool?
+
     func toggleMicrophone() {
         guard isRecording else { return }
-        let next = !useMicrophone
+        let next = !(micAsked ?? useMicrophone)
+        micAsked = next
         Task { @MainActor in
-            if await recorder.setMicrophone(next) { useMicrophone = next } else {
+            let allowed = next ? await Self.microphoneAllowed() : true
+            let changed = allowed ? await recorder.setMicrophone(next) : false
+            if micAsked == next { micAsked = nil }
+            // A stop that overtook the switch has its own peek.
+            guard isRecording else { return }
+            if changed {
+                useMicrophone = next
+            } else if !allowed {
+                peek("Microphone not allowed", "Recording without it", "mic.slash.fill")
+            } else {
                 peek("Microphone unavailable", "It can be turned on for the next recording", "mic.slash.fill")
             }
+        }
+    }
+
+    /// A recording that started with the microphone off never asked for it: ask now, before a part is closed for it.
+    private static func microphoneAllowed() async -> Bool {
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized: return true
+        case .notDetermined: return await AVCaptureDevice.requestAccess(for: .audio)
+        default: return false
         }
     }
 
@@ -173,6 +198,7 @@ final class RecordingFlow: ObservableObject {
     }
 
     private func settleMicrophone() {
+        micAsked = nil
         let status: RecordingInputs.Permission
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .authorized: status = .allowed
@@ -264,23 +290,23 @@ final class RecordingFlow: ObservableObject {
                 settle()
             }
             let files = (try? await recorder.stop()) ?? []
+            // The sweep leaves these alone until they are in the tray (the recorder has let them go).
+            finishingFiles = files
+            defer { finishingFiles = [] }
             let file = files.first
-            // Parts that could not be joined: none is lost, the others go in the tray beside the first (2026-12-28).
+            let lost = recorder.lostParts
+            // Parts that could not be joined: none is lost, the others go in the tray beside the first, or Finder shows
+            // them (2026-12-28).
             let extras = Array(files.dropFirst())
-            defer {
-                for extra in extras { _ = tray.addRecording(extra, name: extra.lastPathComponent) }
-                if !extras.isEmpty {
-                    let text = RecordingTake.unjoinedPeek(parts: files.count)
-                    peek(text.title, text.subtitle, "exclamationmark.triangle.fill")
-                }
-            }
+            let unsaved = extras.filter { tray.addRecording($0, name: $0.lastPathComponent) == nil }
+            if !unsaved.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(unsaved) }
             var reason = reason
             if reason == .stopped, let error = recorder.lastError { reason = Self.reason(for: error, display: display) }
             var check: (plays: Bool, seconds: Double?) = (false, nil)
             if let file { check = await Self.inspect(file) }
             guard let file, check.plays else {
                 // An unplayable file stays in the temporary folder: if it plays by the next launch, the sweep keeps it.
-                showReason(reason, kept: false)
+                showReason(reason, kept: !extras.isEmpty)
                 return
             }
             guard let item = tray.addRecording(file, name: file.lastPathComponent), let stored = tray.fileURL(for: item) else {
@@ -295,7 +321,16 @@ final class RecordingFlow: ObservableObject {
                 copied = true
             }
             onFinished(item, stored, RecordingLength.shown(fileSeconds: check.seconds, wallSeconds: duration), copied)
-            if reason.needsPeek(kept: true) { showReason(reason, kept: true) }
+            // One peek shows at a time: why it ended comes first, then a lost part, then parts left unjoined.
+            if reason.needsPeek(kept: true) {
+                showReason(reason, kept: true)
+            } else if lost > 0 {
+                let text = RecordingTake.lostPeek(lost: lost)
+                peek(text.title, text.subtitle, "exclamationmark.triangle.fill")
+            } else if !extras.isEmpty {
+                let text = RecordingTake.unjoinedPeek(parts: files.count)
+                peek(text.title, text.subtitle, "exclamationmark.triangle.fill")
+            }
         }
     }
 

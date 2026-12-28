@@ -39,12 +39,19 @@ around the configuration change. IslandCore owns the bookkeeping (`RecordingTake
 - [x] `RecordingError.endedEarly`; `RecordingStopReason.endedEarly`, classified after disk full, a missing display
   and macOS's own stop; peek "Recording ended early", "Kept what was recorded" / "Nothing could be kept".
 
+### Task 3b: `RecordingJoiner` on real files (IslandCore, test first)
+
+- [x] `Tests/IslandCoreTests/RecordingJoinerTests.swift` writes H.264 and AAC parts with `AVAssetWriter` and joins
+  them: three parts with a mono track only in the middle (one 4 s video, a stereo and a mono track, the parts gone);
+  a part without sound; a part that does not play (left out, left on disk, named); one part that plays.
+
 ### Task 4: App
 
 - [x] `ScreenRecorder`: parts, the switch, per-part finish tracking, the early end (0.3 s grace so a stream error that
   comes with it wins), `stop` returns `[URL]`, `files`.
-- [x] `RecordingJoiner`: loads each part's tracks, skips parts that do not play, builds the composition from the plan,
-  exports with `AVAssetExportPresetPassthrough`, removes the parts on success.
+- [x] `RecordingJoiner` (moved to IslandCore after the first audit): holds each part's asset, skips parts that do not
+  play, builds the composition from the plan, exports with `AVAssetExportPresetPassthrough`, removes the joined parts
+  once the join plays.
 - [x] `RecordingFlow`: extra files go to the tray with the "Saved in N parts" peek; discard removes every file;
   `isCurrent(_:)` for the sweep; `CaptureFeature.recoverRecordings` uses it.
 - [x] `DebugRouter`: `record=mic`.
@@ -53,12 +60,17 @@ around the configuration change. IslandCore owns the bookkeeping (`RecordingTake
 ### Task 5: Gate
 
 - [x] `swift build`, full `swift test`.
-- [x] Independent audit of the diff.
+- [x] Independent audit of the diff, and the verify panel. First round (8b7c069): audit FAIL, panel "fix first".
+  Fixed: assets and outputs held, lost parts reported, peeks in one order, no Mic peek after a stop, a second Mic press
+  asks for the opposite, permission asked when turning it on, stop waits at most 5 s for a switch, no switch on an ended
+  stream or after an early end, `beginStop` before the wait, the join's temporary name, files protected until in the
+  tray, times that are not numbers. Left open: whether system sound and the microphone share a format (L2 shows it).
+- [ ] Second audit on the fixes.
 
 ## Live checks (on the MacBook, with Isaac there and his OK; not run yet)
 
 - [ ] L1 `tools/live-checks/segment-probe.swift`: one stream, system sound on, two output swaps 2 s apart. Expected:
-  three parts, each about 2 s, none `FAILED`; the joined file about 6 s minus the gaps. Records no microphone.
+  three parts, each about 2 s, none `FAILED`, no `STREAM STOPPED`. Records no microphone.
 - [ ] L2 `tools/live-checks/mic-recording.sh` (records the room): microphone off at the start, `record=mic` at 3 s and
   7 s, stop at 12 s. The MP4's length matches `record.started` to the stop within 0.5 s plus the logged switch gaps,
   and its sound covers 3 s to 7 s.

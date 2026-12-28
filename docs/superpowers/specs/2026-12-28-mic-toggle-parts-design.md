@@ -44,18 +44,25 @@ IslandCore (tested):
   other finish is expected. At the end: one part means that file, more mean a join.
 - `RecordingJoin.plan`: where each part's video and audio tracks go in one composition. Parts follow each other on
   the video's timeline. Each audio track is cut to its part's video and placed at the same offset. Audio tracks of the
-  same format share a composition track; a new format gets its own, so system sound and the microphone never mix into
-  one track. Silences between are explicit empty ranges.
-- `RecordingError.endedEarly` and `RecordingStopReason.endedEarly` with its peek.
+  same format share a composition track; a new format gets its own. So system sound and the microphone stay apart when
+  their formats differ (channels, rate or codec); if ScreenCaptureKit writes both alike, they may share a track across
+  parts, which the live check L2 shows with ffprobe. Silences between are explicit empty ranges. Times that are not
+  numbers are skipped, and rounding never lets one part's sound overlap the next.
+- `RecordingJoiner`: builds an `AVMutableComposition` from the plan and exports it with the passthrough preset, in
+  IslandCore so tests join real H.264 and AAC files. Parts that do not play are left out, left on disk and counted.
+- `RecordingError.endedEarly` and `RecordingStopReason.endedEarly` with its peek, and the peeks for parts left
+  unjoined ("Saved in N parts") or lost ("Part of the recording was lost").
 
 App:
 
 - `ScreenRecorder.setMicrophone` runs the switch above, one at a time. A stop during a switch waits for it, and a switch
   that a stop overtook starts no new part. If the new part cannot be added, the recording ends with what it has.
-- `ScreenRecorder.stop` waits for every part to finish, then returns the files: one when joined (or when there was one
-  part), several when the join failed. `RecordingJoiner` builds an `AVMutableComposition` from the plan and exports it
-  with the passthrough preset. Parts that do not play are left out of the join.
-- The launch sweep skips every file of a running recording, not only the first.
+- `ScreenRecorder.stop` waits for every part to finish (and for a switch, at most 5 s), then returns the files: one
+  when joined (or when there was one part), several when the join failed. It holds every output until the stop.
+- One peek at a time, in this order: why the recording ended, a lost part, parts left unjoined. A stop that overtakes
+  a Mic switch shows no Mic peek. Turning the microphone on asks for permission if it was never asked.
+- The launch sweep skips every file of a running recording, not only the first, until they are in the tray. The join
+  is written as "Joining Island Recording ...", which the sweep never takes.
 - Debug route `record=mic` presses the Mic button, for the live check.
 
 ## Live check

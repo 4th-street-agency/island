@@ -1,27 +1,38 @@
 import AVFoundation
-import IslandCore
-import os
+import Foundation
 
 /// Joins a recording's parts into one MP4 without re-encoding (Mic button fix, Isaac 2026-12-28: "yes, fix the Mic
-/// button next"). The layout is `RecordingJoin.plan`'s; this only reads the files and writes the result.
-enum RecordingJoiner {
+/// button next"). The layout is `RecordingJoin.plan`'s; this reads the files and writes the result.
+public enum RecordingJoiner {
+    public struct Result: Equatable, Sendable {
+        /// The joined file, or the parts that play side by side when they could not be joined.
+        public var files: [URL]
+        /// Parts that did not play and are not in `files`. Left on disk, for the launch sweep.
+        public var lost: [URL]
+    }
+
     private struct Loaded {
         let url: URL
+        /// Held so its tracks stay valid: a track only holds its asset weakly.
+        let asset: AVURLAsset
         let video: AVAssetTrack?
         let audio: [AVAssetTrack]
         let layout: RecordingJoin.Part
     }
 
-    /// Writes the parts that play into `destination` through `temporary`, and removes the parts once the join plays.
-    /// Returns `[destination]`, or, if the join failed, the parts that play, so nothing recorded is lost.
-    static func join(_ parts: [URL], into destination: URL, through temporary: URL, log: Logger) async -> [URL] {
+    /// Writes the parts that play into `destination` through `temporary`, and removes those parts once the join plays.
+    /// Nothing that plays is lost: if the join fails, the result is the parts that play.
+    public static func join(_ parts: [URL], into destination: URL, through temporary: URL,
+                            log: (String) -> Void = { _ in }) async -> Result {
         var loaded: [Loaded] = []
+        var lost: [URL] = []
         for url in parts {
             if let part = await load(url) { loaded.append(part) } else {
-                log.error("record.partUnplayable \(url.lastPathComponent, privacy: .public)")
+                lost.append(url)
+                log("record.partUnplayable \(url.lastPathComponent)")
             }
         }
-        guard loaded.count > 1 else { return loaded.map(\.url) }
+        guard loaded.count > 1 else { return Result(files: loaded.map(\.url), lost: lost) }
         let plan = RecordingJoin.plan(loaded.map(\.layout))
         do {
             let composition = AVMutableComposition()
@@ -54,23 +65,21 @@ enum RecordingJoiner {
             guard let export = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough)
             else { throw CocoaError(.featureUnsupported) }
             try await export.export(to: temporary, as: .mp4)
-            let check = await RecordingFlow.inspect(temporary)
-            guard check.plays else { throw CocoaError(.fileReadCorruptFile) }
+            let joined = AVURLAsset(url: temporary)
+            let (playable, length) = try await joined.load(.isPlayable, .duration)
+            guard RecordingFile.plays(isPlayable: playable, seconds: length.seconds) else { throw CocoaError(.fileReadCorruptFile) }
             if FileManager.default.fileExists(atPath: destination.path) {
                 _ = try FileManager.default.replaceItemAt(destination, withItemAt: temporary)
             } else {
                 try FileManager.default.moveItem(at: temporary, to: destination)
             }
-            for url in parts where url != destination { try? FileManager.default.removeItem(at: url) }
-            log.info("""
-                record.joined parts=\(loaded.count, privacy: .public) \
-                seconds=\(check.seconds ?? -1, privacy: .public) planned=\(plan.duration.seconds, privacy: .public)
-                """)
-            return [destination]
+            for part in loaded where part.url != destination { try? FileManager.default.removeItem(at: part.url) }
+            log("record.joined parts=\(loaded.count) seconds=\(length.seconds) planned=\(plan.duration.seconds)")
+            return Result(files: [destination], lost: lost)
         } catch {
             try? FileManager.default.removeItem(at: temporary)
-            log.error("record.joinFailed \(String(describing: error), privacy: .public)")
-            return loaded.map(\.url)
+            log("record.joinFailed \(String(describing: error))")
+            return Result(files: loaded.map(\.url), lost: lost)
         }
     }
 
@@ -89,7 +98,7 @@ enum RecordingJoiner {
             tracks.append(track)
             layout.append(RecordingJoin.Audio(range: range, format: format(formats)))
         }
-        return Loaded(url: url, video: video, audio: tracks, layout: RecordingJoin.Part(video: videoRange, audio: layout))
+        return Loaded(url: url, asset: asset, video: video, audio: tracks, layout: RecordingJoin.Part(video: videoRange, audio: layout))
     }
 
     /// "format-rate-channels", so sound of one kind shares a track and the microphone next to system sound does not.

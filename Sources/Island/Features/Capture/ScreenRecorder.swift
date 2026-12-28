@@ -35,8 +35,14 @@ final class ScreenRecorder: NSObject {
     private var streamEnded = false
     /// The recording's files: a Mic press closes one and opens the next (2026-12-28).
     private var take: RecordingTake?
-    /// Which part of `take` each output writes.
+    /// Which part of `take` each output writes. Every output is held in `outputs` until the stop, so no identifier is
+    /// reused by a later output while a callback for it is on its way (audit, 2026-12-28).
     private var partOfOutput: [ObjectIdentifier: Int] = [:]
+    private var outputs: [SCRecordingOutput] = []
+    /// A part ended by itself and the recording is about to end: no Mic switch starts meanwhile.
+    private var endingEarly = false
+    /// Parts that did not play and were left out of the last recording, for the caller's peek.
+    private(set) var lostParts = 0
     /// The Mic change under way; the next one, and a stop, wait for it.
     private var micChange: Task<Bool, Never>?
     /// One per recording, so a late timeout or callback from an earlier one never resolves this one (final review M1).
@@ -72,9 +78,12 @@ final class ScreenRecorder: NSObject {
         lastError = nil
         filterChange = nil
         micChange = nil
+        endingEarly = false
+        lostParts = 0
         let output = Self.output(to: url, delegate: self)
         take = RecordingTake(name: url.lastPathComponent)
         partOfOutput = [ObjectIdentifier(output): 0]
+        outputs = [output]
         let stream = SCStream(filter: Self.filter(for: scDisplay, in: content), configuration: config, delegate: self)
         do {
             try stream.addRecordingOutput(output)
@@ -82,6 +91,7 @@ final class ScreenRecorder: NSObject {
         } catch {
             take = nil
             partOfOutput = [:]
+            outputs = []
             throw error
         }
         self.stream = stream
@@ -120,7 +130,8 @@ final class ScreenRecorder: NSObject {
 
     private func switchMicrophone(_ on: Bool) async -> Bool {
         let current = session
-        guard isRecording, let stream, let configuration, let old = output, let fileURL else { return false }
+        guard isRecording, !streamEnded, !endingEarly, let stream, let configuration, let old = output, let fileURL
+        else { return false }
         guard configuration.captureMicrophone != on else { return true }
         guard let next = take?.beginSwitch() else { return false }
         let began = Date()
@@ -141,19 +152,21 @@ final class ScreenRecorder: NSObject {
             changed = false
             log.error("record.microphoneFailed \(String(describing: error), privacy: .public)")
         }
-        guard isRecording, current == session, let take else {
-            // A stop overtook the switch: the recording ends with the parts written so far.
+        guard isRecording, current == session, !streamEnded, !endingEarly, let take else {
+            // A stop, or the stream's end, overtook the switch: the recording ends with the parts written so far.
             self.take?.switchFailed()
             return false
         }
         let part = take.parts.count - 1
         let newOutput = Self.output(to: fileURL.deletingLastPathComponent().appendingPathComponent(next), delegate: self)
+        outputs.append(newOutput)
         partOfOutput[ObjectIdentifier(newOutput)] = part
         do {
             try stream.addRecordingOutput(newOutput)
         } catch {
             self.take?.switchFailed()
-            partOfOutput[ObjectIdentifier(newOutput)] = nil
+            // The recording is ending: the old part's finish, still on its way, is expected.
+            self.take?.beginStop()
             log.error("record.partOpenFailed \(String(describing: error), privacy: .public)")
             // Nothing is written any more: end the recording with what it has, and say so.
             ended(error)
@@ -197,8 +210,9 @@ final class ScreenRecorder: NSObject {
         guard let fileURL else { throw Failure.notRecording }
         let current = session
         isRecording = false
-        _ = await micChange?.value
+        // Before waiting for a switch, so a part it closed is never taken for one that ended by itself.
         take?.beginStop()
+        if let micChange { await Self.wait(for: micChange, atMost: 5) }
         if take?.allFinished == false {
             do {
                 try await withCheckedThrowingContinuation { (waiter: CheckedContinuation<Void, Error>) in
@@ -229,8 +243,11 @@ final class ScreenRecorder: NSObject {
             .filter { FileManager.default.fileExists(atPath: $0.path) }
         var result = parts
         if join, parts.count > 1 {
-            result = await RecordingJoiner.join(parts, into: fileURL, through: folder.appendingPathComponent(joinedName),
-                                                log: log)
+            let log = self.log
+            let joined = await RecordingJoiner.join(parts, into: fileURL, through: folder.appendingPathComponent(joinedName),
+                                                    log: { log.info("\($0, privacy: .public)") })
+            result = joined.files
+            lostParts = joined.lost.count
         }
         stream = nil
         output = nil
@@ -238,10 +255,30 @@ final class ScreenRecorder: NSObject {
         configuration = nil
         take = nil
         partOfOutput = [:]
+        outputs = []
         self.fileURL = nil
         guard !result.isEmpty else { throw lastError ?? Failure.notRecording }
         log.info("record.finished \(fileURL.lastPathComponent, privacy: .public) parts=\(names.count, privacy: .public) files=\(result.count, privacy: .public)")
         return result
+    }
+
+    /// Waits for `task`, but no longer than `seconds`: a configuration change on a dying stream may never return, and a
+    /// stop (or a quit) must not hang on it.
+    private static func wait(for task: Task<Bool, Never>, atMost seconds: TimeInterval) async {
+        final class Once { var done = false }
+        let once = Once()
+        await withCheckedContinuation { (waiter: CheckedContinuation<Void, Never>) in
+            let finish = { @MainActor in
+                guard !once.done else { return }
+                once.done = true
+                waiter.resume()
+            }
+            Task { @MainActor in
+                _ = await task.value
+                finish()
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { MainActor.assumeIsolated { finish() } }
+        }
     }
 
     private func resumeFinish(with error: Error?, session: Int) {
@@ -271,6 +308,7 @@ final class ScreenRecorder: NSObject {
     /// after the file's end, and it names the reason better.
     private func endedEarly() {
         log.error("record.endedEarly")
+        endingEarly = true
         let current = session
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
             MainActor.assumeIsolated {
@@ -329,7 +367,7 @@ extension ScreenRecorder: SCRecordingOutputDelegate, SCStreamDelegate {
     /// The recording ended without a stop: let the owner finish it (which keeps the file).
     private func ended(_ error: Error) {
         guard isRecording else { return }
-        lastError = error
+        if lastError == nil { lastError = error }
         onFailure?(error)
     }
 
