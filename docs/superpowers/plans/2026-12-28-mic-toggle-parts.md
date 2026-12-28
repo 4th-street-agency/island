@@ -43,7 +43,8 @@ around the configuration change. IslandCore owns the bookkeeping (`RecordingTake
 
 - [x] `Tests/IslandCoreTests/RecordingJoinerTests.swift` writes H.264 and AAC parts with `AVAssetWriter` and joins
   them: three parts with a mono track only in the middle (one 4 s video, a stereo and a mono track, the parts gone);
-  a part without sound; a part that does not play (left out, left on disk, named); one part that plays.
+  sound longer than the pictures (all 4 s of sound kept, the picture held); a part without sound; a part that does not
+  play (left out, left on disk, named); a first part that does not play (moved aside); one part that plays.
 
 ### Task 4: App
 
@@ -65,7 +66,11 @@ around the configuration change. IslandCore owns the bookkeeping (`RecordingTake
   asks for the opposite, permission asked when turning it on, stop waits at most 5 s for a switch, no switch on an ended
   stream or after an early end, `beginStop` before the wait, the join's temporary name, files protected until in the
   tray, times that are not numbers. Left open: whether system sound and the microphone share a format (L2 shows it).
-- [ ] Second audit on the fixes.
+- [x] Second audit on a20a96e: PASS WITH FINDINGS, 10 of 11 first-round items fixed, the stop wait partly. Fixed
+  after it: parts are planned over all their tracks with the last picture repeated (a passthrough export refused a
+  stretched edit in the test), a stuck switch no longer makes the stop wait out 10 s, late callbacks carry their output,
+  a first part that does not play moves aside before the join takes its name, Mic presses run one after another with
+  the permission prompt. Left: a crash mid-join leaves a "Joining ..." file the sweep does not remove (nit).
 
 ## Live checks (on the MacBook, with Isaac there and his OK; not run yet)
 
@@ -73,7 +78,8 @@ around the configuration change. IslandCore owns the bookkeeping (`RecordingTake
   three parts, each about 2 s, none `FAILED`, no `STREAM STOPPED`. Records no microphone.
 - [ ] L2 `tools/live-checks/mic-recording.sh` (records the room): microphone off at the start, `record=mic` at 3 s and
   7 s, stop at 12 s. The MP4's length matches `record.started` to the stop within 0.5 s plus the logged switch gaps,
-  and its sound covers 3 s to 7 s.
+  and its sound covers 3 s to 7 s. Run it once more with `FLICKER=0` (a still screen) and speak right after the first
+  press: the words must be in the clip.
 - [ ] L3 By hand: press Mic on the controls card twice in a recording, then stop. One clip in the tray, full length.
 - [ ] L4 Ended early: no safe way to cause it on purpose. Read the log for `record.endedEarly` after L2 and L3: it
   must not appear.

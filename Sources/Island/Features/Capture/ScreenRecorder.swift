@@ -153,8 +153,12 @@ final class ScreenRecorder: NSObject {
             log.error("record.microphoneFailed \(String(describing: error), privacy: .public)")
         }
         guard isRecording, current == session, !streamEnded, !endingEarly, let take else {
-            // A stop, or the stream's end, overtook the switch: the recording ends with the parts written so far.
-            self.take?.switchFailed()
+            // A stop, or the stream's end, overtook the switch: the recording ends with the parts written so far. Only
+            // this recording's take: a later one may be switching itself.
+            if current == session {
+                self.take?.switchFailed()
+                settleFinish()
+            }
             return false
         }
         let part = take.parts.count - 1
@@ -213,6 +217,8 @@ final class ScreenRecorder: NSObject {
         // Before waiting for a switch, so a part it closed is never taken for one that ended by itself.
         take?.beginStop()
         if let micChange { await Self.wait(for: micChange, atMost: 5) }
+        // A switch still stuck after that opens no part: the stop must not wait for one (second audit, 2026-12-28).
+        take?.switchFailed()
         if take?.allFinished == false {
             do {
                 try await withCheckedThrowingContinuation { (waiter: CheckedContinuation<Void, Error>) in
@@ -289,8 +295,9 @@ final class ScreenRecorder: NSObject {
 
     /// A part finished writing, or failed (`error`). The one being written finishing by itself would lose the rest of
     /// the recording without a word (HANDOFF 2026-12-28): end the recording, keep what was written and say so.
-    private func partFinished(_ id: ObjectIdentifier, error: Error?) {
-        guard let part = partOfOutput[id], take != nil, let meaning = take?.finished(part: part) else { return }
+    private func partFinished(_ output: SCRecordingOutput, error: Error?) {
+        guard outputs.contains(where: { $0 === output }), let part = partOfOutput[ObjectIdentifier(output)], take != nil,
+              let meaning = take?.finished(part: part) else { return }
         if let error {
             log.error("record.outputFailed part=\(part + 1, privacy: .public) \(error.localizedDescription, privacy: .public)")
             if finishWaiter != nil {
@@ -301,6 +308,11 @@ final class ScreenRecorder: NSObject {
         } else if meaning == .endedEarly {
             endedEarly()
         }
+        settleFinish()
+    }
+
+    /// A stop waiting for the parts goes on once none is left to finish.
+    private func settleFinish() {
         if finishWaiter != nil, take?.allFinished == true { resumeFinish(with: nil, session: session) }
     }
 
@@ -338,17 +350,19 @@ final class ScreenRecorder: NSObject {
 }
 
 extension ScreenRecorder: SCRecordingOutputDelegate, SCStreamDelegate {
+    // The output itself travels to the main queue, so it is alive when it is looked up and its identifier cannot
+    // belong to a newer output (second audit, 2026-12-28).
     nonisolated func recordingOutputDidFinishRecording(_ recordingOutput: SCRecordingOutput) {
-        let id = ObjectIdentifier(recordingOutput)
+        nonisolated(unsafe) let output = recordingOutput
         DispatchQueue.main.async {
-            MainActor.assumeIsolated { self.partFinished(id, error: nil) }
+            MainActor.assumeIsolated { self.partFinished(output, error: nil) }
         }
     }
 
     nonisolated func recordingOutput(_ recordingOutput: SCRecordingOutput, didFailWithError error: Error) {
-        let id = ObjectIdentifier(recordingOutput)
+        nonisolated(unsafe) let output = recordingOutput
         DispatchQueue.main.async {
-            MainActor.assumeIsolated { self.partFinished(id, error: error) }
+            MainActor.assumeIsolated { self.partFinished(output, error: error) }
         }
     }
 

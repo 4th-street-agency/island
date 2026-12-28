@@ -89,9 +89,9 @@ public struct RecordingTake: Equatable, Sendable {
     }
 }
 
-/// Where each part's tracks go in the joined recording (Mic button fix, 2026-12-28). Parts follow each other on the
-/// video's timeline, so the moment of each switch is skipped. Sound is cut to its part's video and keeps its offset in
-/// it. Sound of one format shares a track across parts; a new format (the microphone next to system sound) gets its own,
+/// Where each part's tracks go in the joined recording (Mic button fix, 2026-12-28). Parts follow each other, each as
+/// long as its longest track, so the moment of each switch is skipped and no sound is cut. Where a part has no pictures
+/// (a still screen writes none), the last picture is held. Sound of one format shares a track across parts; a new format (the microphone next to system sound) gets its own,
 /// so two sources never share one track. Silences are explicit empty ranges.
 public enum RecordingJoin {
     public struct Audio: Equatable, Sendable {
@@ -125,6 +125,9 @@ public enum RecordingJoin {
         /// Insert `range` of the part's track (`source`: 0 for video, else the index among its audio tracks) at `at`.
         case media(part: Int, source: Int, track: Track, range: CMTimeRange, at: CMTime)
         case empty(track: Track, range: CMTimeRange)
+        /// Show `range` of the part's video (its last picture) again and again from `at` to `until`. Repeated, not
+        /// stretched: a passthrough export refuses a stretched edit (measured in RecordingJoinerTests, 2026-12-28).
+        case hold(part: Int, range: CMTimeRange, at: CMTime, until: CMTime)
     }
 
     public struct Plan: Equatable, Sendable {
@@ -133,19 +136,41 @@ public enum RecordingJoin {
         public var duration: CMTime
     }
 
+    /// How much of the last picture a hold stretches: one frame at the recording's 30 fps.
+    static let heldFrame = CMTime(value: 1, timescale: 30)
+
     public static func plan(_ parts: [Part]) -> Plan {
         var steps: [Step] = []
         var formats: [String] = []
         var ends: [CMTime] = []
         var cursor = CMTime.zero
+        /// Where the joined video's pictures end so far, and how much of the last one a hold may stretch.
+        var videoEnd = CMTime.zero
+        var lastFrame: (part: Int, range: CMTimeRange)?
+        func fillPicture(until time: CMTime) {
+            guard videoEnd < time else { return }
+            if let lastFrame {
+                steps.append(.hold(part: lastFrame.part, range: lastFrame.range, at: videoEnd, until: time))
+            } else {
+                steps.append(.empty(track: .video, range: CMTimeRange(start: videoEnd, end: time)))
+            }
+            videoEnd = time
+        }
         for (index, part) in parts.enumerated() {
             guard let video = part.video, video.isUsable, video.duration > .zero else { continue }
-            steps.append(.media(part: index, source: 0, track: .video, range: video, at: cursor))
+            let sounds = part.audio.enumerated().filter { $0.element.range.isUsable && $0.element.range.duration > .zero }
+            // A part lasts from its first track's start to its last track's end: a still screen writes no frames, so
+            // the video alone would cut sound at both ends of a Mic switch (second audit, 2026-12-28).
+            let span = sounds.reduce(video) { $0.union($1.element.range) }
+            let videoAt = cursor + (video.start - span.start)
+            fillPicture(until: videoAt)
+            steps.append(.media(part: index, source: 0, track: .video, range: video, at: videoAt))
+            videoEnd = videoAt + video.duration
+            let held = min(Self.heldFrame, video.duration)
+            lastFrame = (index, CMTimeRange(start: video.end - held, duration: held))
             var used: Set<Int> = []
-            for (source, audio) in part.audio.enumerated() {
-                guard audio.range.isUsable else { continue }
-                var cut = audio.range.intersection(video)
-                guard cut.isUsable, cut.duration > .zero else { continue }
+            for (source, audio) in sounds {
+                var cut = audio.range
                 let slot: Int
                 if let shared = formats.indices.first(where: { formats[$0] == audio.format && !used.contains($0) }) {
                     slot = shared
@@ -155,7 +180,7 @@ public enum RecordingJoin {
                     slot = formats.count - 1
                 }
                 used.insert(slot)
-                var at = cursor + (cut.start - video.start)
+                var at = cursor + (cut.start - span.start)
                 // Rounding between timescales can leave the last part's sound a tick long: never overlap it.
                 if ends[slot] > at {
                     let overlap = ends[slot] - at
@@ -169,8 +194,9 @@ public enum RecordingJoin {
                 steps.append(.media(part: index, source: source, track: .audio(slot), range: cut, at: at))
                 ends[slot] = at + cut.duration
             }
-            cursor = cursor + video.duration
+            cursor = cursor + span.duration
         }
+        fillPicture(until: cursor)
         return Plan(steps: steps, audioTracks: formats.count, duration: cursor)
     }
 }

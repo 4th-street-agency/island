@@ -7,7 +7,8 @@ import Testing
 /// AAC sound), joined without re-encoding.
 @Suite(.serialized) struct RecordingJoinerTests {
     /// Writes `seconds` of 64 by 64 H.264 video at 30 fps, with one AAC track per entry of `sound` (its channel count).
-    static func writePart(_ url: URL, seconds: Double, sound: [Int]) async throws {
+    /// `pictures`: seconds of video, when shorter than the sound (a still screen writes no frames).
+    static func writePart(_ url: URL, seconds: Double, sound: [Int], pictures: Double? = nil) async throws {
         try? FileManager.default.removeItem(at: url)
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
         let video = AVAssetWriterInput(mediaType: .video, outputSettings: [
@@ -30,7 +31,7 @@ import Testing
         #expect(writer.startWriting())
         writer.startSession(atSourceTime: .zero)
         // Each input is fed when the writer asks, as Apple's pattern does: feeding them in turn can stall the writer.
-        let frames = Int(seconds * 30)
+        let frames = Int((pictures ?? seconds) * 30)
         let samples = Int(seconds * 48_000), chunk = 1024
         let group = DispatchGroup()
         group.enter()
@@ -138,6 +139,26 @@ import Testing
         #expect(left == [take.name])
     }
 
+    @Test func talkOverAStillScreenIsKeptWithThePictureHeld() async throws {
+        let folder = try Self.folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let parts = (0..<2).map { folder.appendingPathComponent("Island Recording h part \($0 + 1).mp4") }
+        try await Self.writePart(parts[0], seconds: 2, sound: [1], pictures: 1)
+        try await Self.writePart(parts[1], seconds: 2, sound: [1], pictures: 1)
+        let destination = folder.appendingPathComponent("Island Recording h.mp4")
+        var lines: [String] = []
+        let result = await RecordingJoiner.join(parts, into: destination, through: folder.appendingPathComponent("Joining h.mp4"),
+                                                log: { lines.append($0) })
+        #expect(result.files == [destination], "\(lines)")
+        let joined = try await Self.describe(destination)
+        #expect(abs(joined.seconds - 4) < 0.1)
+        let asset = AVURLAsset(url: destination)
+        let picture = try #require(try await asset.loadTracks(withMediaType: .video).first)
+        #expect(abs(try await picture.load(.timeRange).duration.seconds - 4) < 0.15)
+        let sound = try #require(try await asset.loadTracks(withMediaType: .audio).first)
+        #expect(abs(try await sound.load(.timeRange).duration.seconds - 4) < 0.1)
+    }
+
     @Test func aPartWithoutSoundLeavesSilence() async throws {
         let folder = try Self.folder()
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -165,6 +186,22 @@ import Testing
         // The part that did not play stays for the launch sweep; the one joined in is gone.
         #expect(FileManager.default.fileExists(atPath: parts[1].path))
         #expect(!FileManager.default.fileExists(atPath: parts[2].path))
+        #expect(abs(try await Self.describe(parts[0]).seconds - 2) < 0.1)
+    }
+
+    @Test func aFirstPartThatDoesNotPlayMovesAsideAndIsKept() async throws {
+        let folder = try Self.folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let take = RecordingTake(name: "Island Recording f.mp4")
+        let parts = (0..<3).map { folder.appendingPathComponent(RecordingTake.partName(take.name, index: $0)) }
+        try Data("not a video".utf8).write(to: parts[0])
+        try await Self.writePart(parts[1], seconds: 1, sound: [])
+        try await Self.writePart(parts[2], seconds: 1, sound: [])
+        let result = await RecordingJoiner.join(parts, into: parts[0], through: folder.appendingPathComponent(take.joinedName))
+        let aside = folder.appendingPathComponent("Island Recording f part 1.mp4")
+        #expect(result.files == [parts[0]])
+        #expect(result.lost == [aside])
+        #expect(try Data(contentsOf: aside) == Data("not a video".utf8))
         #expect(abs(try await Self.describe(parts[0]).seconds - 2) < 0.1)
     }
 

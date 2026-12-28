@@ -33,6 +33,16 @@ public enum RecordingJoiner {
             }
         }
         guard loaded.count > 1 else { return Result(files: loaded.map(\.url), lost: lost) }
+        // The join takes the recording's name. If that part did not play, it moves aside first, so it is still on disk
+        // for the launch sweep (second audit, 2026-12-28).
+        if let index = lost.firstIndex(of: destination) {
+            let aside = destination.deletingLastPathComponent()
+                .appendingPathComponent("\(destination.deletingPathExtension().lastPathComponent) part 1.mp4")
+            guard (try? FileManager.default.moveItem(at: destination, to: aside)) != nil else {
+                return Result(files: loaded.map(\.url), lost: lost)
+            }
+            lost[index] = aside
+        }
         let plan = RecordingJoin.plan(loaded.map(\.layout))
         do {
             let composition = AVMutableComposition()
@@ -58,6 +68,14 @@ public enum RecordingJoiner {
                     try target(track).insertTimeRange(range, of: from, at: at)
                 case let .empty(track, range):
                     target(track).insertEmptyTimeRange(range)
+                case let .hold(part, range, at, until):
+                    guard let from = loaded[part].video else { continue }
+                    var time = at
+                    while time < until {
+                        let piece = CMTimeRange(start: range.start, duration: min(range.duration, until - time))
+                        try video.insertTimeRange(piece, of: from, at: time)
+                        time = time + piece.duration
+                    }
                 }
             }
             if let first = loaded.first?.video { video.preferredTransform = try await first.load(.preferredTransform) }

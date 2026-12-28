@@ -30,7 +30,8 @@ Isaac, and the island keeps counting.
 ## Non-goals
 
 - No gap-free switch. The video jumps over the moment of the switch (expected well under half a second; the live
-  check measures it). Recording the microphone separately would avoid it, but needs its own capture and sync.
+  check measures it). A long still stretch becomes many one-frame edits (30 a second); fine for minutes, not tuned for
+  hours. Recording the microphone separately would avoid it, but needs its own capture and sync.
 - No change to how the microphone is chosen before a recording.
 - Camera and live markup are untouched: they only change the filter, which does not end the file.
 
@@ -42,14 +43,17 @@ IslandCore (tested):
   means. Part 1 is the recording's own name; part n is "Island Recording ... part n.mp4", so a crash leaves files the
   launch sweep recovers. A part that finishes while it is the newest, with no stop under way, is `.endedEarly`; any
   other finish is expected. At the end: one part means that file, more mean a join.
-- `RecordingJoin.plan`: where each part's video and audio tracks go in one composition. Parts follow each other on
-  the video's timeline. Each audio track is cut to its part's video and placed at the same offset. Audio tracks of the
-  same format share a composition track; a new format gets its own. So system sound and the microphone stay apart when
-  their formats differ (channels, rate or codec); if ScreenCaptureKit writes both alike, they may share a track across
-  parts, which the live check L2 shows with ffprobe. Silences between are explicit empty ranges. Times that are not
-  numbers are skipped, and rounding never lets one part's sound overlap the next.
+- `RecordingJoin.plan`: where each part's video and audio tracks go in one composition. Parts follow each other, each
+  as long as its longest track: a still screen writes no frames, so cutting to the video would drop what the
+  microphone heard just after a press (second audit). Where a part has sound but no pictures, the last picture is
+  shown again, one frame repeated as plain edits (a passthrough export refuses a stretched edit, measured in the
+  tests). Audio tracks of the same format share a composition track; a new format gets its own. So system sound and
+  the microphone stay apart when their formats differ (channels, rate or codec); if ScreenCaptureKit writes both alike,
+  they may share a track across parts, which the live check L2 shows with ffprobe. Silences between are explicit empty
+  ranges. Times that are not numbers are skipped, and rounding never lets one part's sound overlap the next.
 - `RecordingJoiner`: builds an `AVMutableComposition` from the plan and exports it with the passthrough preset, in
-  IslandCore so tests join real H.264 and AAC files. Parts that do not play are left out, left on disk and counted.
+  IslandCore so tests join real H.264 and AAC files. Parts that do not play are left out, left on disk and counted; a
+  first part that does not play moves aside to "... part 1.mp4" before the join takes its name.
 - `RecordingError.endedEarly` and `RecordingStopReason.endedEarly` with its peek, and the peeks for parts left
   unjoined ("Saved in N parts") or lost ("Part of the recording was lost").
 

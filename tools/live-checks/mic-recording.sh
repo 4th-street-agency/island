@@ -2,7 +2,7 @@
 # The Mic button check (2026-12-28): records a real clip, presses Mic at 3 s and 7 s, stops at 12 s, then prints the
 # video's and the sound's lengths next to the recorder's log. IT RECORDS THE ROOM: run it only with the person at the
 # Mac there and agreeing. Needs a build of fix/mic-toggle-segments (the `record=mic` debug route) and ffmpeg.
-# The microphone starts off; AUDIO=true adds system audio. Your recording settings are put back afterwards.
+# The microphone starts off; AUDIO=true adds system audio; FLICKER=0 leaves the screen still (no frames between changes). Your recording settings are put back afterwards.
 # It waits until the Mac has been idle for 40 s; WAIT=0 starts at once.
 set -u
 cd "$(dirname "$0")"; D="$(mktemp -d)"; B=com.4thstreet.island
@@ -20,7 +20,7 @@ restore(){ for k in $keys; do v=$(/usr/libexec/PlistBuddy -c "Print :capture.$k"
   defaults write $B "capture.$k" -bool "$v"; done; }
 trap restore EXIT
 defaults write $B capture.record.microphone -bool false; defaults write $B capture.record.systemAudio -bool "${AUDIO:-false}"
-touch "$D/start"; "$D/flicker" 105 105 20 &
+touch "$D/start"; [ "${FLICKER:-1}" = 0 ] || "$D/flicker" 105 105 20 &
 o "record=toggle&x=100&y=100&w=640&h=400"
 for i in $(seq 1 40); do logs 10s | grep -q "record.started" && break; sleep 0.2; done
 sleep 3; o "record=mic"; sleep 4; o "record=mic"; sleep 5; o "record=toggle"; sleep 6

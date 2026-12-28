@@ -120,7 +120,10 @@ import Testing
         ])
     }
 
-    @Test func soundIsCutToItsPartsVideoAndKeepsItsOffset() {
+    /// A still screen writes no frames, so a part's video can be shorter than its sound (second audit, 2026-12-28):
+    /// nothing the microphone heard is cut, and the last picture is held over the stretch without frames.
+    @Test func soundLongerThanTheVideoIsKeptAndThePictureHeld() {
+        let frame = CMTime(value: 1, timescale: 30)
         let plan = RecordingJoin.plan([
             .init(video: r(0, 3), audio: [.init(range: r(0.1, 3.5), format: "aac-48000-2")]),
             .init(video: r(0.2, 2), audio: [.init(range: r(0, 2.1), format: "aac-48000-2")]),
@@ -128,11 +131,36 @@ import Testing
         #expect(plan.steps == [
             .media(part: 0, source: 0, track: .video, range: r(0, 3), at: t(0)),
             .empty(track: .audio(0), range: r(0, 0.1)),
-            .media(part: 0, source: 0, track: .audio(0), range: r(0.1, 2.9), at: t(0.1)),
-            .media(part: 1, source: 0, track: .video, range: r(0.2, 2), at: t(3)),
-            .media(part: 1, source: 0, track: .audio(0), range: r(0.2, 1.9), at: t(3)),
+            .media(part: 0, source: 0, track: .audio(0), range: r(0.1, 3.5), at: t(0.1)),
+            .hold(part: 0, range: CMTimeRange(start: t(3) - frame, duration: frame), at: t(3), until: t(3.8)),
+            .media(part: 1, source: 0, track: .video, range: r(0.2, 2), at: t(3.8)),
+            .media(part: 1, source: 0, track: .audio(0), range: r(0, 2.1), at: t(3.6)),
         ])
         #expect(plan.audioTracks == 1)
+        #expect(plan.duration == t(5.8))
+    }
+
+    @Test func talkAfterAPressOnAStillScreenIsKept() {
+        // The screen only changes 1.5 s into part 2, and the talking starts at once.
+        let frame = CMTime(value: 1, timescale: 30)
+        let plan = RecordingJoin.plan([
+            .init(video: r(0, 2), audio: []),
+            .init(video: r(1.5, 0.5), audio: [.init(range: r(0, 2), format: "mic")]),
+        ])
+        #expect(plan.steps == [
+            .media(part: 0, source: 0, track: .video, range: r(0, 2), at: t(0)),
+            .hold(part: 0, range: CMTimeRange(start: t(2) - frame, duration: frame), at: t(2), until: t(3.5)),
+            .media(part: 1, source: 0, track: .video, range: r(1.5, 0.5), at: t(3.5)),
+            .empty(track: .audio(0), range: r(0, 2)),
+            .media(part: 1, source: 0, track: .audio(0), range: r(0, 2), at: t(2)),
+        ])
+        #expect(plan.duration == t(4))
+    }
+
+    @Test func aShortVideoHoldsOnlyWhatItHas() {
+        // A video shorter than one frame is held from its start; a picture ending early is held to the end.
+        let plan = RecordingJoin.plan([.init(video: r(0, 0.01), audio: [.init(range: r(0, 1), format: "a")])])
+        #expect(plan.steps.last == .hold(part: 0, range: r(0, 0.01), at: t(0.01), until: t(1)))
     }
 
     @Test func theMicrophoneGetsItsOwnTrackWithSilenceWhereItWasOff() {
@@ -184,7 +212,7 @@ import Testing
             #expect(at >= ends)
             ends = at + range.duration
         }
-        #expect(ends <= t(3))
+        #expect(ends <= plan.duration)
     }
 
     @Test func timesThatAreNotNumbersAreSkipped() {
@@ -201,7 +229,7 @@ import Testing
         let plan = RecordingJoin.plan([
             .init(video: nil, audio: [.init(range: r(0, 2), format: "a")]),
             .init(video: r(0, 0), audio: []),
-            .init(video: r(0, 2), audio: [.init(range: r(5, 1), format: "a")]),
+            .init(video: r(0, 2), audio: []),
         ])
         #expect(plan.steps == [.media(part: 2, source: 0, track: .video, range: r(0, 2), at: t(0))])
         #expect(plan.audioTracks == 0)
