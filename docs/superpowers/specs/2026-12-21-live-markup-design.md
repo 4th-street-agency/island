@@ -20,6 +20,7 @@ and have those marks appear in the video, then get out of the way.
 - Choosing: click a button, or press its key, with the ring open or while drawing (Isaac
   2026-12-28). Tool keys match the screenshot editor (P, H, A, R, O, S); colours 1 to 4; K keep; C clear. Esc or the
   shortcut again closes the ring without choosing.
+- A key's choice while drawing shows a label beside the pointer for a second, never recorded (Isaac 2026-12-28).
 - After a tool is chosen, the pointer draws on the recorded display. Clicks do not reach apps while drawing. Esc, or
   the shortcut then Esc, ends drawing and clicks go through again. The pointer shows a crosshair while drawing.
 - **Marks fade by default:** a mark stays fully visible for 3 s after it is finished, then fades out over 0.6 s.

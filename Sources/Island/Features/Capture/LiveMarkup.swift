@@ -21,6 +21,7 @@ final class LiveMarkupController: LiveMarksSource {
     private(set) var session = LiveMarkupSession(storedTool: "", colorIndex: 0, keep: false)
     private var marksWindow: LiveMarksWindow?
     private var ringWindow: MarkupRingWindow?
+    private var hintWindow: MarkupHintWindow?
     private var displayID: UInt32 = 0
     /// What is recorded, in the display's local points, for `debug`'s sample.
     private var area = CGRect.zero
@@ -55,6 +56,7 @@ final class LiveMarkupController: LiveMarksSource {
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.ringLostKey() } }
         }
         ringWindow = ring
+        hintWindow = MarkupHintWindow()
         let center = NotificationCenter.default
         observers = [
             center.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
@@ -78,6 +80,8 @@ final class LiveMarkupController: LiveMarksSource {
         // First, so nothing the windows report while they close reaches the session.
         marksWindow = nil
         ringWindow = nil
+        hintWindow?.tearDown()
+        hintWindow = nil
         let wasIdle = session.mode == .idle
         // Only matters when the display went and the recording goes on: a stream that is stopping ignores it.
         if session.mode.capturesPointer { showsRecordedCursor(true) }
@@ -113,8 +117,14 @@ final class LiveMarkupController: LiveMarksSource {
     func undo() { change { $0.undo(now: Date()) } }
     func marksLostKey() { change { $0.marksLostKey(); return false } }
 
-    /// From the ring, or by key while drawing.
-    func choose(_ item: MarkupRingItem) { change { $0.choose(item, now: Date()) } }
+    /// From the ring, or by key while drawing, which a label at the pointer confirms.
+    func choose(_ item: MarkupRingItem) {
+        let mode = session.mode
+        change { $0.choose(item, now: Date()) }
+        guard let hint = MarkupHint(item, from: mode, in: session),
+              let screen = CaptureFeature.screen(for: displayID) else { return }
+        hintWindow?.show(hint, pointer: NSEvent.mouseLocation, in: screen.visibleFrame)
+    }
 
     func finishMark(_ mark: Mark) {
         change { $0.finishMark(mark, now: Date()); return false }
@@ -159,6 +169,7 @@ final class LiveMarkupController: LiveMarksSource {
             marks.marksView.capturesPointer = mode.capturesPointer
             showsRecordedCursor(!mode.capturesPointer)
         }
+        if mode != .drawing { hintWindow?.hide() }
         if mode.ringIsOpen {
             if old.mode.ringIsOpen {
                 ring.update(session)

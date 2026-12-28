@@ -148,6 +148,13 @@ final class MarkupRingWindow: NSPanel {
     }
 }
 
+/// The dark plate under the ring and its label (`MarkupHintView`): reads over any content, with a light edge that keeps
+/// it off dark windows.
+enum MarkupPlate {
+    static let fill = Color(white: 0.11).opacity(0.94)
+    static let edge = Color.white.opacity(0.26)
+}
+
 @MainActor
 final class MarkupRingModel: ObservableObject {
     @Published var isOpen = false
@@ -188,15 +195,14 @@ struct MarkupRingView: View {
         .environment(\.colorScheme, .dark)
     }
 
-    /// Dark enough to read over any content, with a light edge that keeps it off dark windows. A click that misses a
-    /// button lands here and does nothing.
+    /// A click that misses a button lands here and does nothing.
     private var plate: some View {
         let width = MarkupRing.buttonSize + 2 * MarkupRingWindow.plateMargin
         let outer = 2 * (MarkupRing.extent + MarkupRingWindow.plateMargin)
         return Circle()
-            .strokeBorder(Color(white: 0.11).opacity(0.94), lineWidth: width)
-            .overlay(Circle().strokeBorder(Color.white.opacity(0.26), lineWidth: 1))
-            .overlay(Circle().inset(by: width).stroke(Color.white.opacity(0.26), lineWidth: 1))
+            .strokeBorder(MarkupPlate.fill, lineWidth: width)
+            .overlay(Circle().strokeBorder(MarkupPlate.edge, lineWidth: 1))
+            .overlay(Circle().inset(by: width).stroke(MarkupPlate.edge, lineWidth: 1))
             .frame(width: outer, height: outer)
             .contentShape(PlateShape(width: width), eoFill: true)
             .onTapGesture {}
