@@ -9,6 +9,9 @@ extension EnvironmentValues {
     /// rows give their main text the width and move the rest to a second line, and bars stack (stress test
     /// 2026-11-11). False in the panel.
     @Entry var narrowPage = false
+    /// The island window or rail these views are in, for the permission card's keys (`PermissionArming`). Nil anywhere
+    /// else, where they never answer.
+    @Entry var islandWindow: ObjectIdentifier? = nil
 }
 
 /// What one island window draws (all displays, 2026-11-02): its screen's metrics, and the shape, primary activity,

@@ -147,7 +147,7 @@ public enum PermissionSummary {
         return input.contains { key, value in
             if key == shown.key { return false }
             if isBlank(value) { return writtenKeys.contains(key) }
-            return tool != "Bash" || !(bashAsides.contains(key) || value as? Bool == false)
+            return tool != "Bash" || !(bashAsides.contains(key) || key == sandboxOffKey && value as? Bool == false)
         }
     }
 
@@ -158,6 +158,7 @@ public enum PermissionSummary {
 
     private static let commandKey = "command"
     private static let descriptionKey = "description"
+    private static let sandboxOffKey = "dangerouslyDisableSandbox"
     private static let writtenKeys: Set<String> = ["content", "new_string", "new_source"]
     private static let bashAsides: Set<String> = [descriptionKey, "timeout", "run_in_background"]
 
@@ -321,7 +322,9 @@ public enum PermissionDecision {
         sessionOffer(input)?.words
     }
 
-    static func fits(_ grant: String) -> Bool { grant.utf8.count <= maxGrantLength }
+    static func fits(_ grant: String) -> Bool {
+        grant.utf8.count <= maxGrantLength && grant.contains { !$0.isWhitespace }
+    }
 
     /// What is sent and the words for it, always together: the button, the card's line and the answer all come from here.
     /// Nil when the words do not fit, so a rule the card did not show is never sent (audit of 2026-12-22).

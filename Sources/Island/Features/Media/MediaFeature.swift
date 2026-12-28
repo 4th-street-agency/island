@@ -40,7 +40,7 @@ final class MediaFeature: ObservableObject, IslandFeature {
     }
 
     func bringSourceAppForward() {
-        sourceApp?.activate()
+        guard let app = sourceApp, app.activate() else { return }
         KeyboardHandBack.now()
     }
 

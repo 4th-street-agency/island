@@ -19,7 +19,8 @@ final class IslandWindowController {
     init(model: AppModel, scene: IslandScene) {
         self.model = model
         self.scene = scene
-        let host = FirstMouseHostingView(rootView: IslandRootView(model: model, scene: scene))
+        let host = FirstMouseHostingView(rootView: IslandRootView(model: model, scene: scene)
+            .environment(\.islandWindow, ObjectIdentifier(panel)))
         host.frame = NSRect(origin: .zero, size: IslandMetrics.canvas)
         panel.contentView = host
         panel.onResignKey = { [weak panel, weak model] in
@@ -72,15 +73,13 @@ final class IslandWindowController {
             return handled ? nil : event
         }
         // A panel opened on hover is not key, so its keys went to the app behind (stress test 2026-10-30). A click
-        // anywhere in the open panel makes it key, so Escape, Command-A and Command-C reach it from then on. A click on
-        // the permission card does too, for Y, S and N; the card appearing or being hovered never does (Isaac
-        // 2026-12-21: "build the agent approve and deny"). The click is also what arms those keys.
+        // anywhere in the open panel makes it key, so Escape, Command-A and Command-C reach it from then on. The
+        // collapsed permission card takes it itself, once a click on it counts (`PermissionPrompts.cardClicked`); the card
+        // appearing or being hovered never does (Isaac 2026-12-21: "build the agent approve and deny").
         clickMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
             MainActor.assumeIsolated {
-                guard let self, event.window === self.panel, self.isOpenHere || self.permissionCardInFront
-                else { return }
-                if !self.panel.isKeyWindow { self.panel.makeKey() }
-                self.model.agents.prompts.armKeys(in: self.panel)
+                guard let self, event.window === self.panel, self.isOpenHere, !self.panel.isKeyWindow else { return }
+                self.panel.makeKey()
             }
             return event
         }
@@ -114,10 +113,7 @@ final class IslandWindowController {
     func expandedChanged(_ expanded: Bool, explicit: Bool) {
         watchEscapeWhileOpen(expanded)
         if expanded {
-            if explicit {
-                panel.makeKey()
-                model.agents.prompts.armKeys(in: panel)
-            }
+            if explicit { panel.makeKey() }
         } else {
             releaseKeyboard()
         }
@@ -131,9 +127,25 @@ final class IslandWindowController {
         panel.orderFrontRegardless()
     }
 
+    /// Called after every refresh. With another tab open, or something over the collapsed card (a volume change, a
+    /// recording), Y, S and N go off until the card is clicked again. The keyboard a click on the collapsed card took goes
+    /// back too, or typing would go nowhere.
+    func permissionCardMayHaveGone() {
+        guard !permissionCardInFront else { return }
+        if isOpenHere { model.agents.prompts.disarmKeys(in: panel) } else { releaseKeyboard() }
+    }
+
     /// The last permission prompt has gone: a keyboard taken for its card goes back, an open panel keeps its own.
     func releaseKeyboardIfCollapsed() {
         if !isOpenHere { releaseKeyboard() }
+    }
+
+    /// The permission prompt's own menu bar item was clicked. True when the open panel here shows the prompt.
+    func openedFromMenuBar() -> Bool {
+        guard isOpenHere, permissionCardInFront else { return false }
+        takeKeyboard()
+        model.agents.prompts.openedFromMenuBar(in: panel)
+        return true
     }
 
     /// For a tray selection made in a panel opened on hover.

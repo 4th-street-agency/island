@@ -95,7 +95,8 @@ final class EdgeRailController {
         let layout = EdgeRailLayout(visible: Self.currentTools, rings: [])
         railModel = EdgeRailModel(tools: layout.tools,
                                   metrics: EdgeRailMetrics(height: 0, layout: layout, tabbed: !Self.ringsOn))
-        let host = FirstMouseHostingView(rootView: EdgeRailView(model: railModel, app: model))
+        let host = FirstMouseHostingView(rootView: EdgeRailView(model: railModel, app: model)
+            .environment(\.islandWindow, ObjectIdentifier(panel)))
         host.frame = NSRect(x: 0, y: 0, width: EdgeRailMetrics.width, height: 0)
         panel.contentView = host
         panel.onResignKey = { [weak panel, weak model] in
@@ -130,7 +131,11 @@ final class EdgeRailController {
             let taken = MainActor.assumeIsolated { () -> Bool in
                 guard let self else { return false }
                 switch type {
-                case .leftMouseDown: return event.window === self.panel && self.pressBegan()
+                case .leftMouseDown:
+                    guard event.window === self.panel, self.pressBegan() else { return false }
+                    // Taken here, so the prompts' own press monitor may never see it: it turns the keys off too.
+                    self.model.agents.prompts.disarmKeys()
+                    return true
                 case .leftMouseDragged:
                     guard self.press != nil else { return false }
                     self.pressMoved()
@@ -216,7 +221,6 @@ final class EdgeRailController {
                 guard let self, event.window === self.panel, self.railModel.state.isOpen, self.press == nil else { return }
                 self.cardPress = true
                 if !self.panel.isKeyWindow { self.panel.makeKey() }
-                self.model.agents.prompts.armKeys(in: self.panel)
             }
             return event
         }) { monitors.append(m) }
@@ -235,12 +239,19 @@ final class EdgeRailController {
 
     /// A card opened without the pointer (menu bar item, hotkey, VoiceOver) or a Tray selection takes the keyboard, so
     /// Escape, Command-A and Command-C reach it and Full Keyboard Access and VoiceOver can move into it (stress test
-    /// 2026-11-11). It is given back on closing, as before. An open also arms a waiting permission prompt's keys; a Tray
-    /// selection does not.
-    private func takeKeyboard(arms: Bool = true) {
-        guard railModel.state.isOpen else { return }
-        if !panel.isKeyWindow { panel.makeKey() }
-        if arms { model.agents.prompts.armKeys(in: panel) }
+    /// 2026-11-11). It is given back on closing, as before.
+    private func takeKeyboard() {
+        guard railModel.state.isOpen, !panel.isKeyWindow else { return }
+        panel.makeKey()
+    }
+
+    /// The permission prompt's own menu bar item was clicked. True when the Agents card is open here, which that click
+    /// did: it closes a rail that already showed it.
+    func openedFromMenuBar() -> Bool {
+        guard railModel.state.phase == .card(.agents) else { return false }
+        takeKeyboard()
+        model.agents.prompts.openedFromMenuBar(in: panel)
+        return true
     }
 
     /// What keeps an open rail or card from closing when the pointer leaves it (stress test 2026-11-11, Isaac
@@ -269,7 +280,7 @@ final class EdgeRailController {
         } else {
             closeTimer?.invalidate()
             closeTimer = nil
-            takeKeyboard(arms: false)
+            takeKeyboard()
         }
     }
 
@@ -489,6 +500,8 @@ final class EdgeRailController {
     }
 
     private func stateChanged() {
+        // Another card, or none: Y, S and N go off until the prompt's card is clicked again.
+        if railModel.state.phase != .card(.agents) { model.agents.prompts.disarmKeys(in: panel) }
         if let height = wantedCardHeight, railModel.cardHeight != height { railModel.cardHeight = height }
         model.setRailShowsMedia(railModel.state.phase == .card(.media), on: displayID)
         // The Tray card's selection and open stacks last only while it is open, as the panel's do on its Tray tab.

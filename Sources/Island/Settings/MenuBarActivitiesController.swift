@@ -18,6 +18,9 @@ final class MenuBarActivitiesController: NSObject {
     private let rails: () -> [EdgeRailController]
     /// The displays with a top island, for `PanelRoute`.
     private let islands: () -> [CGDirectDisplayID]
+    /// Set by the window manager: a click on the permission prompt's own item has opened it, which turns on Y, S and N there
+    /// (Isaac 2026-12-28, "option a"). No other item, menu or hotkey does.
+    var onPromptOpened: (() -> Void)?
     /// In menu bar order, left to right.
     private var items: [Entry] = []
 
@@ -154,14 +157,17 @@ final class MenuBarActivitiesController: NSObject {
             model.send([.swipeDown, .selectTab(tab)], takesKeyboard: clickTakesKeyboard)
         case .closeRail(let display):
             rails.first { $0.displayID == display }?.collapse()
+            return
         case .closePanel:
             model.send(.escape)
+            return
         case .selectTab:
             model.send(.selectTab(tab))
         case .reopen:
             model.send(.escape)
             model.send([.swipeDown, .selectTab(tab)], takesKeyboard: clickTakesKeyboard)
         }
+        if chip.id == PermissionCard.activityID, clickTakesKeyboard { onPromptOpened?() }
     }
 }
 

@@ -18,9 +18,8 @@ struct AgentsPage: View {
         let prompting = prompts.queue.front != nil
         VStack(spacing: 8) {
             if prompting {
-                PermissionCardView(prompts: prompts, agents: agents, tightens: !narrow)
+                PermissionCardView(prompts: prompts, agents: agents, tightens: !narrow, padding: 10)
                     .fixedSize(horizontal: false, vertical: narrow)
-                    .padding(10)
                     .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.1)))
                     .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .stroke(Color.islandPink.opacity(0.6), lineWidth: 1))

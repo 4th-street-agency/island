@@ -247,6 +247,8 @@ import Testing
 
     @Test func toolsWithMoreThanTheirSummarySaySo() {
         #expect(leavesOut("Bash", ["command": "ls", "dangerouslyDisableSandbox": true]) == true)
+        #expect(leavesOut("Bash", ["command": "ls", "sandbox": false]) == true)
+        #expect(leavesOut("Bash", ["command": "ls", "retries": 0]) == true)
         #expect(leavesOut("Bash", ["command": " ", "description": "List"]) == true)
         #expect(leavesOut("Edit", ["file_path": "/a", "old_string": "x", "new_string": ""]) == true)
         #expect(leavesOut("Write", ["file_path": "/a", "content": "x"]) == true)

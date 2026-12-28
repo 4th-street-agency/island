@@ -116,8 +116,12 @@ how the transcript is watched (a file system event source or a 0.5 s poll are bo
 With no top island (the MacBook alone, rail on the right) the card has nowhere to draw. The prompt is a hand in the
 menu bar; one click opens the rail's Agents card with Allow, Allow for this session, Deny and Jump. The session's own
 waiting item, which jumps to the terminal, is left out of the row while its prompt is pending. Y, S and N work there
-too once the rail has the keyboard. Answering the last prompt closes the rail and gives the keyboard back.
+too, as below. Answering the last prompt closes the rail and gives the keyboard back.
 
-A prompt can be answered only after it has been in front for half a second, on every surface. Y, S and N answer only once
-a click in that window, or opening it from the menu bar or with a hotkey, has armed them while a prompt waits. They are
-off again when the last prompt goes or the window loses the keyboard (audit of 2026-12-22).
+A prompt can be answered only after it has been in front for half a second, on every surface.
+
+Y, S and N are off until they are turned on for one prompt in one window (Isaac 2026-12-28, "option a"). Two things do
+that: a click on the prompt card itself, outside its buttons, and opening the prompt from its own menu bar item. Every
+press anywhere in Island turns them off first, so a click on a session row, a tab or a button never leaves them on. So do
+another prompt coming to the front (unless a key just answered the one before it, so "1 of 3" takes Y, Y, Y), the last
+prompt going, the card leaving the screen, the window losing the keyboard, and Jump. While they are on, the letters show on the buttons.

@@ -148,6 +148,7 @@ final class IslandWindowManager {
         model.onHiddenChange = { [weak self] in
             self?.tracker?.update()
             for rail in self?.rails ?? [] { rail.hiddenChanged() }
+            self?.model.agents.prompts.disarmKeys()
             // A hidden card must not keep the keyboard its click took.
             for controller in self?.controllers ?? [] where self?.model.isHidden(on: controller.displayID) == true {
                 controller.releaseKeyboardIfCollapsed()
@@ -176,6 +177,10 @@ final class IslandWindowManager {
         model.onChipSourceChange = { [weak self] in
             self?.menuBarActivities?.refresh()
             for rail in self?.rails ?? [] { rail.promptsChanged() }
+            // On the next turn, when the islands show what this refresh chose.
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { for controller in self?.controllers ?? [] { controller.permissionCardMayHaveGone() } }
+            }
         }
         model.agents.prompts.onEmptied = { [weak self] in
             for controller in self?.controllers ?? [] { controller.releaseKeyboardIfCollapsed() }
@@ -185,6 +190,12 @@ final class IslandWindowManager {
             self?.model.agents.prompts.disarmKeys()
             for controller in self?.controllers ?? [] { controller.releaseKeyboard() }
             for rail in self?.rails ?? [] { rail.releaseKeyboard() }
+        }
+        menuBarActivities?.onPromptOpened = { [weak self] in
+            guard let self, self.activeController?.openedFromMenuBar() != true else { return }
+            // The rail the click opened has the keyboard; another display's may be open too.
+            let rails = self.edgeRails.sorted { $0.panel.isKeyWindow && !$1.panel.isKeyWindow }
+            _ = rails.contains { $0.openedFromMenuBar() }
         }
         model.onCollapseRails = { [weak self] in
             for rail in self?.rails ?? [] { rail.collapse() }

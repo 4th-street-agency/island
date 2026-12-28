@@ -18,12 +18,27 @@ final class PermissionPrompts: ObservableObject {
     private var server: PermissionServer?
     /// When the front prompt came to the front, or a card showing it came up, whichever was later (`PermissionCard.settle`).
     private var frontSince = Date.distantPast
-    private var arming = PermissionArming()
+    /// Published, so the card can show when its keys are live.
+    @Published private(set) var arming = PermissionArming()
+    private var pressMonitor: Any?
+    /// The last press was a plain left one: a tap gesture also ends for a right or a middle click.
+    private var leftPress = false
     private var measured: (pending: PendingPermission, width: CGFloat, height: CGFloat)?
     private static let demoID = "demo.permission"
 
     init(hub: ActivityHub) {
         self.hub = hub
+        // Every press in any of Island's windows turns the keys off before a view sees it. Only the card's own click, which
+        // ends on the release, turns them on again (Isaac 2026-12-28, "option a"). AppKit calls the monitors in no fixed
+        // order, so one that takes a press for itself has to turn them off too: the edge rail's does.
+        pressMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] event in
+            let left = event.type == .leftMouseDown && !event.modifierFlags.contains(.control)
+            MainActor.assumeIsolated {
+                self?.leftPress = left
+                self?.disarmKeys()
+            }
+            return event
+        }
     }
 
     var isRunning: Bool { server != nil }
@@ -49,9 +64,9 @@ final class PermissionPrompts: ObservableObject {
 
     /// Answers the prompt `id`, the one its button was drawn for or its key was pressed for, if `PermissionCard.accepts`
     /// it: a press meant for another prompt never lands on this one.
-    func answer(id: String, _ reply: PermissionReply) {
+    func answer(id: String, _ reply: PermissionReply, byKey: Bool = false) {
         guard PermissionCard.accepts(reply, for: id, in: queue, frontSince: frontSince, now: Date()) else { return }
-        change { _ = $0.answer(id) }
+        change(byKey: byKey) { _ = $0.answer(id) }
         server?.send(reply, to: id)
     }
 
@@ -64,12 +79,26 @@ final class PermissionPrompts: ObservableObject {
         return height
     }
 
-    /// A click in `window`, or opening it from the menu bar or with a hotkey: from now on Y, S and N answer there.
-    func armKeys(in window: NSWindow) { arming.arm(ObjectIdentifier(window), waiting: queue) }
+    /// The card of `id`, drawn in `window`, was clicked outside its buttons: the window takes the keyboard, and Y, S and N
+    /// answer there now. Not in its first half second, when the click was meant for what was there before.
+    func cardClicked(id: String, in window: ObjectIdentifier?) {
+        guard leftPress, queue.front?.id == id, PermissionCard.mayAnswer(frontSince: frontSince, now: Date()),
+              let window = NSApp.windows.first(where: { ObjectIdentifier($0) == window }) else { return }
+        if !window.isKeyWindow { window.makeKey() }
+        arming.arm(ObjectIdentifier(window), for: id, in: queue)
+    }
 
-    /// `window` lost the keyboard; nil for every window, when it was handed back or a press on a button ended.
+    /// The prompt's own menu bar item opened it in `window`. A key still answers only while that window has
+    /// the keyboard (`PermissionKeys`).
+    func openedFromMenuBar(in window: NSWindow) {
+        if let front = queue.front { arming.arm(ObjectIdentifier(window), for: front.id, in: queue) }
+    }
+
+    /// `window` lost the keyboard or no longer shows the card; nil for every window.
     func disarmKeys(in window: NSWindow? = nil) {
-        if let window { arming.disarm(ObjectIdentifier(window)) } else { arming.disarm() }
+        var next = arming
+        if let window { next.disarm(ObjectIdentifier(window)) } else { next.disarm() }
+        if next != arming { arming = next }
     }
 
     /// Y, S or N pressed while a card is in front, in the island's window or the edge rail's (`PermissionKeys`). The front
@@ -79,9 +108,9 @@ final class PermissionPrompts: ObservableObject {
         guard let front = queue.front,
               let reply = PermissionKeys.reply(for: character, commandOptionOrControl: modified,
                                                islandHasKeyboard: window.isKeyWindow, cardInFront: true,
-                                               armed: arming.isArmed(ObjectIdentifier(window)),
+                                               armed: arming.isArmed(ObjectIdentifier(window), for: front),
                                                canAllowSession: front.canAllowSession) else { return false }
-        if !isRepeat { answer(id: front.id, reply) }
+        if !isRepeat { answer(id: front.id, reply, byKey: true) }
         return true
     }
 
@@ -113,14 +142,14 @@ final class PermissionPrompts: ObservableObject {
 
     /// The one way the queue changes: the settle time restarts with a new front, and the card follows. The activity is
     /// sent even when the front stays, so the menu bar items see a second session's prompt too.
-    private func change(_ body: (inout PermissionQueue) -> Void) {
+    private func change(byKey: Bool = false, _ body: (inout PermissionQueue) -> Void) {
         var next = queue
         body(&next)
         guard next != queue else { return }
         let emptied = next.front == nil
         if next.front?.id != queue.front?.id { frontSince = Date() }
         queue = next
-        arming.queueChanged(to: next)
+        arming.queueChanged(to: next, byKey: byKey)
         hub.send(PermissionCard.activity(for: next).map { .upsert($0) } ?? .remove(id: PermissionCard.activityID))
         if emptied { onEmptied?() }
     }

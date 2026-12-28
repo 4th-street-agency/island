@@ -9,6 +9,9 @@ struct PermissionCardView: View {
     /// On the open panel, whose height is fixed: the text gives up a line or two when the whole prompt does not fit. What
     /// "Allow for this session" would add never gives up any.
     var tightens = false
+    /// Around the content, as part of the card: a click there counts as one on the card.
+    var padding: CGFloat
+    @Environment(\.islandWindow) private var window
 
     var body: some View {
         if let pending = prompts.queue.front {
@@ -23,7 +26,11 @@ struct PermissionCardView: View {
                     card(pending, lines: 3)
                 }
             }
-                // New buttons for each prompt, so a press begun on one prompt's button never ends on the next one's.
+                .padding(padding)
+                // The one click that turns Y, S and N on. The buttons take their own clicks (Isaac 2026-12-28, "option a").
+                .contentShape(Rectangle())
+                .gesture(TapGesture().onEnded { prompts.cardClicked(id: pending.id, in: window) })
+                // New for each prompt, so a press begun on one prompt's card or button never ends on the next one's.
                 .id(pending.id)
                 .onAppear { prompts.cardAppeared() }
         }
@@ -32,12 +39,12 @@ struct PermissionCardView: View {
     private func card(_ pending: PendingPermission, lines: Int) -> some View {
         PermissionCardBody(
             pending: pending, title: agents.cardTitle(for: pending), counter: prompts.queue.counter, lines: lines,
+            showsKeys: window.map { prompts.arming.isArmed($0, for: pending) } ?? false,
             onReply: { reply in
                 prompts.answer(id: pending.id, reply)
                 KeyboardHandBack.now()
             },
-            onJump: { agents.focus(sessionID: pending.session, app: pending.app) },
-            onPressEnded: { prompts.disarmKeys() })
+            onJump: { agents.focus(sessionID: pending.session, app: pending.app) })
     }
 }
 
@@ -61,10 +68,10 @@ struct PermissionCardBody: View {
     let counter: String?
     /// The most lines of the text. With one, the gaps are smaller too.
     var lines = 3
+    /// Y, S and N answer now: each shows on its button.
+    var showsKeys = false
     let onReply: (PermissionReply) -> Void
     let onJump: () -> Void
-    /// A press on a button ended, on it or slid off it. The click armed the keys; a cancelled one must not leave them so.
-    var onPressEnded: () -> Void = {}
     @Environment(\.narrowPage) private var narrow
 
     var body: some View {
@@ -163,23 +170,23 @@ struct PermissionCardBody: View {
     }
 
     private var allow: some View {
-        Button("Allow") { onReply(.allow) }.buttonStyle(style(accent: true))
+        Button("Allow") { onReply(.allow) }.buttonStyle(style("Y", accent: true))
     }
 
     private var allowSession: some View {
-        Button("Allow for this session") { onReply(.allowSession) }.buttonStyle(style())
+        Button("Allow for this session") { onReply(.allowSession) }.buttonStyle(style("S"))
             .help(grant ?? "")
             .accessibilityLabel("Allow for this session, \(grant ?? "")")
     }
 
     private var grant: String? { pending.sessionGrant.map(PermissionSummary.leftToRight) }
 
-    private func style(accent: Bool = false) -> PermissionButtonStyle {
-        PermissionButtonStyle(accent: accent, fills: narrow, onPressEnded: onPressEnded)
+    private func style(_ key: String? = nil, accent: Bool = false) -> PermissionButtonStyle {
+        PermissionButtonStyle(accent: accent, fills: narrow, key: showsKeys ? key : nil)
     }
 
     private var deny: some View {
-        Button("Deny") { onReply(.deny) }.buttonStyle(style())
+        Button("Deny") { onReply(.deny) }.buttonStyle(style("N"))
     }
 }
 
@@ -188,7 +195,8 @@ private struct PermissionButtonStyle: ButtonStyle {
     var accent = false
     /// Shares the row's width with its neighbours, in the narrow layout.
     var fills = false
-    var onPressEnded: () -> Void
+    /// The key that presses it, on its corner, so it never moves or widens anything.
+    var key: String?
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -200,9 +208,17 @@ private struct PermissionButtonStyle: ButtonStyle {
             .frame(height: 24)
             .background(Capsule().fill(accent ? Color.islandPink.opacity(configuration.isPressed ? 0.75 : 1)
                                               : .white.opacity(configuration.isPressed ? 0.24 : 0.14)))
+            .overlay(alignment: .topTrailing) {
+                if let key {
+                    Text(key).font(.system(size: 8, weight: .bold)).foregroundStyle(.black)
+                        .frame(width: 12, height: 12)
+                        .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(.white))
+                        .offset(x: 2, y: -4)
+                        .accessibilityHidden(true)
+                }
+            }
             .contentShape(Capsule())
             .scaleEffect(configuration.isPressed ? 0.96 : 1)
             .animation(IslandMotion.pressRelease.animation, value: configuration.isPressed)
-            .onChange(of: configuration.isPressed) { _, pressed in if !pressed { onPressEnded() } }
     }
 }

@@ -12,7 +12,8 @@ System Settings, Privacy and Security.
   Claude Code offers one, with a line that says all of what that would allow (when it is too long to show, the button
   is left out). The card grows for a long command, the pointer shows all of it, and one too long to send says it was
   cut. When there is more to see, such as the text of an edit, the card says the details are in Claude Code. Click the
-  card, then press Y, S or N to answer from the keyboard. The prompt in Claude Code still works, and whichever you
+  card outside its buttons, or open it from its menu bar icon, then press Y, S or N to answer from the keyboard. The
+  letters show on the buttons while the keys work, and a click anywhere else turns them off. The prompt in Claude Code still works, and whichever you
   answer first wins. Claude's own questions and plans are still answered in Claude Code. Runs nobody is watching, such
   as `claude -p`, are never held up.
 - The same buttons lead the Agents page. With only the edge rail (a MacBook on its own), a prompt shows as a hand in
