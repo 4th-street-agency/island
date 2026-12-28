@@ -28,6 +28,8 @@ enum Prefs {
             .captureShortcutMenu: CaptureShortcut.defaultFor(.menu).stored,
             .captureShortcutRetake: CaptureShortcut.defaultFor(.retake).stored,
             .captureShortcutRecord: CaptureShortcut.defaultFor(.record).stored,
+            .captureShortcutMarkup: CaptureShortcut.defaultFor(.markup).stored,
+            .captureMarkupTool: "arrow", .captureMarkupColor: 0, .captureMarkupKeep: false,
             .captureRecordMicrophone: true, .captureRecordSystemAudio: true, .captureRecordCamera: false,
             .captureBubbleOrigin: "",
             .captureFreeze: false, .captureWindowShadow: true, .captureHideDesktopIcons: false, .captureCopy: true,

@@ -319,7 +319,7 @@ final class AnnotateCanvasView: NSView {
         case .drawing(let id, let tool, let start, let points):
             let end = imagePoint(event)
             let shift = event.modifierFlags.contains(.shift)
-            guard hypot(end.x - start.x, end.y - start.y) >= 2 || tool == .pencil || tool == .highlighter,
+            guard MarkDrag.keeps(tool: tool, start: start, end: end),
                   let mark = makeMark(id: id, tool: tool, start: start, points: points, end: end, shift: shift, finished: true)
             else { return }
             var next = model.document
@@ -336,27 +336,8 @@ final class AnnotateCanvasView: NSView {
     private func makeMark(id: UUID, tool: MarkTool, start: CGPoint, points: [CGPoint], end: CGPoint, shift: Bool,
                           finished: Bool = false) -> Mark? {
         let style = model.style(for: tool)
-        func box(_ make: (CGRect) -> MarkShape) -> MarkShape {
-            make(MarkGeometry.rect(from: start, to: shift ? MarkGeometry.squared(from: start, to: end) : end))
-        }
-        let tip = shift ? MarkGeometry.snapped45(from: start, to: end) : end
-        let shape: MarkShape
-        switch tool {
-        case .arrow:
-            let bend = style.arrow == .curved ? MarkGeometry.defaultBend(start: start, end: tip) : nil
-            shape = .arrow(start: start, end: tip, bend: bend, style: style.arrow)
-        case .rectangle: shape = box { .rectangle($0, filled: false) }
-        case .filledRectangle: shape = box { .rectangle($0, filled: true) }
-        case .ellipse: shape = box { .ellipse($0) }
-        case .line: shape = .line(start: start, end: tip)
-        case .pencil, .highlighter:
-            let path = shift ? [start, end] : (finished ? MarkGeometry.smoothed(points) : points)
-            shape = tool == .pencil ? .pencil(path) : .highlighter(path)
-        case .spotlight: shape = box { .spotlight($0) }
-        case .blur: shape = box { .blur($0) }
-        case .pixelate: shape = box { .pixelate($0) }
-        default: return nil
-        }
+        guard let shape = MarkDrag.shape(tool: tool, start: start, points: points, end: end, shift: shift,
+                                         finished: finished, arrowStyle: style.arrow) else { return nil }
         return Mark(id: id, shape: shape, color: style.color, width: style.width)
     }
 

@@ -146,9 +146,10 @@ extension SettingsPage {
         case .captureShortcutFullscreen, .captureShortcutArea, .captureShortcutMenu, .captureShortcutRetake,
              .captureShortcutRecord, .captureRecordMicrophone, .captureRecordSystemAudio, .captureRecordCamera,
              .captureFreeze, .captureWindowShadow, .captureHideDesktopIcons, .captureCopy, .captureCardSeconds,
-             .captureSaveFolder:
+             .captureSaveFolder, .captureShortcutMarkup:
             return .control(.capture)
-        case .captureLastArea, .annotateLastTool, .annotateStyles, .captureBubbleOrigin:
+        case .captureLastArea, .annotateLastTool, .annotateStyles, .captureBubbleOrigin, .captureMarkupTool,
+             .captureMarkupColor, .captureMarkupKeep:
             return .stored(.capture)
         case .hudEnabled, .hudHideSystem, .hudShowFocus:
             return .control(.hud)

@@ -42,7 +42,7 @@ import Testing
     @Test func eachCaptureActionHasItsShortcutKey() {
         #expect(CaptureAction.allCases.map(PrefKey.captureShortcut(for:)) == [
             .captureShortcutFullscreen, .captureShortcutArea, .captureShortcutMenu, .captureShortcutRetake,
-            .captureShortcutRecord,
+            .captureShortcutRecord, .captureShortcutMarkup,
         ])
     }
 
@@ -88,7 +88,7 @@ import Testing
             .capture: [.captureShortcutFullscreen, .captureShortcutArea, .captureShortcutMenu, .captureShortcutRetake,
                        .captureFreeze, .captureWindowShadow, .captureHideDesktopIcons, .captureCopy, .captureCardSeconds,
                        .captureSaveFolder, .captureShortcutRecord, .captureRecordMicrophone,
-                       .captureRecordSystemAudio, .captureRecordCamera],
+                       .captureRecordSystemAudio, .captureRecordCamera, .captureShortcutMarkup],
             .hud: [.hudEnabled, .hudHideSystem, .hudShowFocus],
             .trackpad: [.trackpadVolume, .trackpadBrightness, .trackpadTapPlayPause, .trackpadTapMute,
                         .trackpadEdgeWidth, .trackpadPressFirmness,
@@ -109,6 +109,7 @@ import Testing
             .breaksStateDay, .breaksStateSnoozes, .breaksStateSkipped, .breaksStatePausedUntil, .breaksStateFocus,
             .breaksStateNumber, .breaksStateLastTaken, .breaksStateMisses, .breaksStateSavedAt,
             .onboardingCompleted, .heldPermissions, .captureLastArea, .annotateLastTool, .annotateStyles, .breaksArtQueue, .breaksPhotosRotation, .breaksMufflePermission, .breaksPauseMedia, .captureBubbleOrigin,
+            .captureMarkupTool, .captureMarkupColor, .captureMarkupKeep,
             .displayName, .edgeAnchors,
         ])
         // Set by dragging the rail's tab, not by a control (Isaac 2026-11-11).

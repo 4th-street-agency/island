@@ -3,6 +3,12 @@ import Foundation
 /// The capture shortcuts (spec "Shortcuts"); `record` starts or stops a screen recording (2026-10-26).
 public enum CaptureAction: String, CaseIterable, Sendable {
     case fullscreen, area, menu, retake, record
+    /// Live markup while recording (Isaac 2026-12-21: "live annotation", "fading marks"). Last, so the Carbon hotkey
+    /// ids of the others do not move.
+    case markup
+
+    /// Bound only while the screen is being recorded.
+    public var isRecordingOnly: Bool { self == .markup }
 
     /// Its row in Settings, Capture.
     public var title: String {
@@ -12,6 +18,7 @@ public enum CaptureAction: String, CaseIterable, Sendable {
         case .menu: return "Capture menu"
         case .retake: return "Retake last area"
         case .record: return "Record the screen"
+        case .markup: return "Live markup"
         }
     }
 
@@ -23,6 +30,7 @@ public enum CaptureAction: String, CaseIterable, Sendable {
         case .menu: return "The capture menu, with Record Area and a timer"
         case .retake: return "Capture the last area again"
         case .record: return "Record the screen, and stop recording"
+        case .markup: return "Draw on the screen while recording"
         }
     }
 }
@@ -64,6 +72,28 @@ public struct CaptureShortcutNotice: Equatable, Sendable {
     }
 }
 
+/// The shortcuts to warn about in Settings, Capture. A recording-only shortcut is let go when the recording stops, and
+/// its warning went with it before it could be read (review 2026-12-22): its last failure stays until a later
+/// registration works or it is bound to something else.
+public struct RecordingShortcutFailures: Equatable, Sendable {
+    private var remembered: [CaptureAction: CaptureShortcut] = [:]
+
+    public init() {}
+
+    /// `failed` and `active` are what was just registered; `bindings` every shortcut as it is set.
+    public mutating func shown(failed: Set<CaptureAction>, active: [CaptureAction: CaptureShortcut],
+                               bindings: [CaptureAction: CaptureShortcut]) -> Set<CaptureAction> {
+        for action in CaptureAction.allCases where action.isRecordingOnly {
+            if let tried = active[action] {
+                remembered[action] = failed.contains(action) ? tried : nil
+            } else if remembered[action] != bindings[action] {
+                remembered[action] = nil
+            }
+        }
+        return failed.union(remembered.keys)
+    }
+}
+
 /// A global shortcut as Carbon's `RegisterEventHotKey` takes it: a virtual key code and Carbon modifier flags.
 public struct CaptureShortcut: Equatable, Hashable, Sendable {
     public static let command: UInt32 = 0x0100
@@ -79,7 +109,7 @@ public struct CaptureShortcut: Equatable, Hashable, Sendable {
         self.modifiers = modifiers
     }
 
-    /// ⌥⇧3, ⌥⇧4, ⌥⇧5, ⌥⇧6 (Isaac 2026-10-05: never ⌘⇧, which macOS keeps).
+    /// ⌥⇧3, ⌥⇧4, ⌥⇧5, ⌥⇧6 (Isaac 2026-10-05: never ⌘⇧, which macOS keeps); ⌥D for live markup (2026-12-21).
     public static func defaultFor(_ action: CaptureAction) -> CaptureShortcut {
         let optionShift = option | shift
         switch action {
@@ -88,6 +118,7 @@ public struct CaptureShortcut: Equatable, Hashable, Sendable {
         case .menu: return CaptureShortcut(keyCode: 0x17, modifiers: optionShift)
         case .retake: return CaptureShortcut(keyCode: 0x16, modifiers: optionShift)
         case .record: return CaptureShortcut(keyCode: 0x1A, modifiers: optionShift)
+        case .markup: return CaptureShortcut(keyCode: 0x02, modifiers: option)
         }
     }
 
@@ -96,6 +127,13 @@ public struct CaptureShortcut: Equatable, Hashable, Sendable {
     public static let bothCommand = CaptureShortcut(keyCode: 0xFFFF, modifiers: command)
 
     public var isBothCommand: Bool { self == Self.bothCommand }
+
+    /// The bindings to register now: a recording-only action is dropped outside a recording, so its keys type as
+    /// usual (Isaac 2026-12-21).
+    public static func active(_ bindings: [CaptureAction: CaptureShortcut],
+                              recording: Bool) -> [CaptureAction: CaptureShortcut] {
+        recording ? bindings : bindings.filter { !$0.key.isRecordingOnly }
+    }
 
     public static func modifiers(command: Bool, shift: Bool, option: Bool, control: Bool) -> UInt32 {
         (command ? Self.command : 0) | (shift ? Self.shift : 0) | (option ? Self.option : 0) | (control ? Self.control : 0)

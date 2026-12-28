@@ -274,7 +274,30 @@ private let above = CaptureDisplay(id: 3, frame: CGRect(x: 300, y: -900, width: 
         #expect(CaptureShortcut.defaultFor(.area) == CaptureShortcut(keyCode: 0x15, modifiers: optionShift))
         #expect(CaptureShortcut.defaultFor(.menu) == CaptureShortcut(keyCode: 0x17, modifiers: optionShift))
         #expect(CaptureShortcut.defaultFor(.retake) == CaptureShortcut(keyCode: 0x16, modifiers: optionShift))
-        #expect(CaptureAction.allCases.map { CaptureShortcut.defaultFor($0).display } == ["⌥⇧3", "⌥⇧4", "⌥⇧5", "⌥⇧6", "⌥⇧7"])
+        #expect(CaptureAction.allCases.map { CaptureShortcut.defaultFor($0).display } == ["⌥⇧3", "⌥⇧4", "⌥⇧5", "⌥⇧6", "⌥⇧7", "⌥D"])
+    }
+
+    /// Live markup (Isaac 2026-12-21).
+    @Test func liveMarkupIsOptionD() {
+        let shortcut = CaptureShortcut.defaultFor(.markup)
+        #expect(shortcut == CaptureShortcut(keyCode: 0x02, modifiers: CaptureShortcut.option))
+        #expect(shortcut.stored == "2:2048")
+        #expect(shortcut.display == "⌥D")
+        #expect(CaptureAction.markup.title == "Live markup")
+        #expect(CaptureAction.markup.tourText == "Draw on the screen while recording")
+    }
+
+    /// Outside a recording ⌥D types ∂ as always.
+    @Test func markupIsOnlyBoundWhileRecording() {
+        var bindings: [CaptureAction: CaptureShortcut] = [:]
+        for action in CaptureAction.allCases { bindings[action] = CaptureShortcut.defaultFor(action) }
+        var without = bindings
+        without[.markup] = nil
+        #expect(CaptureShortcut.active(bindings, recording: false) == without)
+        #expect(CaptureShortcut.active(bindings, recording: true) == bindings)
+        #expect(CaptureAction.allCases.filter(\.isRecordingOnly) == [.markup])
+        bindings[.markup] = .bothCommand
+        #expect(CaptureShortcut.active(bindings, recording: false) == without)
     }
 
     @Test func modifiersReadInTheMacOSOrder() {
@@ -303,8 +326,8 @@ private let above = CaptureDisplay(id: 3, frame: CGRect(x: 300, y: -900, width: 
         stored[.retake] = ""
         stored[.area] = CaptureShortcut(keyCode: 0x15, modifiers: CaptureShortcut.control | CaptureShortcut.shift).stored
         let rows = CaptureShortcutGuide.rows { stored[$0] ?? "" }
-        #expect(rows.map(\.keys) == ["⌥⇧3", "⌃⇧4", "⌥⇧5", "Off", "⌥⇧7"])
-        #expect(rows.map(\.action) == [.fullscreen, .area, .menu, .retake, .record])
+        #expect(rows.map(\.keys) == ["⌥⇧3", "⌃⇧4", "⌥⇧5", "Off", "⌥⇧7", "⌥D"])
+        #expect(rows.map(\.action) == [.fullscreen, .area, .menu, .retake, .record, .markup])
         #expect(rows.allSatisfy { !$0.text.isEmpty && !$0.text.contains("\u{2014}") && !$0.text.contains("\u{2013}") })
         #expect(CaptureAction.record.tourText.lowercased().contains("record"))
     }
@@ -327,6 +350,28 @@ private let above = CaptureDisplay(id: 3, frame: CGRect(x: 300, y: -900, width: 
         var fresh = CaptureShortcutNotice()
         #expect(fresh.announce(failed: [.area, .record], bindings: bindings)?.title == "⌥⇧4 and ⌥⇧7 are in use")
         #expect(fresh.announce(failed: [], bindings: bindings) == nil)
+    }
+
+    /// Live markup's shortcut is let go when a recording stops; its warning must still be there to read (2026-12-22).
+    @Test func aRecordingOnlyShortcutsFailureOutlivesTheRecording() {
+        let all = Dictionary(uniqueKeysWithValues: CaptureAction.allCases.map { ($0, CaptureShortcut.defaultFor($0)) })
+        let idle = CaptureShortcut.active(all, recording: false)
+        var failures = RecordingShortcutFailures()
+        #expect(failures.shown(failed: [.area], active: idle, bindings: all) == [.area])
+        #expect(failures.shown(failed: [.markup], active: all, bindings: all) == [.markup])
+        #expect(failures.shown(failed: [], active: idle, bindings: all) == [.markup])
+        #expect(failures.shown(failed: [.area], active: idle, bindings: all) == [.area, .markup])
+        // A later registration works.
+        #expect(failures.shown(failed: [], active: all, bindings: all) == [])
+        #expect(failures.shown(failed: [], active: idle, bindings: all) == [])
+        // Or it is bound to something else, or switched off.
+        for changed in [CaptureShortcut(keyCode: 0x0F, modifiers: CaptureShortcut.option), nil] {
+            _ = failures.shown(failed: [.markup], active: all, bindings: all)
+            var bindings = all
+            bindings[.markup] = changed
+            #expect(failures.shown(failed: [], active: idle, bindings: bindings) == [])
+            #expect(failures.shown(failed: [], active: idle, bindings: all) == [])
+        }
     }
 
     /// Item 3: the card's thumbnail is decoded at the card's size, never the capture's.

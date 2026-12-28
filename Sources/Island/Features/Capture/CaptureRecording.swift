@@ -14,7 +14,16 @@ final class RecordingFlow: ObservableObject {
     private let hub: ActivityHub
     private let tray: TrayFeature
     private let recorder = ScreenRecorder()
-    private var machine = RecordingMachine()
+    /// Every way in and out of `.recording` passes here (a stop, a discard, a stream that failed, a quit), so live
+    /// markup is never left on screen after a recording ends ("never leave Isaac stuck in drawing mode", 2026-12-21).
+    private var machine = RecordingMachine() {
+        didSet {
+            let wasRecording: Bool
+            if case .recording = oldValue.phase { wasRecording = true } else { wasRecording = false }
+            guard wasRecording != isRecording else { return }
+            onLiveChanged(isRecording ? target : nil)
+        }
+    }
     private var target: (display: CaptureDisplay, rect: CGRect?)?
     private var fileURL: URL?
     /// Whether this recording takes the microphone: settled at the start, after any prompt (final review I2); the
@@ -34,6 +43,8 @@ final class RecordingFlow: ObservableObject {
     /// Shows or hides the face bubble on a display (the countdown shows it so it can be placed first).
     var showBubble: (CaptureDisplay, CGRect?) -> Void = { _, _ in }
     var hideBubble: () -> Void = {}
+    /// The recorded display and area once the recording runs, nil when it ends by any path (live markup, 2026-12-21).
+    var onLiveChanged: ((display: CaptureDisplay, rect: CGRect?)?) -> Void = { _ in }
 
     init(hub: ActivityHub, tray: TrayFeature) {
         self.hub = hub
@@ -147,6 +158,15 @@ final class RecordingFlow: ObservableObject {
     /// The bubble appeared (perhaps after its permission prompt): put it in a recording already running.
     func bubbleShown() {
         recorder.refreshFilter()
+    }
+
+    /// The live marks window appeared: put it in the recording, and again shortly after in case ScreenCaptureKit had
+    /// not seen the new window yet (2026-12-21). `refreshFilter` does nothing once the recording has stopped.
+    func marksShown() {
+        recorder.refreshFilter()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            MainActor.assumeIsolated { self?.recorder.refreshFilter() }
+        }
     }
 
     private func settleMicrophone() {

@@ -5,6 +5,15 @@ Each tagged version, newest first. Tester disk images are attached to the matchi
 `scripts/release.sh`. Island needs macOS 15 or later. Test builds are not notarized: testers use Open Anyway in
 System Settings, Privacy and Security.
 
+## Unreleased
+
+- Live markup while recording. Press ⌥D during a screen recording to open a ring of tools at the pointer: pencil,
+  highlighter, arrow, rectangle, ellipse and spotlight, four colours, Keep and Clear. Marks show in the video and fade
+  3 seconds after you draw them, unless Keep is on. Esc stops drawing and ⌘Z removes the last mark. Change the
+  shortcut in Settings, Capture.
+- The key shown on each ring button (P, H, A, R, O, S, 1 to 4, K and C) also works while you draw, without opening the
+  ring, and a small label at the pointer that is not in the video names what you picked.
+
 ## 0.10.16 (2026-12-22)
 
 - Clicking the recording item in the menu bar now stops the recording and keeps it. Before, it opened controls that

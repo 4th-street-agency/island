@@ -43,6 +43,13 @@ final class CaptureFeature: ObservableObject, IslandFeature {
                        symbol: "video.slash.fill", seconds: 4, priority: 98)
         }
         bubble.onShown = { [weak self] in self?.recording.bubbleShown() }
+        // Live markup runs exactly as long as the recording does, and so do its shortcut and Esc (Isaac 2026-12-21).
+        recording.onLiveChanged = { [weak self] live in
+            if let live { self?.markup.start(on: live.display, area: live.rect) } else { self?.markup.stop() }
+            self?.applyShortcuts()
+        }
+        markup.onMarksShown = { [weak self] in self?.recording.marksShown() }
+        markup.holdEscape = { [weak self] handler in self?.hotkeys.setEscape(handler) }
         hub.everySecond { [weak self] now in
             guard let self, self.card != nil, self.policy.shouldClose(at: now) else { return }
             self.card = nil
@@ -266,13 +273,24 @@ final class CaptureFeature: ObservableObject, IslandFeature {
     }
 
     private var shortcutNotice = CaptureShortcutNotice()
+    private var recordingFailures = RecordingShortcutFailures()
 
     /// A shortcut macOS would not register (another app has it) is named once in a peek pointing to Settings, Capture
     /// (stress test item 2: it failed silently, shown only on the Capture page).
     func applyShortcuts() {
-        failedShortcuts = hotkeys.register(shortcuts)
-        if let notice = shortcutNotice.announce(failed: failedShortcuts, bindings: shortcuts) {
-            peek(id: "capture.shortcut", title: notice.title, subtitle: notice.subtitle, symbol: "keyboard", seconds: 5)
+        // Live markup's ⌥D is bound only while recording (Isaac 2026-12-21).
+        let active = CaptureShortcut.active(shortcuts, recording: recording.isRecording)
+        let failed = hotkeys.register(active)
+        failedShortcuts = recordingFailures.shown(failed: failed, active: active, bindings: shortcuts)
+        let bound = active[.markup] != nil
+        Logger(subsystem: "com.4thstreet.island", category: "capture").info("""
+            capture.shortcuts markup=\(bound, privacy: .public) \
+            registered=\(bound && !failed.contains(.markup), privacy: .public)
+            """)
+        if let notice = shortcutNotice.announce(failed: failed, bindings: active) {
+            // Above a recording's own activity (97): live markup's shortcut is only tried once one runs (2026-12-22).
+            peek(id: "capture.shortcut", title: notice.title, subtitle: notice.subtitle, symbol: "keyboard", seconds: 5,
+                 priority: 98)
         }
     }
 
@@ -284,11 +302,16 @@ final class CaptureFeature: ObservableObject, IslandFeature {
         case .menu: timerEnd == nil ? showMenu(fromShortcut: true) : cancelTimer()
         case .retake: retake()
         case .record: toggleRecording()
+        case .markup:
+            // Not over an open screenshot overlay, whose Esc the ring would take.
+            guard recording.isRecording, !CaptureOverlayController.shared.isOpen else { return }
+            markup.shortcut()
         }
     }
 
     let recording: RecordingFlow
     let bubble = CameraBubble()
+    let markup = LiveMarkupController()
 
     /// Counting down to or making a screen recording: breaks hold while it is true.
     var isRecordingScreen: Bool { recording.isActive }

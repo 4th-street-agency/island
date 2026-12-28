@@ -7,7 +7,7 @@ import ScreenCaptureKit
 /// Screen recordings through ScreenCaptureKit (2026-10-26 spec): an `SCStream` with an `SCRecordingOutput` that writes
 /// the MP4 itself, with system audio and the microphone from the same stream. Island is left out as an application,
 /// so windows it opens mid-recording (the capture menu, Settings) stay out too; the only Island windows recorded are
-/// those marked `includedWindowIdentifier` (the face bubble).
+/// those marked `includedWindowIdentifier` (the face bubble and the live marks).
 @MainActor
 final class ScreenRecorder: NSObject {
     static let includedWindowIdentifier = NSUserInterfaceItemIdentifier("island.recording.include")
@@ -25,6 +25,8 @@ final class ScreenRecorder: NSObject {
     private var stream: SCStream?
     private var output: SCRecordingOutput?
     private var display: SCDisplay?
+    /// A change through `updateConfiguration` ends the recording's file, with no error: "In case client update the
+    /// stream configuration during recording, recording will be stopped as well" (SCStream.h; measured 2026-12-28).
     private var configuration: SCStreamConfiguration?
     private var fileURL: URL?
     /// Set when the stream stops by itself; `stop()` then waits for the file instead of stopping it again.
@@ -59,6 +61,7 @@ final class ScreenRecorder: NSObject {
         streamEnded = false
         outputFinished = false
         lastError = nil
+        filterChange = nil
         let output = SCRecordingOutput(configuration: recording, delegate: self)
         let stream = SCStream(filter: Self.filter(for: scDisplay, in: content), configuration: config, delegate: self)
         try stream.addRecordingOutput(output)
@@ -76,7 +79,7 @@ final class ScreenRecorder: NSObject {
     }
 
     /// Turns the microphone off or on in a running recording (the controls card's Mic button). False if the stream
-    /// would not take the change.
+    /// would not take the change. It very likely ends the file early (see `configuration`); not yet fixed.
     func setMicrophone(_ on: Bool) async -> Bool {
         guard isRecording, let stream, let configuration else { return false }
         configuration.captureMicrophone = on
@@ -91,14 +94,26 @@ final class ScreenRecorder: NSObject {
         }
     }
 
-    /// Re-reads the windows so a bubble that appeared after the start is in the recording.
+    /// The filter refresh under way; the next one waits for it and then reads the windows afresh, so an older read never
+    /// replaces a newer one and drops the marks again (2026-12-22).
+    private var filterChange: Task<Void, Never>?
+
+    /// Re-reads the windows so a bubble or the live marks that appeared after the start are in the recording.
     func refreshFilter() {
-        guard isRecording, let stream, let display else { return }
-        Task { @MainActor in
-            guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-            else { return }
-            try? await stream.updateContentFilter(Self.filter(for: display, in: content))
-            log.info("record.filterUpdated")
+        guard isRecording else { return }
+        let previous = filterChange
+        let current = session
+        filterChange = Task { @MainActor in
+            await previous?.value
+            guard isRecording, current == session else { return }
+            do {
+                let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+                guard isRecording, current == session, let stream, let display else { return }
+                try await stream.updateContentFilter(Self.filter(for: display, in: content))
+                log.info("record.filterUpdated")
+            } catch {
+                log.error("record.filterFailed \(String(describing: error), privacy: .public)")
+            }
         }
     }
 
