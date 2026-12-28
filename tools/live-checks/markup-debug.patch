@@ -1,0 +1,13 @@
+diff --git a/Sources/Island/Features/Capture/LiveMarkup.swift b/Sources/Island/Features/Capture/LiveMarkup.swift
+index 1fc4549..2022bff 100644
+--- a/Sources/Island/Features/Capture/LiveMarkup.swift
++++ b/Sources/Island/Features/Capture/LiveMarkup.swift
+@@ -216,6 +216,8 @@ final class LiveMarkupController: LiveMarksSource {
+         case "ring": shortcut()
+         case "keep": choose(.keep)
+         case "clear": choose(.clear)
++        case "tmp-rect": choose(.tool(.rectangle))
++        case "tmp-green": choose(.color(2))
+         case "close": escape()
+         case "sample":
+             guard marksWindow != nil else { return }
