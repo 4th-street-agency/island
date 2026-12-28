@@ -364,14 +364,14 @@ final class CaptureFeature: ObservableObject, IslandFeature {
                 }
             }.value
             var recovered = 0
-            for (url, modified) in found where url != recording.currentFile {
+            for (url, modified) in found where !recording.isCurrent(url) {
                 guard await RecordingFlow.inspect(url).plays else {
-                    if url != recording.currentFile, RecordingRecovery.isStale(modified: modified, now: Date()) {
+                    if !recording.isCurrent(url), RecordingRecovery.isStale(modified: modified, now: Date()) {
                         try? FileManager.default.removeItem(at: url)
                     }
                     continue
                 }
-                guard url != recording.currentFile, tray.addRecording(url, name: url.lastPathComponent) != nil else { continue }
+                guard !recording.isCurrent(url), tray.addRecording(url, name: url.lastPathComponent) != nil else { continue }
                 recovered += 1
             }
             guard recovered > 0 else { return }
@@ -423,8 +423,8 @@ final class CaptureFeature: ObservableObject, IslandFeature {
             do {
                 try await recorder.start(display: display, rect: area, microphone: microphone, systemAudio: systemAudio, to: url)
                 try await Task.sleep(for: .seconds(seconds))
-                let file = try await recorder.stop()
-                NSLog("Island debug recording: %@", file.path)
+                let files = try await recorder.stop()
+                NSLog("Island debug recording: %@", files.map(\.path).joined(separator: ", "))
             } catch {
                 NSLog("Island debug recording failed: %@", String(describing: error))
             }

@@ -153,6 +153,10 @@ public struct RecordingError: Equatable, Sendable {
         self.code = code
     }
 
+    /// The file being written finished by itself while Island was still recording (Mic button fix, 2026-12-28): Island's
+    /// own error, so the reason is named even with no error from macOS.
+    public static let endedEarly = RecordingError(domain: "com.4thstreet.island.record", code: 1)
+
     /// Out of space, as the file system, Foundation or AVFoundation says it.
     var isDiskFull: Bool {
         (domain == "NSPOSIXErrorDomain" && code == 28) || (domain == "NSCocoaErrorDomain" && code == 640)
@@ -168,12 +172,15 @@ public enum RecordingStopReason: Equatable, Sendable {
     case diskFull
     /// macOS ended the stream (its menu bar stop control, or the system).
     case stoppedByMacOS
+    /// The file finished by itself while recording, with no other reason given (2026-12-28).
+    case endedEarly
     case failed
 
     public static func classify(errors: [RecordingError], displayPresent: Bool, stoppedBySystem: Bool) -> RecordingStopReason {
         if errors.contains(where: \.isDiskFull) { return .diskFull }
         if !displayPresent { return .displayDisconnected }
         if stoppedBySystem { return .stoppedByMacOS }
+        if errors.contains(.endedEarly) { return .endedEarly }
         return .failed
     }
 
@@ -189,6 +196,7 @@ public enum RecordingStopReason: Equatable, Sendable {
         case .displayDisconnected: title = "Display disconnected"
         case .diskFull: title = "Disk full"
         case .stoppedByMacOS: title = "Stopped by macOS"
+        case .endedEarly: title = "Recording ended early"
         }
         return (title, kept ? "Kept what was recorded" : "Nothing could be kept")
     }
