@@ -24,6 +24,8 @@ import Testing
         return session
     }
 
+    func ellipse() -> Mark { Mark(shape: .ellipse(rect), color: .red, width: .medium) }
+
     @Test func itRemembersTheLastToolColourAndKeep() {
         let session = LiveMarkupSession(storedTool: "ellipse", colorIndex: 2, keep: true)
         #expect(session.tool == .ellipse)
@@ -77,7 +79,7 @@ import Testing
 
     @Test func clearEmptiesTheMarksAndClosesTheRing() {
         var session = drawing()
-        session.finishMark(.ellipse(rect), id: UUID(), now: t0)
+        session.finishMark(ellipse(), now: t0)
         session.shortcut()
         session.choose(.clear, now: t0)
         #expect(session.mode == .drawing)
@@ -166,13 +168,15 @@ import Testing
         #expect(idle.mode == .idle)
     }
 
-    @Test func aFinishedMarkUsesTheToolsColourAtMediumWidth() {
+    @Test func aFinishedMarkUsesTheToolsColourAtMediumWidth() throws {
         var session = drawing()
         session.shortcut()
         session.choose(.color(1), now: t0)
-        session.shortcut()
+        session.choose(.tool(.ellipse), now: t0)
         let id = UUID()
-        let added = session.finishMark(.ellipse(rect), id: id, now: t0)
+        var stroke = LiveStroke(session: session, start: .zero, id: id)
+        stroke.move(to: CGPoint(x: 10, y: 10))
+        let added = try session.finishMark(#require(stroke.mark(shift: false, finished: true)), now: t0)
         #expect(added)
         #expect(session.marks.visible(at: t0).map(\.mark)
             == [Mark(id: id, shape: .ellipse(rect), color: MarkupRing.colors[1], width: .medium)])
@@ -180,11 +184,11 @@ import Testing
 
     @Test func aMarkFinishedAfterDrawingEndedIsDropped() {
         var idle = session()
-        let fromIdle = idle.finishMark(.ellipse(rect), id: UUID(), now: t0)
+        let fromIdle = idle.finishMark(ellipse(), now: t0)
         #expect(!fromIdle)
         #expect(idle.marks.entries.isEmpty)
         var ring = reopened()
-        let fromRing = ring.finishMark(.ellipse(rect), id: UUID(), now: t0)
+        let fromRing = ring.finishMark(ellipse(), now: t0)
         #expect(!fromRing)
         idle.add(Mark(shape: .ellipse(rect), color: .red, width: .medium), now: t0)
         #expect(idle.marks.entries.count == 1)
@@ -192,8 +196,8 @@ import Testing
 
     @Test func undoWorksFromTheRingAndWhileDrawing() {
         var session = drawing()
-        session.finishMark(.ellipse(rect), id: UUID(), now: t0)
-        session.finishMark(.ellipse(rect), id: UUID(), now: t0)
+        session.finishMark(ellipse(), now: t0)
+        session.finishMark(ellipse(), now: t0)
         session.shortcut()
         let fromRing = session.undo(now: t0)
         #expect(fromRing)
@@ -207,7 +211,7 @@ import Testing
 
     @Test func choosingReportsRemovals() {
         var session = drawing()
-        session.finishMark(.ellipse(rect), id: UUID(), now: t0)
+        session.finishMark(ellipse(), now: t0)
         let coloured = session.choose(.color(1), now: t0 + 1)
         #expect(!coloured)
         let kept = session.choose(.keep, now: t0 + 3.61)
@@ -220,6 +224,76 @@ import Testing
         #expect(!nothing)
     }
 
+    /// Isaac 2026-12-28: the ring's keys work with the ring closed, and drawing goes on whatever they pick.
+    @Test func everyChoiceWhileDrawingGoesOnDrawing() {
+        for item in MarkupRing.items {
+            var session = drawing()
+            session.finishMark(ellipse(), now: t0)
+            session.choose(item, now: t0)
+            #expect(session.mode == .drawing)
+            switch item {
+            case .tool(let tool): #expect(session.tool == tool)
+            case .color(let index): #expect(session.colorIndex == index)
+            case .keep: #expect(session.keep)
+            case .clear: #expect(session.marks.entries.isEmpty)
+            }
+        }
+    }
+
+    @Test func aStrokeKeepsTheToolAndColourItBeganWith() throws {
+        var session = drawing()
+        var stroke = LiveStroke(session: session, start: .zero)
+        stroke.move(to: CGPoint(x: 40, y: 0))
+        session.choose(.tool(.rectangle), now: t0)
+        session.choose(.color(3), now: t0)
+        stroke.move(to: CGPoint(x: 80, y: 0))
+        let arrow = MarkShape.arrow(start: .zero, end: CGPoint(x: 80, y: 0), bend: nil, style: .straight)
+        #expect(stroke.mark(shift: false, finished: false)
+            == Mark(id: stroke.id, shape: arrow, color: MarkupRing.colors[0], width: .medium))
+        try session.finishMark(#require(stroke.mark(shift: false, finished: true)), now: t0)
+        #expect(session.marks.entries.map(\.mark)
+            == [Mark(id: stroke.id, shape: arrow, color: MarkupRing.colors[0], width: .medium)])
+        let next = LiveStroke(session: session, start: .zero)
+        #expect(next.tool == .rectangle && next.color == MarkupRing.colors[3])
+    }
+
+    /// Clear mid stroke empties the finished marks; the one under the pointer goes on and lands as usual.
+    @Test func clearAndKeepMidStrokeLeaveTheStrokeAlone() throws {
+        var session = drawing()
+        session.finishMark(ellipse(), now: t0)
+        var stroke = LiveStroke(session: session, start: .zero)
+        stroke.move(to: CGPoint(x: 40, y: 0))
+        session.choose(.clear, now: t0)
+        session.choose(.keep, now: t0)
+        stroke.move(to: CGPoint(x: 80, y: 0))
+        let landed = try session.finishMark(#require(stroke.mark(shift: false, finished: true)), now: t0)
+        #expect(landed)
+        #expect(session.marks.visible(at: t0 + 60).map(\.mark.id) == [stroke.id])
+    }
+
+    @Test func keepTurnedOffMidStrokeLetsTheStrokeFadeFromItsOwnFinish() throws {
+        var session = drawing()
+        session.choose(.keep, now: t0)
+        session.finishMark(ellipse(), now: t0)
+        var stroke = LiveStroke(session: session, start: .zero)
+        session.choose(.keep, now: t0 + 10)
+        stroke.move(to: CGPoint(x: 80, y: 0))
+        try session.finishMark(#require(stroke.mark(shift: false, finished: true)), now: t0 + 12)
+        #expect(session.marks.visible(at: t0 + 12).count == 2)
+        #expect(session.marks.visible(at: t0 + 14.9).map(\.mark.id) == [stroke.id])
+        #expect(session.marks.visible(at: t0 + 15.7).isEmpty)
+    }
+
+    @Test func aStrokeTooSmallToKeepFinishesAsNothing() {
+        var session = drawing()
+        var stroke = LiveStroke(session: session, start: .zero)
+        stroke.move(to: CGPoint(x: 1, y: 1))
+        #expect(stroke.mark(shift: false, finished: false) != nil)
+        #expect(stroke.mark(shift: false, finished: true) == nil)
+        session.choose(.tool(.pencil), now: t0)
+        #expect(LiveStroke(session: session, start: .zero).mark(shift: false, finished: true) != nil)
+    }
+
     @Test func aToolTheRingDoesNotHoldIsIgnored() {
         var session = session()
         session.shortcut()
@@ -230,7 +304,7 @@ import Testing
 
     @Test func removalsAreReported() {
         var session = drawing()
-        session.finishMark(.ellipse(rect), id: UUID(), now: t0)
+        session.finishMark(ellipse(), now: t0)
         let early = session.prune(at: t0 + 1)
         #expect(!early)
         let undone = session.undo(now: t0 + 10)

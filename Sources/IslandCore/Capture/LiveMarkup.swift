@@ -16,6 +16,36 @@ public enum LiveMarkupMode: Equatable, Sendable {
     public var holdsEscape: Bool { self != .idle }
 }
 
+/// A drag being drawn. It keeps the tool and colour it began with: a key pressed meanwhile is for the next one
+/// (2026-12-28). Clear and Keep act on the finished marks, so it goes on through them and lands as usual.
+public struct LiveStroke: Equatable, Sendable {
+    public let id: UUID
+    public let tool: MarkTool
+    public let color: MarkColor
+    public let start: CGPoint
+    public private(set) var points: [CGPoint]
+
+    public init(session: LiveMarkupSession, start: CGPoint, id: UUID = UUID()) {
+        self.id = id
+        self.tool = session.tool
+        self.color = session.color
+        self.start = start
+        self.points = [start]
+    }
+
+    public mutating func move(to point: CGPoint) {
+        points.append(point)
+    }
+
+    /// The mark so far or, `finished`, the one to keep: nil when the drag was too small to be meant.
+    public func mark(shift: Bool, finished: Bool) -> Mark? {
+        let end = points.last ?? start
+        guard !finished || MarkDrag.keeps(tool: tool, start: start, end: end) else { return nil }
+        return MarkDrag.shape(tool: tool, start: start, points: points, end: end, shift: shift, finished: finished,
+                              arrowStyle: .straight).map { Mark(id: id, shape: $0, color: color, width: .medium) }
+    }
+}
+
 /// Live markup's state during one recording (Isaac 2026-12-21: "live annotation"): the ring and drawing modes, the
 /// chosen tool and colour, and the marks. The anti-goal is never leaving Isaac stuck in drawing mode, so losing the
 /// keyboard ends it.
@@ -63,8 +93,8 @@ public struct LiveMarkupSession: Equatable, Sendable {
         mode = returns && toMarks ? .drawing : .idle
     }
 
-    /// True when it removed marks (Clear, or Keep on finding one just faded out), so the view knows to erase them. A
-    /// tool or colour the ring does not hold is ignored.
+    /// From the ring, or by key while drawing, which goes on. True when it removed marks (Clear, or Keep on finding one
+    /// just faded out), so the view knows to erase them. A tool or colour the ring does not hold is ignored.
     @discardableResult public mutating func choose(_ item: MarkupRingItem, now: Date) -> Bool {
         switch item {
         case .tool(let tool):
@@ -83,10 +113,10 @@ public struct LiveMarkupSession: Equatable, Sendable {
         }
     }
 
-    /// A drag's mark, in the chosen colour; dropped if drawing has ended meanwhile.
-    @discardableResult public mutating func finishMark(_ shape: MarkShape, id: UUID, now: Date) -> Bool {
+    /// A `LiveStroke`'s mark; dropped if drawing has ended meanwhile.
+    @discardableResult public mutating func finishMark(_ mark: Mark, now: Date) -> Bool {
         guard mode == .drawing else { return false }
-        add(Mark(id: id, shape: shape, color: color, width: .medium), now: now)
+        add(mark, now: now)
         return true
     }
 

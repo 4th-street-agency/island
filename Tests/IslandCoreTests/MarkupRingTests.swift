@@ -4,10 +4,11 @@ import Testing
 
 /// The live markup ring (Isaac 2026-12-21: the Apple Pencil "squeeze" menu as inspiration).
 @Suite struct MarkupRingTests {
-    func action(_ characters: String, isEscape: Bool = false, command: Bool = false, control: Bool = false,
-                option: Bool = false, shift: Bool = false, ringOpen: Bool = true) -> LiveMarkupKey {
-        MarkupRing.keyAction(characters: characters, isEscape: isEscape, command: command, control: control,
-                             option: option, shift: shift, ringOpen: ringOpen)
+    func action(_ characters: String, unshifted: String = "", isEscape: Bool = false, command: Bool = false,
+                control: Bool = false, option: Bool = false, shift: Bool = false, isRepeat: Bool = false,
+                mode: LiveMarkupMode = .ring(returnsToDrawing: false)) -> LiveMarkupKey {
+        MarkupRing.keyAction(characters: characters, unshifted: unshifted, isEscape: isEscape, command: command,
+                             control: control, option: option, shift: shift, isRepeat: isRepeat, mode: mode)
     }
 
     @Test func theRingHoldsTheSpecsTwelveItems() {
@@ -44,7 +45,7 @@ import Testing
         #expect(action("k", option: true) == .passThrough)
         #expect(action("c", control: true) == .passThrough)
         #expect(action("z", command: true) == .undo)
-        #expect(action("z", command: true, ringOpen: false) == .undo)
+        #expect(action("z", command: true, mode: .drawing) == .undo)
         #expect(action("z", command: true, shift: true) == .passThrough)
         #expect(action("z", command: true, option: true) == .passThrough)
         #expect(action("\u{1B}", isEscape: true) == .escape)
@@ -56,12 +57,46 @@ import Testing
         #expect(action("") == .ignore)
     }
 
-    @Test func unmodifiedKeysChooseOnlyWhileTheRingIsOpen() {
-        #expect(action("c") == .choose(.clear))
-        #expect(action("2") == .choose(.color(1)))
-        #expect(action("b") == .ignore)
-        #expect(action("p", ringOpen: false) == .ignore)
-        #expect(action("c", ringOpen: false) == .ignore)
+    /// Isaac 2026-12-28: "can we add keyboard shortcuts for the markup tools?"
+    @Test func theRingsKeysWorkWhileDrawingToo() {
+        for mode in [LiveMarkupMode.ring(returnsToDrawing: false), .ring(returnsToDrawing: true), .drawing] {
+            for item in MarkupRing.items { #expect(action(String(item.key), mode: mode) == .choose(item)) }
+            #expect(action("R", shift: true, mode: mode) == .choose(.tool(.rectangle)))
+            #expect(action("b", mode: mode) == .ignore)
+            #expect(action("c", command: true, mode: mode) == .passThrough)
+            #expect(action("k", option: true, mode: mode) == .passThrough)
+            #expect(action("r", control: true, mode: mode) == .passThrough)
+            #expect(action("\u{1B}", isEscape: true, mode: mode) == .escape)
+        }
+    }
+
+    /// Shift is held to square or snap a shape, and turns a US keyboard's 1 into "!". A French one types 1 with Shift.
+    @Test func shiftDoesNotHideAKey() {
+        #expect(action("!", unshifted: "1", shift: true, mode: .drawing) == .choose(.color(0)))
+        #expect(action("1", unshifted: "&", shift: true, mode: .drawing) == .choose(.color(0)))
+        #expect(action("R", unshifted: "r", shift: true, mode: .drawing) == .choose(.tool(.rectangle)))
+        #expect(action("!", unshifted: "1", command: true, shift: true, mode: .drawing) == .passThrough)
+        #expect(action("?", unshifted: "/", shift: true, mode: .drawing) == .ignore)
+    }
+
+    @Test func noKeyIsTakenWhenNotDrawing() {
+        for item in MarkupRing.items { #expect(action(String(item.key), mode: .idle) == .passThrough) }
+        #expect(action("b", mode: .idle) == .passThrough)
+        #expect(action("c", isRepeat: true, mode: .idle) == .passThrough)
+        #expect(action("z", command: true, mode: .idle) == .passThrough)
+        #expect(action("\u{1B}", isEscape: true, mode: .idle) == .passThrough)
+    }
+
+    @Test func aHeldKeyDoesNotRepeatAChoice() {
+        for mode in [LiveMarkupMode.ring(returnsToDrawing: false), .drawing] {
+            for item in MarkupRing.items { #expect(action(String(item.key), isRepeat: true, mode: mode) == .ignore) }
+            #expect(action("c", command: true, isRepeat: true, mode: mode) == .passThrough)
+            #expect(action("z", command: true, isRepeat: true, mode: mode) == .undo)
+        }
+    }
+
+    @Test func everyButtonShowsItsKey() {
+        #expect(MarkupRing.items.map(\.keyLabel) == ["P", "H", "A", "R", "O", "S", "1", "2", "3", "4", "K", "C"])
     }
 
     @Test func twelveButtonsFitWithTheirGaps() {

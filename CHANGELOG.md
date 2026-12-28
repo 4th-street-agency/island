@@ -11,6 +11,8 @@ System Settings, Privacy and Security.
   highlighter, arrow, rectangle, ellipse and spotlight, four colours, Keep and Clear. Marks show in the video and fade
   3 seconds after you draw them, unless Keep is on. Esc stops drawing and ⌘Z removes the last mark. Change the
   shortcut in Settings, Capture.
+- The key shown on each ring button (P, H, A, R, O, S, 1 to 4, K and C) also works while you draw, without opening the
+  ring.
 
 ## 0.10.16 (2026-12-22)
 

@@ -4,7 +4,7 @@ import CoreGraphics
 public enum MarkupRingItem: Hashable, Sendable {
     case tool(MarkTool), color(Int), keep, clear
 
-    /// The key that picks it while the ring is open; tools use the screenshot editor's.
+    /// The key that picks it, from the ring or while drawing; tools use the screenshot editor's.
     public var key: Character {
         switch self {
         case .tool(let tool): return tool.key ?? " "
@@ -13,6 +13,9 @@ public enum MarkupRingItem: Hashable, Sendable {
         case .clear: return "c"
         }
     }
+
+    /// The key as its button shows it.
+    public var keyLabel: String { String(key).uppercased() }
 
     public var title: String {
         switch self {
@@ -76,14 +79,23 @@ public enum MarkupRing {
         return tools.first { $0.key == key }.map { .tool($0) }
     }
 
-    /// `characters` is `charactersIgnoringModifiers`. Anything with ⌘, ⌃ or ⌥ belongs to the system, except ⌘Z.
-    public static func keyAction(characters: String, isEscape: Bool, command: Bool, control: Bool, option: Bool,
-                                 shift: Bool, ringOpen: Bool) -> LiveMarkupKey {
+    /// `characters` is `charactersIgnoringModifiers`, which leaves Shift in; `unshifted` is the key without it, for
+    /// Shift is held to square a shape. The ring's keys work with the ring closed too, while drawing (Isaac 2026-12-28:
+    /// "keyboard shortcuts for the markup tools"); idle, no key is live markup's. Anything with ⌘, ⌃ or ⌥ is left
+    /// alone, except ⌘Z. A held key picks once: a held K would flicker Keep on and off.
+    public static func keyAction(characters: String, unshifted: String, isEscape: Bool, command: Bool,
+                                 control: Bool, option: Bool, shift: Bool, isRepeat: Bool,
+                                 mode: LiveMarkupMode) -> LiveMarkupKey {
+        guard mode != .idle else { return .passThrough }
         let modified = command || control || option
         if isEscape { return modified ? .passThrough : .escape }
         if command, !control, !option, !shift, characters.lowercased() == "z" { return .undo }
         if modified { return .passThrough }
-        if ringOpen, characters.count == 1, let character = characters.first, let item = item(forKey: character) { return .choose(item) }
-        return .ignore
+        guard !isRepeat, let item = item(typed: characters) ?? item(typed: unshifted) else { return .ignore }
+        return .choose(item)
+    }
+
+    private static func item(typed: String) -> MarkupRingItem? {
+        typed.count == 1 ? typed.first.flatMap { item(forKey: $0) } : nil
     }
 }

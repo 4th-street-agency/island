@@ -136,9 +136,9 @@ final class MarkupRingWindow: NSPanel {
 
     /// Whether the ring used or swallowed the key. Esc normally arrives as a hotkey (`HotkeyCenter.setEscape`).
     private func takes(_ event: NSEvent) -> Bool {
-        switch event.markupKey(ringOpen: true) {
-        // A held K would flicker Keep on and off.
-        case .choose(let item): if !event.isARepeat { onChoose(item) }
+        // Only an open ring watches keys; what it returns to makes no difference to them.
+        switch event.markupKey(in: .ring(returnsToDrawing: false)) {
+        case .choose(let item): onChoose(item)
         case .escape: onEscape()
         case .undo: onUndo()
         case .ignore: break
@@ -242,16 +242,22 @@ private struct MarkupRingButton: View {
         }
         .buttonStyle(.plain)
         .focusable(false)
-        .help("\(item.title) (\(String(item.key).uppercased()))")
+        .help("\(item.title) (\(item.keyLabel))")
         .accessibilityLabel(item.title)
         .accessibilityAddTraits(isChosen ? .isSelected : [])
     }
 
+    /// With its key, which works while drawing too: small under a symbol, dark on a colour's dot (Isaac 2026-12-28).
     @ViewBuilder private var icon: some View {
         switch item {
         case .tool(let tool): symbol(tool.symbol)
         case .color(let index):
             Circle().fill(Color(nsColor: MarkupRing.colors[index].nsColor)).frame(width: 24, height: 24)
+                .overlay {
+                    Text(item.keyLabel)
+                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                        .foregroundStyle(.black)
+                }
         case .keep: symbol(isChosen ? "pin.fill" : "pin")
         case .clear: symbol("trash")
         }
@@ -259,7 +265,15 @@ private struct MarkupRingButton: View {
 
     private func symbol(_ name: String) -> some View {
         Image(systemName: name)
-            .font(.system(size: 17, weight: .medium))
+            .font(.system(size: 15, weight: .medium))
             .foregroundStyle(.white)
+            .offset(y: -5)
+            .overlay {
+                Text(item.keyLabel)
+                    .font(.system(size: 9, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.75))
+                    .fixedSize()
+                    .offset(y: 10)
+            }
     }
 }

@@ -17,8 +17,9 @@ and have those marks appear in the video, then get out of the way.
   circle of round buttons around the pointer.
 - Ring contents: Pen, Highlighter, Arrow, Rectangle, Ellipse, Spotlight; four colours (red, yellow, green, blue from
   `MarkColor.palette`); Keep (on or off); Clear.
-- Choosing: click a button, or press its key while the ring is open. Tool keys match the screenshot editor (P, H, A,
-  R, O, S); colours 1 to 4; K keep; C clear. Esc or the shortcut again closes the ring without choosing.
+- Choosing: click a button, or press its key, with the ring open or while drawing (Isaac
+  2026-12-28). Tool keys match the screenshot editor (P, H, A, R, O, S); colours 1 to 4; K keep; C clear. Esc or the
+  shortcut again closes the ring without choosing.
 - After a tool is chosen, the pointer draws on the recorded display. Clicks do not reach apps while drawing. Esc, or
   the shortcut then Esc, ends drawing and clicks go through again. The pointer shows a crosshair while drawing.
 - **Marks fade by default:** a mark stays fully visible for 3 s after it is finished, then fades out over 0.6 s.

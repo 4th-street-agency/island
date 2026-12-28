@@ -5,7 +5,8 @@ import IslandCore
 @MainActor
 protocol LiveMarksSource: AnyObject {
     var session: LiveMarkupSession { get }
-    func finishMark(_ shape: MarkShape, id: UUID)
+    func finishMark(_ mark: Mark)
+    func choose(_ item: MarkupRingItem)
     /// Drops the marks that have faded out; true when any did.
     func pruneMarks(at now: Date) -> Bool
     func closeRing()
@@ -20,7 +21,8 @@ protocol LiveMarksSource: AnyObject {
 /// from any of them while drawing.
 final class LiveMarksWindow: NSPanel {
     let marksView: LiveMarksView
-    /// True while live markup draws, or has its ring open over the drawing. At rest the window stays on screen but must never pick the keyboard up.
+    /// True while live markup draws, or has its ring open over the drawing. At rest the window stays on screen but must
+    /// never pick the keyboard up.
     var takesKeyboard = false
     /// Tracked rather than read from `isKeyWindow`, which may still be true inside `resignKey`: giving the keyboard back
     /// then would take it from whatever was just clicked.
@@ -102,14 +104,7 @@ final class LiveMarksView: NSView {
         }
     }
 
-    private struct Drag {
-        let id: UUID
-        let tool: MarkTool
-        let start: CGPoint
-        var points: [CGPoint]
-    }
-
-    private var drag: Drag?
+    private var drag: LiveStroke?
     /// The mark being drawn, always at full strength.
     private var inProgress: Mark?
     /// Exists only while a mark is fading: it retains the view.
@@ -243,19 +238,15 @@ final class LiveMarksView: NSView {
             source.closeRing()
             return
         }
-        let point = convert(event.locationInWindow, from: nil)
-        drag = Drag(id: UUID(), tool: source.session.tool, start: point, points: [point])
+        drag = LiveStroke(session: source.session, start: convert(event.locationInWindow, from: nil))
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard var current = drag, let source else { return }
-        let point = convert(event.locationInWindow, from: nil)
-        current.points.append(point)
+        guard var current = drag else { return }
+        current.move(to: convert(event.locationInWindow, from: nil))
         drag = current
         let before = inProgress
-        inProgress = shape(of: current, end: point, shift: event.modifierFlags.contains(.shift), finished: false).map {
-            Mark(id: current.id, shape: $0, color: source.session.color, width: .medium)
-        }
+        inProgress = current.mark(shift: event.modifierFlags.contains(.shift), finished: false)
         redraw([before, inProgress].compactMap { $0 })
     }
 
@@ -264,16 +255,9 @@ final class LiveMarksView: NSView {
         dropDrag()
         let end = convert(event.locationInWindow, from: nil)
         // A quick flick can end past its last drag event.
-        if end != current.points.last { current.points.append(end) }
-        guard MarkDrag.keeps(tool: current.tool, start: current.start, end: end),
-              let shape = shape(of: current, end: end, shift: event.modifierFlags.contains(.shift), finished: true)
-        else { return }
-        source.finishMark(shape, id: current.id)
-    }
-
-    private func shape(of drag: Drag, end: CGPoint, shift: Bool, finished: Bool) -> MarkShape? {
-        MarkDrag.shape(tool: drag.tool, start: drag.start, points: drag.points, end: end, shift: shift,
-                       finished: finished, arrowStyle: .straight)
+        if end != current.points.last { current.move(to: end) }
+        guard let mark = current.mark(shift: event.modifierFlags.contains(.shift), finished: true) else { return }
+        source.finishMark(mark)
     }
 
     private func dropDrag() {
@@ -285,14 +269,15 @@ final class LiveMarksView: NSView {
     // MARK: Keys
 
     /// Esc normally arrives as a hotkey (`HotkeyCenter.setEscape`); here it covers a registration macOS refused.
-    private func action(_ event: NSEvent) -> LiveMarkupKey { event.markupKey(ringOpen: false) }
+    private func action(_ event: NSEvent) -> LiveMarkupKey { event.markupKey(in: source?.session.mode ?? .idle) }
 
     override func keyDown(with event: NSEvent) {
         switch action(event) {
         case .escape: source?.escape()
         case .undo: source?.undo()
         case .passThrough: super.keyDown(with: event)
-        case .choose, .ignore: break
+        case .choose(let item): source?.choose(item)
+        case .ignore: break
         }
     }
 
@@ -305,10 +290,11 @@ final class LiveMarksView: NSView {
 
 extension NSEvent {
     /// This key press as live markup reads it.
-    func markupKey(ringOpen: Bool) -> LiveMarkupKey {
-        MarkupRing.keyAction(characters: charactersIgnoringModifiers ?? "", isEscape: keyCode == 53,
+    func markupKey(in mode: LiveMarkupMode) -> LiveMarkupKey {
+        MarkupRing.keyAction(characters: charactersIgnoringModifiers ?? "",
+                             unshifted: characters(byApplyingModifiers: []) ?? "", isEscape: keyCode == 53,
                              command: modifierFlags.contains(.command), control: modifierFlags.contains(.control),
                              option: modifierFlags.contains(.option), shift: modifierFlags.contains(.shift),
-                             ringOpen: ringOpen)
+                             isRepeat: isARepeat, mode: mode)
     }
 }

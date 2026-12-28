@@ -46,7 +46,7 @@ final class LiveMarkupController: LiveMarksSource {
         marks.marksView.source = self
         marksWindow = marks
         let ring = MarkupRingWindow()
-        ring.onChoose = { [weak self] item in self?.change { $0.choose(item, now: Date()) } }
+        ring.onChoose = { [weak self] item in self?.choose(item) }
         ring.onEscape = { [weak self] in self?.escape() }
         ring.onUndo = { [weak self] in self?.undo() }
         ring.onClose = { [weak self] in self?.closeRing() }
@@ -113,8 +113,11 @@ final class LiveMarkupController: LiveMarksSource {
     func undo() { change { $0.undo(now: Date()) } }
     func marksLostKey() { change { $0.marksLostKey(); return false } }
 
-    func finishMark(_ shape: MarkShape, id: UUID) {
-        change { $0.finishMark(shape, id: id, now: Date()); return false }
+    /// From the ring, or by key while drawing.
+    func choose(_ item: MarkupRingItem) { change { $0.choose(item, now: Date()) } }
+
+    func finishMark(_ mark: Mark) {
+        change { $0.finishMark(mark, now: Date()); return false }
     }
 
     /// Called by the marks view, which erases what this removed.
@@ -205,8 +208,8 @@ final class LiveMarkupController: LiveMarksSource {
     func debug(_ command: String) {
         switch command {
         case "ring": shortcut()
-        case "keep": change { $0.choose(.keep, now: Date()) }
-        case "clear": change { $0.choose(.clear, now: Date()) }
+        case "keep": choose(.keep)
+        case "clear": choose(.clear)
         case "close": escape()
         case "sample":
             guard marksWindow != nil else { return }
