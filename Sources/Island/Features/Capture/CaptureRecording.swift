@@ -58,8 +58,11 @@ final class RecordingFlow: ObservableObject {
     var isRecording: Bool { if case .recording = machine.phase { return true } else { return false } }
     /// What the record shortcut does now; `.busy` while the last take is still being written.
     var shortcut: RecordingShortcut { machine.shortcut }
-    /// The file being recorded, which the leftover sweep never touches.
-    var currentFile: URL? { isActive ? fileURL : nil }
+    /// Whether `url` is a file of the recording under way (its parts and their join), which the leftover sweep never
+    /// touches.
+    func isCurrent(_ url: URL) -> Bool {
+        isActive && (url == fileURL || recorder.files.contains(url))
+    }
 
     /// Run once nothing is recording or being written (the quit waits on it).
     private var idleWaiters: [() -> Void] = []
@@ -110,7 +113,7 @@ final class RecordingFlow: ObservableObject {
         hub.send(.remove(id: Self.activityID))
         controlsShown = false
         Task { @MainActor in
-            if let file = try? await recorder.stop() { try? FileManager.default.removeItem(at: file) }
+            for file in (try? await recorder.stop(join: false)) ?? [] { try? FileManager.default.removeItem(at: file) }
             machine.finished()
             hideBubble()
             cameraOn = false
@@ -260,7 +263,17 @@ final class RecordingFlow: ObservableObject {
                 cameraOn = false
                 settle()
             }
-            let file = try? await recorder.stop()
+            let files = (try? await recorder.stop()) ?? []
+            let file = files.first
+            // Parts that could not be joined: none is lost, the others go in the tray beside the first (2026-12-28).
+            let extras = Array(files.dropFirst())
+            defer {
+                for extra in extras { _ = tray.addRecording(extra, name: extra.lastPathComponent) }
+                if !extras.isEmpty {
+                    let text = RecordingTake.unjoinedPeek(parts: files.count)
+                    peek(text.title, text.subtitle, "exclamationmark.triangle.fill")
+                }
+            }
             var reason = reason
             if reason == .stopped, let error = recorder.lastError { reason = Self.reason(for: error, display: display) }
             var check: (plays: Bool, seconds: Double?) = (false, nil)

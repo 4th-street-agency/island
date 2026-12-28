@@ -133,6 +133,8 @@ extension AppModel {
         // `record=controls` shows the recording's controls card, `record=pill` the small pill (as hovering does).
         if query["record"] == "controls" { capture.recording.showControls(true) }
         if query["record"] == "pill" { capture.recording.showControls(false) }
+        // `record=mic` presses the controls card's Mic button (the Mic button live check, 2026-12-28). It records the room.
+        if query["record"] == "mic" { capture.recording.toggleMicrophone() }
         // `markup=ring` is live markup's shortcut during a recording, `keep` and `clear` its ring's buttons, `close` Esc;
         // `sample` draws one mark of every ring tool inside the recorded area. Nothing happens unless recording.
         if let command = query["markup"] { capture.markup.debug(command) }

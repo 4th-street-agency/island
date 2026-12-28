@@ -79,7 +79,10 @@ Turning the microphone on or off during a recording changes the stream's configu
 Island goes on as if recording. Live markup had the same fault, now fixed. The Mic button is in 0.10.16 and earlier. It
 has not been tested directly, because that records sound from the room.
 
-- **Isaac was asked whether to fix it and has not answered.** Until then he should set the microphone before he starts.
+- **Being fixed (Isaac, 2026-12-28: "yes, fix the Mic button next")** on `fix/mic-toggle-segments`: parts joined at the
+  stop, and a file that ends by itself now ends the recording with a peek. Plan:
+  `docs/superpowers/plans/2026-12-28-mic-toggle-parts.md`. Waiting for the live check on the MacBook and his merge.
+  Until it ships he should set the microphone before he starts.
 - Suggested fix: save the video in parts and join them at the end.
 - Do this with it: when the file finishes while Island is still recording, `recordingOutputDidFinishRecording` in
   `ScreenRecorder.swift` says nothing. It should end the recording and tell him.

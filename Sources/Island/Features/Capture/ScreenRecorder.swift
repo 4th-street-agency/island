@@ -23,19 +23,33 @@ final class ScreenRecorder: NSObject {
     private(set) var lastError: Error?
     private(set) var isRecording = false
     private var stream: SCStream?
+    /// The output writing the current part; nil for a moment during a Mic switch.
     private var output: SCRecordingOutput?
     private var display: SCDisplay?
     /// A change through `updateConfiguration` ends the recording's file, with no error: "In case client update the
     /// stream configuration during recording, recording will be stopped as well" (SCStream.h; measured 2026-12-28).
     private var configuration: SCStreamConfiguration?
+    /// The recording's own name: its first part, and the joined file.
     private var fileURL: URL?
-    /// Set when the stream stops by itself; `stop()` then waits for the file instead of stopping it again.
+    /// Set when the stream stops by itself; `stop()` then waits for the files instead of stopping it again.
     private var streamEnded = false
-    private var outputFinished = false
+    /// The recording's files: a Mic press closes one and opens the next (2026-12-28).
+    private var take: RecordingTake?
+    /// Which part of `take` each output writes.
+    private var partOfOutput: [ObjectIdentifier: Int] = [:]
+    /// The Mic change under way; the next one, and a stop, wait for it.
+    private var micChange: Task<Bool, Never>?
     /// One per recording, so a late timeout or callback from an earlier one never resolves this one (final review M1).
     private var session = 0
     private var finishWaiter: CheckedContinuation<Void, Error>?
     private let log = Logger(subsystem: "com.4thstreet.island", category: "record")
+
+    /// Every file of the recording under way, the parts and the join, which the launch sweep must leave alone.
+    var files: [URL] {
+        guard let fileURL, let take else { return [] }
+        let folder = fileURL.deletingLastPathComponent()
+        return (take.parts + [take.joinedName]).map { folder.appendingPathComponent($0) }
+    }
 
     /// `rect` in CoreGraphics global points on `display`, or the whole display when nil.
     func start(display: CaptureDisplay, rect: CGRect?, microphone: Bool, systemAudio: Bool, to url: URL) async throws {
@@ -53,19 +67,23 @@ final class ScreenRecorder: NSObject {
         config.capturesAudio = systemAudio
         config.excludesCurrentProcessAudio = true
         config.captureMicrophone = microphone
-        let recording = SCRecordingOutputConfiguration()
-        recording.outputURL = url
-        recording.outputFileType = .mp4
-        recording.videoCodecType = .h264
         session += 1
         streamEnded = false
-        outputFinished = false
         lastError = nil
         filterChange = nil
-        let output = SCRecordingOutput(configuration: recording, delegate: self)
+        micChange = nil
+        let output = Self.output(to: url, delegate: self)
+        take = RecordingTake(name: url.lastPathComponent)
+        partOfOutput = [ObjectIdentifier(output): 0]
         let stream = SCStream(filter: Self.filter(for: scDisplay, in: content), configuration: config, delegate: self)
-        try stream.addRecordingOutput(output)
-        try await stream.startCapture()
+        do {
+            try stream.addRecordingOutput(output)
+            try await stream.startCapture()
+        } catch {
+            take = nil
+            partOfOutput = [:]
+            throw error
+        }
         self.stream = stream
         self.output = output
         self.display = scDisplay
@@ -78,20 +96,74 @@ final class ScreenRecorder: NSObject {
             """)
     }
 
-    /// Turns the microphone off or on in a running recording (the controls card's Mic button). False if the stream
-    /// would not take the change. It very likely ends the file early (see `configuration`); not yet fixed.
+    private static func output(to url: URL, delegate: SCRecordingOutputDelegate) -> SCRecordingOutput {
+        let recording = SCRecordingOutputConfiguration()
+        recording.outputURL = url
+        recording.outputFileType = .mp4
+        recording.videoCodecType = .h264
+        return SCRecordingOutput(configuration: recording, delegate: delegate)
+    }
+
+    /// Turns the microphone off or on in a running recording (the controls card's Mic button). A configuration change
+    /// ends the file being written (see `configuration`), so the current part is closed first and the next part opens on
+    /// the same stream after the change; `stop()` joins them (Isaac 2026-12-28: "yes, fix the Mic button next"). One
+    /// change at a time. False if the microphone did not change; the recording goes on either way.
     func setMicrophone(_ on: Bool) async -> Bool {
-        guard isRecording, let stream, let configuration else { return false }
-        configuration.captureMicrophone = on
+        let previous = micChange
+        let change = Task { @MainActor () -> Bool in
+            _ = await previous?.value
+            return await switchMicrophone(on)
+        }
+        micChange = change
+        return await change.value
+    }
+
+    private func switchMicrophone(_ on: Bool) async -> Bool {
+        let current = session
+        guard isRecording, let stream, let configuration, let old = output, let fileURL else { return false }
+        guard configuration.captureMicrophone != on else { return true }
+        guard let next = take?.beginSwitch() else { return false }
+        let began = Date()
         do {
-            try await stream.updateConfiguration(configuration)
-            log.info("record.microphone \(on, privacy: .public)")
-            return true
+            try stream.removeRecordingOutput(old)
         } catch {
-            configuration.captureMicrophone = !on
-            log.error("record.microphoneFailed \(String(describing: error), privacy: .public)")
+            take?.switchFailed()
+            log.error("record.partCloseFailed \(String(describing: error), privacy: .public)")
             return false
         }
+        output = nil
+        configuration.captureMicrophone = on
+        var changed = true
+        do {
+            try await stream.updateConfiguration(configuration)
+        } catch {
+            configuration.captureMicrophone = !on
+            changed = false
+            log.error("record.microphoneFailed \(String(describing: error), privacy: .public)")
+        }
+        guard isRecording, current == session, let take else {
+            // A stop overtook the switch: the recording ends with the parts written so far.
+            self.take?.switchFailed()
+            return false
+        }
+        let part = take.parts.count - 1
+        let newOutput = Self.output(to: fileURL.deletingLastPathComponent().appendingPathComponent(next), delegate: self)
+        partOfOutput[ObjectIdentifier(newOutput)] = part
+        do {
+            try stream.addRecordingOutput(newOutput)
+        } catch {
+            self.take?.switchFailed()
+            partOfOutput[ObjectIdentifier(newOutput)] = nil
+            log.error("record.partOpenFailed \(String(describing: error), privacy: .public)")
+            // Nothing is written any more: end the recording with what it has, and say so.
+            ended(error)
+            return false
+        }
+        output = newOutput
+        self.take?.switchFinished()
+        let gap = Int(Date().timeIntervalSince(began) * 1000)
+        log.info("record.microphone \(configuration.captureMicrophone, privacy: .public) part=\(part + 1, privacy: .public) switchMs=\(gap, privacy: .public)")
+        return changed
     }
 
     /// The filter refresh under way; the next one waits for it and then reads the windows afresh, so an older read never
@@ -117,14 +189,17 @@ final class ScreenRecorder: NSObject {
         }
     }
 
-    /// Stops and waits for the file to be finished (at most 10 s, or 3 s when the stream already ended), then returns it
-    /// if there is one. Whether it plays is the caller's to check (stress test item 4: a file that merely exists was
-    /// kept), with `lastError` saying what went wrong.
-    func stop() async throws -> URL {
+    /// Stops and waits for every part to be finished (at most 10 s, or 3 s when the stream already ended), then returns
+    /// the recording: one file, the parts joined (`join`), or the parts side by side when they could not be joined.
+    /// Whether it plays is the caller's to check (stress test item 4: a file that merely exists was kept), with
+    /// `lastError` saying what went wrong.
+    func stop(join: Bool = true) async throws -> [URL] {
         guard let fileURL else { throw Failure.notRecording }
         let current = session
         isRecording = false
-        if !outputFinished {
+        _ = await micChange?.value
+        take?.beginStop()
+        if take?.allFinished == false {
             do {
                 try await withCheckedThrowingContinuation { (waiter: CheckedContinuation<Void, Error>) in
                     finishWaiter = waiter
@@ -140,24 +215,70 @@ final class ScreenRecorder: NSObject {
                 }
             } catch {
                 if lastError == nil { lastError = error }
-                // A stream that ended by itself may already have written a playable file: the caller checks it.
-                guard FileManager.default.fileExists(atPath: fileURL.path) else { throw error }
-                log.error("record.stopWithoutFinish \(String(describing: error), privacy: .public); keeping the file")
+                // A stream that ended by itself may already have written playable files: the caller checks them.
+                log.error("record.stopWithoutFinish \(String(describing: error), privacy: .public); keeping the files")
             }
+        } else if !streamEnded, let stream {
+            // Every part is closed already (a part could not be opened): only the stream is left to stop.
+            try? await stream.stopCapture()
+        }
+        let folder = fileURL.deletingLastPathComponent()
+        let names = take?.parts ?? [fileURL.lastPathComponent]
+        let joinedName = take?.joinedName ?? fileURL.lastPathComponent
+        let parts = names.map { folder.appendingPathComponent($0) }
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
+        var result = parts
+        if join, parts.count > 1 {
+            result = await RecordingJoiner.join(parts, into: fileURL, through: folder.appendingPathComponent(joinedName),
+                                                log: log)
         }
         stream = nil
         output = nil
         display = nil
         configuration = nil
+        take = nil
+        partOfOutput = [:]
         self.fileURL = nil
-        log.info("record.finished \(fileURL.lastPathComponent, privacy: .public)")
-        return fileURL
+        guard !result.isEmpty else { throw lastError ?? Failure.notRecording }
+        log.info("record.finished \(fileURL.lastPathComponent, privacy: .public) parts=\(names.count, privacy: .public) files=\(result.count, privacy: .public)")
+        return result
     }
 
     private func resumeFinish(with error: Error?, session: Int) {
         guard session == self.session, let waiter = finishWaiter else { return }
         finishWaiter = nil
         if let error { waiter.resume(throwing: error) } else { waiter.resume() }
+    }
+
+    /// A part finished writing, or failed (`error`). The one being written finishing by itself would lose the rest of
+    /// the recording without a word (HANDOFF 2026-12-28): end the recording, keep what was written and say so.
+    private func partFinished(_ id: ObjectIdentifier, error: Error?) {
+        guard let part = partOfOutput[id], take != nil, let meaning = take?.finished(part: part) else { return }
+        if let error {
+            log.error("record.outputFailed part=\(part + 1, privacy: .public) \(error.localizedDescription, privacy: .public)")
+            if finishWaiter != nil {
+                if lastError == nil { lastError = error }
+            } else if meaning == .endedEarly {
+                ended(error)
+            }
+        } else if meaning == .endedEarly {
+            endedEarly()
+        }
+        if finishWaiter != nil, take?.allFinished == true { resumeFinish(with: nil, session: session) }
+    }
+
+    /// Waits a moment first: when a display goes away or macOS stops the stream, the stream's own error may come just
+    /// after the file's end, and it names the reason better.
+    private func endedEarly() {
+        log.error("record.endedEarly")
+        let current = session
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, current == self.session, self.lastError == nil else { return }
+                let early = RecordingError.endedEarly
+                self.ended(NSError(domain: early.domain, code: early.code))
+            }
+        }
     }
 
     /// Everything on the display but Island's chrome: its normal windows and the ones marked to be recorded show.
@@ -182,22 +303,14 @@ extension ScreenRecorder: SCRecordingOutputDelegate, SCStreamDelegate {
     nonisolated func recordingOutputDidFinishRecording(_ recordingOutput: SCRecordingOutput) {
         let id = ObjectIdentifier(recordingOutput)
         DispatchQueue.main.async {
-            MainActor.assumeIsolated {
-                guard id == self.output.map(ObjectIdentifier.init) else { return }
-                self.outputFinished = true
-                self.resumeFinish(with: nil, session: self.session)
-            }
+            MainActor.assumeIsolated { self.partFinished(id, error: nil) }
         }
     }
 
     nonisolated func recordingOutput(_ recordingOutput: SCRecordingOutput, didFailWithError error: Error) {
         let id = ObjectIdentifier(recordingOutput)
         DispatchQueue.main.async {
-            MainActor.assumeIsolated {
-                guard id == self.output.map(ObjectIdentifier.init) else { return }
-                self.log.error("record.outputFailed \(error.localizedDescription, privacy: .public)")
-                if self.finishWaiter != nil { self.resumeFinish(with: error, session: self.session) } else { self.ended(error) }
-            }
+            MainActor.assumeIsolated { self.partFinished(id, error: error) }
         }
     }
 
