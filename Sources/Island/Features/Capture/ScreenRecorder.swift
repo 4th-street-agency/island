@@ -25,8 +25,8 @@ final class ScreenRecorder: NSObject {
     private var stream: SCStream?
     private var output: SCRecordingOutput?
     private var display: SCDisplay?
-    /// A real change through `updateConfiguration` ends the recording file at once, with no error, on macOS 27.3
-    /// (measured 2026-12-28).
+    /// A change through `updateConfiguration` ends the recording's file, with no error: "In case client update the
+    /// stream configuration during recording, recording will be stopped as well" (SCStream.h; measured 2026-12-28).
     private var configuration: SCStreamConfiguration?
     private var fileURL: URL?
     /// Set when the stream stops by itself; `stop()` then waits for the file instead of stopping it again.
@@ -79,7 +79,7 @@ final class ScreenRecorder: NSObject {
     }
 
     /// Turns the microphone off or on in a running recording (the controls card's Mic button). False if the stream
-    /// would not take the change.
+    /// would not take the change. It very likely ends the file early (see `configuration`); not yet fixed.
     func setMicrophone(_ on: Bool) async -> Bool {
         guard isRecording, let stream, let configuration else { return false }
         configuration.captureMicrophone = on

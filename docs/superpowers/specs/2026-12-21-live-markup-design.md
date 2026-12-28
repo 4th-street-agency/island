@@ -26,7 +26,7 @@ and have those marks appear in the video, then get out of the way.
 - **Marks fade by default:** a mark stays fully visible for 3 s after it is finished, then fades out over 0.6 s.
   With Keep on, marks stay until Clear or until the recording stops. Keep is remembered for the next recording.
 - Marks are in the video, and so is the pointer, as a crosshair while drawing. The ring and the label are not. (Hiding
-  the pointer means changing the stream's configuration, which ends the file on macOS 27.3, measured 2026-12-28.)
+  the pointer means changing the stream's configuration, which ends the file, as `SCStream.h` says.)
 - The last tool, colour and Keep are remembered (as the screenshot editor remembers its tool).
 - Shapes use the editor's look (`MarkRenderer.drawMark`), width medium.
 - The shortcut is only registered while recording, so Option+D types ∂ as usual otherwise.
