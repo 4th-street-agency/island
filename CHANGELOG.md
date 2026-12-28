@@ -7,7 +7,7 @@ System Settings, Privacy and Security.
 
 ## Unreleased
 
-- Live markup while recording. Press ⌥D during a screen recording to open a ring of tools at the pointer: pen,
+- Live markup while recording. Press ⌥D during a screen recording to open a ring of tools at the pointer: pencil,
   highlighter, arrow, rectangle, ellipse and spotlight, four colours, Keep and Clear. Marks show in the video and fade
   3 seconds after you draw them, unless Keep is on. Esc stops drawing and ⌘Z removes the last mark. Change the
   shortcut in Settings, Capture.
