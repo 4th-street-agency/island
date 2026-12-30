@@ -173,10 +173,14 @@ final class PassThroughHostingView<Content: View>: NSHostingView<Content> {
 }
 
 /// One item's look: plain, like the other menu bar items (Isaac 2026-11-12, after a black capsule like the one macOS
-/// draws for Now Playing did not show: the menu bar composites status items additively, measured 2026-11-11). A 14 pt
+/// draws for Now Playing did not show, measured 2026-11-11; dark content does show on a light bar, as the system
+/// items in Isaac's screenshot of 2026-12-30 do). A 14 pt
 /// progress ring (the child circle's own `ProgressRing`, at `ChildGlyph.ringWidth`) or else the activity's symbol in
 /// its tint, then the short value in 12 pt monospaced digits when there is one, 8 pt clear each side. The button around
-/// it carries the tooltip and the spoken label.
+/// it carries the tooltip and the spoken label. Colours follow the menu bar, like the other items (Isaac
+/// 2026-12-30): the value, an untinted glyph and a white tint in the bar's label colour (`Color.primary`, which the
+/// hosting view resolves against the status bar button's appearance, light or dark with the bar), and any other tint
+/// in its original bright shade (`MenuBarInk`, Isaac 2026-12-30: "use original bright colours").
 struct MenuBarActivityView: View {
     @ObservedObject var content: MenuBarActivityContent
 
@@ -196,7 +200,7 @@ struct MenuBarActivityView: View {
         return 2 * padding + glyph + spacing + ceil(text)
     }
 
-    private var tint: Color { content.chip.tintHex.flatMap { Color(hex: $0) } ?? .white }
+    private var tint: Color { MenuBarInk.tintHex(content.chip.tintHex).flatMap { Color(hex: $0) } ?? .primary }
 
     var body: some View {
         let chip = content.chip
@@ -206,7 +210,7 @@ struct MenuBarActivityView: View {
             if let value = chip.value {
                 Text(value)
                     .font(.system(size: Self.valueSize, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(Color.white)
+                    .foregroundStyle(Color.primary)
                     .lineLimit(1)
                     .fixedSize()
             }

@@ -5,6 +5,11 @@ Each tagged version, newest first. Tester disk images are attached to the matchi
 `scripts/release.sh`. Island needs macOS 15 or later. Test builds are not notarized: testers use Open Anyway in
 System Settings, Privacy and Security.
 
+## Unreleased
+
+- Menu bar items follow the menu bar's light or dark look, like the other items. The break countdown's white ring and
+  time no longer fade into a light menu bar. Coloured items keep their bright colours.
+
 ## 0.10.17 (2026-12-28)
 
 - Live markup while recording. Press ⌥D during a screen recording to open a ring of tools at the pointer: pencil,

@@ -37,6 +37,12 @@ if let index = CommandLine.arguments.firstIndex(of: "--render-onboarding") {
     exit(0)
 }
 
+if let index = CommandLine.arguments.firstIndex(of: "--render-menubar") {
+    let folder = CommandLine.arguments.indices.contains(index + 1) ? CommandLine.arguments[index + 1] : "build/snaps/menubar"
+    MainActor.assumeIsolated { MenuBarSnapshots.render(to: URL(fileURLWithPath: folder)) }
+    exit(0)
+}
+
 if let index = CommandLine.arguments.firstIndex(of: "--render-settings") {
     let folder = CommandLine.arguments.indices.contains(index + 1) ? CommandLine.arguments[index + 1] : "build/snaps/settings"
     MainActor.assumeIsolated { SettingsSnapshots.render(to: URL(fileURLWithPath: folder)) }
