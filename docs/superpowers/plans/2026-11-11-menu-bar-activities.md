@@ -65,3 +65,14 @@
 ## After the last task
 
 A whole branch review (e300ac6 to head, which includes `feat/rail-chips`) on the most capable model, then report to Isaac with menu bar crops and ask "merge to main?".
+
+## Rulings after the build
+
+- Isaac 2026-11-12: no capsule; the items are drawn plain, a ring or symbol and a short value (the black fill did not show).
+- Isaac 2026-12-30: "timer contrast in menu bar needs to be fixed". The white value and white untinted ring all but
+  vanished on a light menu bar. The value, an untinted ring or symbol, and a white tint now take the menu bar's label
+  colour, dark on a light bar and light on a dark one (`MenuBarInk`, fix/menu-bar-timer-contrast).
+- Isaac 2026-12-30, after seeing a version that darkened pale tints on a light bar: "use original bright colours".
+  Coloured rings and symbols keep their own colour on every bar.
+- Live check still open: the break countdown on a light and a dark menu bar, with light and dark wallpapers, and on
+  two displays whose menu bars differ.
