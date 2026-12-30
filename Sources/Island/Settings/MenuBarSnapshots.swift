@@ -2,8 +2,8 @@ import AppKit
 import SwiftUI
 import IslandCore
 
-/// `Island --render-menubar <folder>` draws a row of menu bar activity items (`MenuBarActivityView`) on a light menu bar
-/// and a dark one, to PNGs, and exits, so their contrast can be checked without a live menu bar. The bars are flat
+/// `Island --render-menubar <folder>` draws a row of menu bar activity items (`MenuBarActivityView`) on a light menu
+/// bar and a dark one, to PNGs, and exits, so their contrast can be checked without a live menu bar. The bars are flat
 /// colours near what they show over a light and a dark wallpaper; the live menu bar also blends its items, so this is
 /// a check of the colours chosen, not of the final pixels.
 @MainActor
@@ -39,7 +39,7 @@ enum MenuBarSnapshots {
     }
 
     /// The break countdown Isaac reported (untinted), then the tints activities send: the urgent break, a dimmed
-    /// break clock, a recording, a download, an agent waiting and the welcome sun.
+    /// break clock, a recording, a download, an agent waiting, the welcome sun and the white of Copied.
     private static let samples: [LiveActivity] = {
         let now = Date()
         func make(_ id: String, _ kind: ActivityKind, _ subtitle: String?, _ symbol: String?, _ tint: String?,
@@ -55,6 +55,7 @@ enum MenuBarSnapshots {
             make("download", .download, "42%", nil, "#64D2FF", 0.42),
             make("agent", .agentWaiting, nil, "hand.raised.fill", "#FF5FA2"),
             make("welcome", .notice, nil, "sun.max.fill", "#FFD60A"),
+            make("copied", .notice, nil, "doc.on.clipboard", "#FFFFFF"),
         ]
     }()
 }

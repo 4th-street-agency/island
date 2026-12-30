@@ -1,23 +1,28 @@
 import Foundation
 
 /// The colours a menu bar item draws in, so it reads like the other items on a light bar and a dark one (Isaac
-/// 2026-12-30: the timer's white ring and "6m" all but vanished on a light menu bar over a light wallpaper). Text and
-/// an untinted glyph take the menu bar's own label colour (nil here). A tint is kept where it reads against the bar;
-/// on a light bar a pale one (the break orange, the capture cyan) is deepened, keeping its hue, just until it does.
+/// 2026-12-30: the timer's white ring and "6m" all but vanished on a light menu bar over a light wallpaper). Text, an
+/// untinted glyph and a white or near-white tint take the menu bar's own label colour (nil here). Any other tint is
+/// kept where it reads against the bar; on a light bar a pale one (the break orange, the capture cyan) is deepened,
+/// keeping its hue, just until it does.
 public enum MenuBarInk {
     public enum Bar: Sendable { case light, dark }
 
     /// WCAG's minimum for a glyph against what is behind it (1.4.11, non-text contrast).
     public static let minimumContrast = 3.0
 
-    /// What each bar is taken to be behind the item: a light bar over a light wallpaper (measured near #EDEAEA in
-    /// Isaac's screenshot, 2026-12-30, so a little lighter to be safe) and a dark bar.
-    static func backgroundHex(_ bar: Bar) -> String { bar == .light ? "#F2F2F2" : "#262626" }
+    /// What each bar is taken to be behind the item. Light: a light bar measured near #EDEAEA in Isaac's screenshot
+    /// (2026-12-30), taken darker, as over a mid-tone wallpaper, because a darker bar is the harder case for dark ink.
+    /// Dark: a dark bar, taken lighter than the usual #1E1E1E for the same reason with light ink.
+    static func backgroundHex(_ bar: Bar) -> String { bar == .light ? "#E0E0E0" : "#262626" }
 
     /// The tint to draw for `tintHex` on `bar`, or nil for the menu bar's label colour (no tint, an unreadable hex, or
     /// a tint that cannot be made to read).
     public static func tintHex(_ tintHex: String?, bar: Bar) -> String? {
         guard let tintHex, let (r, g, b) = channels(tintHex) else { return nil }
+        // White and near-white neutrals mean "plain" (Copied, Power, accessories): the label colour, like the system
+        // items, rather than a faded grey on a light bar (audit 2026-12-30).
+        if max(r, g, b) - min(r, g, b) <= 0x20, luminance(self.hex(r, g, b)) >= 0.7 { return nil }
         let hex = self.hex(r, g, b)
         if contrast(hex, on: bar) >= minimumContrast { return hex }
         guard bar == .light else { return nil }
