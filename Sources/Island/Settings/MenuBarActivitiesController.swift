@@ -173,8 +173,8 @@ final class PassThroughHostingView<Content: View>: NSHostingView<Content> {
 }
 
 /// One item's look: plain, like the other menu bar items (Isaac 2026-11-12, after a black capsule like the one macOS
-/// draws for Now Playing did not show on a dark menu bar, measured 2026-11-11 on macOS 26; dark content does show on
-/// a light bar, as the system items and Isaac's screenshot of 2026-12-30 do). A 14 pt
+/// draws for Now Playing did not show, measured 2026-11-11; dark content does show on a light bar, as the system
+/// items in Isaac's screenshot of 2026-12-30 do). A 14 pt
 /// progress ring (the child circle's own `ProgressRing`, at `ChildGlyph.ringWidth`) or else the activity's symbol in
 /// its tint, then the short value in 12 pt monospaced digits when there is one, 8 pt clear each side. The button around
 /// it carries the tooltip and the spoken label. Colours follow the menu bar, like the other items (Isaac
