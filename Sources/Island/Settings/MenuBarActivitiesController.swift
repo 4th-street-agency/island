@@ -178,12 +178,11 @@ final class PassThroughHostingView<Content: View>: NSHostingView<Content> {
 /// progress ring (the child circle's own `ProgressRing`, at `ChildGlyph.ringWidth`) or else the activity's symbol in
 /// its tint, then the short value in 12 pt monospaced digits when there is one, 8 pt clear each side. The button around
 /// it carries the tooltip and the spoken label. Colours follow the menu bar, like the other items (Isaac
-/// 2026-12-30): the value and an untinted glyph in the bar's label colour, a tint made readable on the bar by
-/// `MenuBarInk`. The hosting view takes its colour scheme from the status bar button, which turns light or dark with
-/// the bar.
+/// 2026-12-30): the value, an untinted glyph and a white tint in the bar's label colour (`Color.primary`, which the
+/// hosting view resolves against the status bar button's appearance, light or dark with the bar), and any other tint
+/// in its original bright shade (`MenuBarInk`, Isaac 2026-12-30: "use original bright colours").
 struct MenuBarActivityView: View {
     @ObservedObject var content: MenuBarActivityContent
-    @Environment(\.colorScheme) private var colorScheme
 
     static let height: CGFloat = 22
     static let padding: CGFloat = 8
@@ -201,10 +200,7 @@ struct MenuBarActivityView: View {
         return 2 * padding + glyph + spacing + ceil(text)
     }
 
-    private var tint: Color {
-        let bar: MenuBarInk.Bar = colorScheme == .dark ? .dark : .light
-        return MenuBarInk.tintHex(content.chip.tintHex, bar: bar).flatMap { Color(hex: $0) } ?? .primary
-    }
+    private var tint: Color { MenuBarInk.tintHex(content.chip.tintHex).flatMap { Color(hex: $0) } ?? .primary }
 
     var body: some View {
         let chip = content.chip

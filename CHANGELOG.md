@@ -8,8 +8,7 @@ System Settings, Privacy and Security.
 ## Unreleased
 
 - Menu bar items follow the menu bar's light or dark look, like the other items. The break countdown's white ring and
-  time no longer fade into a light menu bar, and colours that were too pale there, such as the urgent break orange,
-  are drawn a little deeper.
+  time no longer fade into a light menu bar. Coloured items keep their bright colours.
 
 ## 0.10.17 (2026-12-28)
 
