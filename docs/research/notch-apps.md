@@ -49,9 +49,36 @@ Also seen, thin evidence: MediaMate (HUD only, availability unclear), Perch (fre
 
 ## Where Island already stands
 
-Island already covers what most paid apps sell: notch-shaped island, Now Playing with a waveform, calendar with Join, Claude Code, Codex and Cursor sessions with waiting and done alerts and plan limits, a tray with the AirDrop split, downloads, encrypted clipboard history, volume and brightness HUD, power and AirPods cards, keep awake, a timer, a welcome tour, glass mode and hiding from screen capture. On top of that it has things nobody else in this list has: eye breaks with call detection, the photo break backgrounds, the edge rail and the trackpad edge controls.
+Checked against main at 09885bc (0.10.17) and the open PRs #6 and #7 on 2027-01-02. The first version of this section (2026-12-21) left out screenshots, screen recording, the rail's menu bar items and the trackpad window layouts, and it did not say that Island's main Mac has Apple's own Dynamic Island.
 
-The gaps that keep showing up in other apps are listed next.
+- **Island itself:** notch-shaped island on a notched screen, floating island on other displays, the island on every display (0.9.0). On a Mac with a native Dynamic Island, Island moves to an edge rail and puts its live activities in the menu bar, because macOS gave other apps no way into the native island (0.10.0 to 0.10.2). Isaac's MacBook Pro is that Mac (Mac17,10, macOS 27.3), so on its own screen Island shows only the rail; the top island shows on the external display.
+- **Media and system:** Now Playing through the MediaRemote perl bridge with a waveform tinted from the artwork and a peek on track change; volume and brightness HUD; power, AirPods and Bluetooth battery cards; Focus changes (0.9.1); keep awake; a Timer tab.
+- **Agents:** Claude Code, Codex and Cursor sessions with waiting and done alerts, jump to the owning app, 5 hour and weekly limits; Antigravity and Grok Bot usage (0.10.9).
+- **Files and clipboard:** tray with the AirDrop and Keep split, stacks, screenshots in the tray, downloads with progress, encrypted clipboard history with search, pins and retention (1 day to 1 year).
+- **Capture:** screenshots with a markup editor (0.10.3, 0.10.4), screen recording with system audio, microphone and a round camera bubble (0.8.0), and live markup while recording (0.10.17).
+- **Things no app in this list has:** eye breaks with call detection, a call pause log and photo backgrounds (0.10.10 to 0.10.15); the edge rail; trackpad edge slides for volume and brightness, corner taps and two to four finger window layouts (0.10.13).
+- **Settings and trust:** welcome tour that asks for each permission only on Grant, glass mode, contrast outline, hide in full screen, hide the whole island from screen capture.
+- **Built, not on main:** Allow, Allow for this session, Deny and Jump for Claude Code permission prompts, with Y, S and N keys (branch `feat/agent-approve`, no PR yet). This is idea 1 below.
+- **Open PRs:** #6 stops the Mic button from cutting a recording short and says "Recording ended early" when a file ends by itself. #7 makes menu bar items follow a light or dark menu bar. Both wait for live checks on the MacBook.
+
+Status of the ideas below on 2027-01-02: 1 is built on a branch; 5 exists only for the whole island (no per-card privacy); 16 is partly covered by the menu bar items. The others are not started.
+
+## Re-check, 2027-01-02
+
+Web searches on 2027-01-02. Reddit and X were again read only through search snippets. Each line names its source and the date the source gives.
+
+- **Apple: Live Activities for Mac apps.** macOS 27.3 lets third-party Mac apps show Live Activities with ActivityKit. On most Macs and on external displays they show in the menu bar. On the MacBook Pro with the PROLED display they show in the Dynamic Island. Users turn them off per app in System Settings, Menu Bar. Sources: [MacRumors, 2026-11-04](https://www.macrumors.com/2026/11/04/macos-27-3-live-activities-in-menu-bar/), [Apple Support 120684](https://support.apple.com/en-us/120684), [AppleInsider, 2026-11-04](https://appleinsider.com/articles/26/11/04/macos-273-brings-live-activities-to-all-supported-macs) (AppleInsider says more than the others and is the weaker source). A developer write-up says the beta release notes list a known issue for apps that post input events with Core Graphics ([ideaxecution.com](https://www.ideaxecution.com/live-activities-macos-27-3-menu-bar-app/), not checked against Apple's notes). Island posts such events (`TrackpadClickTap`, `SystemMediaKey`). **This is the largest change since the first pass: the reason the edge rail exists may no longer hold.**
+- **Apple: MediaRemote.** Still closed to apps without Apple's entitlement on macOS 27; the perl route (mediaremote-adapter, the same route as Island's bridge) still works on 27.3.1 per a contributor report. No Apple statement. Sources: [ungive/mediaremote-adapter](https://github.com/ungive/mediaremote-adapter), [issue #51](https://github.com/ungive/mediaremote-adapter/issues/51) (undated snippet).
+- **Apple: dragging to the top edge opens Mission Control on macOS 27,** even with the window setting off. Filed as FB23018381 on the Apple developer forums; testers say 27.2 beta 3 still has drag problems in Mission Control. Sources: [Apple developer forums 832823](https://developer.apple.com/forums/thread/832823), [Apple Community Japan 256364041](https://discussionsjapan.apple.com/thread/256364041), [Mac Observer](https://www.macobserver.com/?p=490275). Island's tray takes drags at the top, so this needs a live check.
+- **NotchNook:** Pro is now also a separate Windows app with a 48 hour trial ([macsources.com, update 2026-12-06](https://macsources.com/notchnook-mac-app-review/)). No changelog newer than Pro 3.0.3 (2026-12-17) was found.
+- **Droppy 17 (December 2026):** Beam sends a photo from the phone to the Mac screen ([AlternativeTo, 2026-12](https://alternativeto.net/news/2026/12/droppy-17-puts-the-phone-the-menu-bar-and-the-notch-at-the-center-of-the-mac/)). Droppy 16 (2026-09) added DroppyKit and Raycast extensions ([AlternativeTo, 2026-09](https://alternativeto.net/news/2026/9/droppy-16-transforms-into-extensible-platform-with-droppykit-and-raycast-extension-support/)).
+- **Atoll 3.0 "Santorini":** synced lyrics, a larger lock screen, a per-app volume mixer and macOS 27 support ([newreleases.io, undated](https://newreleases.io/project/github/Ebullioscopic/Atoll/release/v3.0.0)). No 3.2 or later found.
+- **Boring Notch:** no final 2.8 and no 2.9 found; 2.8-rc.2 added "follow the active display" ([Softpedia changelog](https://mac.softpedia.com/progChangelog/Boring-Notch-Changelog-143461.html), dates inconsistent).
+- **Vibe Island:** click a session to jump to its tab or pane in iTerm2, Ghostty, Warp, Terminal, VS Code and others; answers questions for Claude Code, OpenCode and MiMoCode; works over SSH ([vibeisland.app/claude-code](https://vibeisland.app/claude-code/), vendor page, undated).
+- **New agent notch apps seen:** Claude Pulse, ClaudeNotch, NotchClaude, Open Island (open source) ([vibeisland.app guide](https://vibeisland.app/best-ai-agent-notch-apps/), a competitor page).
+- **Alcove, Crest:** no release notes newer than the first pass were found.
+
+The gaps that keep showing up in other apps are listed next. The plan that picks from them is `docs/superpowers/plans/2027-01-02-phase-next.md`.
 
 ## Ideas for Island, ranked
 
